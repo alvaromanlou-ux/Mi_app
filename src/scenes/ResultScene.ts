@@ -1,0 +1,81 @@
+import Phaser from 'phaser';
+import { GAME_H, GAME_W, LEVELS } from '../config';
+import { getSave, persist } from '../save';
+import { button, text } from '../ui';
+import type { DiveResult } from './DiveScene';
+
+export class ResultScene extends Phaser.Scene {
+  constructor() {
+    super('Result');
+  }
+
+  create(r: DiveResult): void {
+    const save = getSave();
+    const level = LEVELS[r.level];
+    const prevBest = save.best[r.level] ?? 0;
+    const newRecord = r.depth > prevBest;
+    if (newRecord) save.best[r.level] = r.depth;
+
+    // La recompensa de la meta solo se cobra la primera vez
+    const firstClear = r.reachedGoal && prevBest < level.goalM;
+    const goalCoins = firstClear ? r.goalCoins : 0;
+    const total = r.fishCoins + r.depthCoins + goalCoins;
+    save.coins += total;
+
+    let unlockedNew = false;
+    if (r.reachedGoal && r.level === save.unlocked && save.unlocked < LEVELS.length - 1) {
+      save.unlocked++;
+      save.level = save.unlocked;
+      unlockedNew = true;
+    }
+    persist();
+
+    const bg = this.add.graphics();
+    bg.fillGradientStyle(0x0b4f8a, 0x0b4f8a, 0x04122b, 0x04122b, 1);
+    bg.fillRect(0, 0, GAME_W, GAME_H);
+
+    text(this, GAME_W / 2, 110, r.reachedGoal ? '¡LO LOGRASTE!' : 'FIN DE LA INMERSIÓN', 38, '#ffe066');
+    text(this, GAME_W / 2, 160, level.name, 22, '#bfe9ff', false);
+
+    const big = text(this, GAME_W / 2, 270, `${r.depth} m`, 90);
+    big.setScale(0.4);
+    this.tweens.add({ targets: big, scale: 1, duration: 500, ease: 'Back.Out' });
+    if (newRecord) {
+      const nr = text(this, GAME_W / 2, 350, '¡NUEVO RÉCORD!', 28, '#7dffb0');
+      this.tweens.add({ targets: nr, scale: 1.12, yoyo: true, repeat: -1, duration: 500 });
+    } else {
+      text(this, GAME_W / 2, 350, `Récord: ${prevBest} m`, 22, '#bfe9ff', false);
+    }
+
+    const panel = this.add.graphics();
+    panel.fillStyle(0x000000, 0.3);
+    panel.fillRoundedRect(50, 400, GAME_W - 100, 250, 20);
+    const rows: [string, string][] = [
+      [`Peces pescados (${r.fish})`, `+${r.fishCoins}`],
+      ['Bonus de profundidad', `+${r.depthCoins}`],
+    ];
+    if (goalCoins > 0) rows.push(['Recompensa de la meta', `+${goalCoins}`]);
+    rows.forEach(([a, b], i) => {
+      text(this, 80, 440 + i * 46, a, 22, '#ffffff', false).setOrigin(0, 0.5);
+      text(this, GAME_W - 80, 440 + i * 46, b, 22, '#ffe066').setOrigin(1, 0.5);
+    });
+    text(this, 80, 610, 'TOTAL', 28).setOrigin(0, 0.5);
+    const totalText = text(this, GAME_W - 80, 610, '🪙 0', 30, '#ffe066').setOrigin(1, 0.5);
+    this.tweens.addCounter({
+      from: 0,
+      to: total,
+      duration: 900,
+      onUpdate: (tw) => totalText.setText(`🪙 ${Math.round(tw.getValue() ?? 0)}`),
+    });
+
+    if (unlockedNew) {
+      text(this, GAME_W / 2, 700, `🔓 Nuevo nivel: ${LEVELS[save.unlocked].name}`, 24, '#7dffb0');
+    } else if (r.reason === 'oxygen') {
+      text(this, GAME_W / 2, 700, 'Mejora tu equipo y vuelve a intentarlo', 20, '#bfe9ff', false);
+    }
+
+    button(this, GAME_W / 2, 790, 340, 80, 'MEJORAR EQUIPO', 0x2ecc71, () => this.scene.start('Shop'), 28);
+    button(this, GAME_W / 2, 885, 340, 72, 'Bucear otra vez', 0xff7a2f, () =>
+      this.scene.start('Dive', { level: save.level }), 24);
+  }
+}
