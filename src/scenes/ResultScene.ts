@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../audio';
-import { GAME_H, GAME_W, LEVELS } from '../config';
+import { GAME_H, GAME_W, LEVELS, LEVELS_PER_OCEAN, OCEANS } from '../config';
 import { getSave, persist } from '../save';
 import { button, setupCamera, text } from '../ui';
 import type { DiveResult } from './DiveScene';
@@ -78,13 +78,17 @@ export class ResultScene extends Phaser.Scene {
     });
 
     if (unlockedNew) {
-      text(this, GAME_W / 2, 700, `🔓 Nuevo nivel: ${LEVELS[save.unlocked].name}`, 24, '#7dffb0');
+      const nl = LEVELS[save.unlocked];
+      const newOcean = nl.local === 0;
+      text(this, GAME_W / 2, 696, newOcean ? `🌊 ¡Nuevo océano: ${OCEANS[nl.ocean].icon} ${OCEANS[nl.ocean].name}!` : `🔓 Nuevo nivel: ${nl.name}`, newOcean ? 24 : 21, '#7dffb0');
     } else if (r.reason === 'oxygen') {
-      text(this, GAME_W / 2, 700, 'Mejora tu equipo y vuelve a intentarlo', 20, '#bfe9ff', false);
+      text(this, GAME_W / 2, 696, 'Mejora tu equipo en el taller y vuelve a intentarlo', 18, '#bfe9ff', false);
     }
 
-    button(this, GAME_W / 2, 790, 340, 80, 'MEJORAR EQUIPO', 0x2ecc71, () => this.scene.start('Shop'), 28);
-    button(this, GAME_W / 2, 885, 340, 72, 'Bucear otra vez', 0xff7a2f, () =>
+    button(this, GAME_W / 2 - 128, 790, 220, 72, '🔧 Taller', 0x2ecc71, () => this.scene.start('Upgrades'), 24);
+    button(this, GAME_W / 2 + 118, 790, 240, 72, unlockedNew ? 'Siguiente ▶' : 'Reintentar', 0xff7a2f, () =>
       this.scene.start('Dive', { level: save.level }), 24);
+    button(this, GAME_W / 2, 885, 220, 60, '🏠 Menú', 0x3a6a9a, () => this.scene.start('Shop'), 22);
+    void LEVELS_PER_OCEAN;
   }
 }

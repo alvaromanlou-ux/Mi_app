@@ -24,6 +24,13 @@ const lighten = (c: number, f: number) => {
   return (Math.round(r + (255 - r) * f) << 16) | (Math.round(g + (255 - g) * f) << 8) | Math.round(b + (255 - b) * f);
 };
 
+export const mix = (a: number, b: number, t: number) => {
+  const r = ((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t;
+  const g = ((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t;
+  const bl = (a & 255) * (1 - t) + (b & 255) * t;
+  return (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(bl);
+};
+
 export interface BodyFrame {
   N: number;
   spine: P[];
@@ -108,46 +115,47 @@ export function body(g: G, o: BodyOpts): BodyFrame {
 
   const frame = { N, spine, nrm, w, ca, sa, flip, at, nAt };
   if (o.noFill) return frame;
-  const top: P[] = [];
-  const bot: P[] = [];
-  for (let k = 0; k <= N; k++) {
-    top.push({ x: spine[k].x - nrm[k].x * w[k], y: spine[k].y - nrm[k].y * w[k] });
-    bot.push({ x: spine[k].x + nrm[k].x * w[k], y: spine[k].y + nrm[k].y * w[k] });
+  // Sombreado por bandas con degradado en los vértices: lomo oscuro, flanco iluminado,
+  // vientre claro y sombra inferior. Da sensación de volumen.
+  const SIDES = [-1, -0.55, -0.05, 0.45, 1];
+  const cols = [darken(o.top, 0.62), lighten(o.top, 0.16), mix(o.top, o.belly, 0.45), o.belly, darken(o.belly, 0.7)];
+  const rows: P[][] = SIDES.map((sd) => {
+    const r: P[] = [];
+    for (let k = 0; k <= N; k++) r.push({ x: spine[k].x + nrm[k].x * w[k] * sd, y: spine[k].y + nrm[k].y * w[k] * sd });
+    return r;
+  });
+  for (let b = 0; b < SIDES.length - 1; b++) {
+    const A = rows[b];
+    const Bv = rows[b + 1];
+    const ca = cols[b];
+    const cb = cols[b + 1];
+    for (let k = 0; k < N; k++) {
+      g.fillGradientStyle(ca, ca, cb, cb, 1);
+      g.fillTriangle(A[k].x, A[k].y, A[k + 1].x, A[k + 1].y, Bv[k + 1].x, Bv[k + 1].y);
+      g.fillGradientStyle(ca, cb, cb, cb, 1);
+      g.fillTriangle(A[k].x, A[k].y, Bv[k + 1].x, Bv[k + 1].y, Bv[k].x, Bv[k].y);
+    }
   }
-  g.fillStyle(o.top);
-  for (let k = 0; k < N; k++) {
-    g.fillTriangle(top[k].x, top[k].y, top[k + 1].x, top[k + 1].y, bot[k + 1].x, bot[k + 1].y);
-    g.fillTriangle(top[k].x, top[k].y, bot[k + 1].x, bot[k + 1].y, bot[k].x, bot[k].y);
-  }
-  // Vientre más claro
-  const bf = o.bellyFrom ?? 0.1;
-  g.fillStyle(o.belly);
-  for (let k = 0; k < N - 1; k++) {
-    const a1 = { x: spine[k].x + nrm[k].x * w[k] * bf, y: spine[k].y + nrm[k].y * w[k] * bf };
-    const a2 = { x: spine[k + 1].x + nrm[k + 1].x * w[k + 1] * bf, y: spine[k + 1].y + nrm[k + 1].y * w[k + 1] * bf };
-    const b1 = { x: spine[k].x + nrm[k].x * w[k] * 0.9, y: spine[k].y + nrm[k].y * w[k] * 0.9 };
-    const b2 = { x: spine[k + 1].x + nrm[k + 1].x * w[k + 1] * 0.9, y: spine[k + 1].y + nrm[k + 1].y * w[k + 1] * 0.9 };
-    g.fillTriangle(a1.x, a1.y, a2.x, a2.y, b2.x, b2.y);
-    g.fillTriangle(a1.x, a1.y, b2.x, b2.y, b1.x, b1.y);
-  }
-  // Brillo en el lomo
-  g.lineStyle(Math.max(1, o.h * 0.08), 0xffffff, 0.18);
+  const top = rows[0];
+  const bot = rows[SIDES.length - 1];
+  // Brillo especular en el lomo
+  g.lineStyle(Math.max(1, o.h * 0.07), 0xffffff, 0.22);
   g.beginPath();
   for (let k = 1; k < N - 2; k++) {
-    const p = { x: spine[k].x - nrm[k].x * w[k] * 0.55, y: spine[k].y - nrm[k].y * w[k] * 0.55 };
+    const p = { x: spine[k].x - nrm[k].x * w[k] * 0.5, y: spine[k].y - nrm[k].y * w[k] * 0.5 };
     if (k === 1) g.moveTo(p.x, p.y);
     else g.lineTo(p.x, p.y);
   }
   g.strokePath();
   if (o.flash && o.flash > 0) {
-    g.fillStyle(0xffffff, o.flash);
+    g.fillStyle(0xffffff, o.flash * 0.85);
     for (let k = 0; k < N; k++) {
       g.fillTriangle(top[k].x, top[k].y, top[k + 1].x, top[k + 1].y, bot[k + 1].x, bot[k + 1].y);
       g.fillTriangle(top[k].x, top[k].y, bot[k + 1].x, bot[k + 1].y, bot[k].x, bot[k].y);
     }
   }
   if (o.outline !== false) {
-    g.lineStyle(Math.max(1, o.h * 0.05), darken(o.top, 0.55), 0.9);
+    g.lineStyle(Math.max(0.8, o.h * 0.035), darken(o.top, 0.4), 0.55);
     g.beginPath();
     g.moveTo(top[0].x, top[0].y);
     for (let k = 1; k <= N; k++) g.lineTo(top[k].x, top[k].y);
@@ -169,15 +177,18 @@ function tailFin(g: G, f: BodyFrame, size: number, col: number, shark = false): 
   const n = f.nrm[f.N];
   const up = shark ? 1.25 : 0.9;
   const dn = shark ? 0.7 : 0.9;
-  g.fillStyle(col);
+  const c0 = darken(col, 0.8);
+  const c1 = lighten(col, 0.2);
+  g.fillGradientStyle(c0, c1, c0, c0, 1);
   g.fillTriangle(T.x, T.y, T.x + bx * size - n.x * size * up, T.y + by * size - n.y * size * up, T.x + bx * size * 0.5, T.y + by * size * 0.5);
+  g.fillGradientStyle(c0, darken(col, 0.65), c0, c0, 1);
   g.fillTriangle(T.x, T.y, T.x + bx * size + n.x * size * dn, T.y + by * size + n.y * size * dn, T.x + bx * size * 0.5, T.y + by * size * 0.5);
   g.fillStyle(0x000000, 0.12);
   g.fillTriangle(T.x, T.y, T.x + bx * size * 0.5, T.y + by * size * 0.5, T.x + bx * size + n.x * size * dn, T.y + by * size + n.y * size * dn);
 }
 
 function fin(g: G, base1: P, base2: P, tip: P, col: number, alpha = 1): void {
-  g.fillStyle(col, alpha);
+  g.fillGradientStyle(darken(col, 0.8), darken(col, 0.8), lighten(col, 0.25), lighten(col, 0.25), alpha);
   g.fillTriangle(base1.x, base1.y, base2.x, base2.y, tip.x, tip.y);
 }
 
@@ -290,6 +301,24 @@ export function drawFish(g: G, def: FishDef, x: number, y: number, angle: number
     g.fillStyle(0xffffff, s);
     g.fillCircle(p.x, p.y, 2 * scale);
   }
+  if (pat === 'butterfly') {
+    band(g, f, 0.12, 0.2, 0x222222, 0.85);
+    const sp = f.at(0.68, -0.35);
+    g.fillStyle(0x111111);
+    g.fillCircle(sp.x, sp.y, h * 0.12);
+  } else if (pat === 'spots') {
+    g.fillStyle(darken(def.top, 0.55), 0.8);
+    for (let k = 0; k < 7; k++) {
+      const q = f.at(0.2 + k * 0.09, -0.6 + (k % 3) * 0.45);
+      g.fillCircle(q.x, q.y, 1.5 * scale);
+    }
+  } else if (pat === 'hatchet') {
+    g.fillStyle(0xbfe8ff);
+    for (let k = 0; k < 5; k++) {
+      const q = f.at(0.25 + k * 0.1, 0.75);
+      g.fillCircle(q.x, q.y, 1.4 * scale);
+    }
+  }
   pectoral(g, f, 0.28, h * 0.5, def.fin, Math.sin(phase * 1.6));
   eye(g, f, 0.12, Math.max(2, h * 0.14));
 }
@@ -363,35 +392,107 @@ function jaws(g: G, f: BodyFrame, mouth: number, len: number, h: number, teeth: 
 }
 
 export function drawEnemy(g: G, def: EnemyDef, p: EnemyPose): void {
-  if (def.kind === 'plesio') {
-    drawPlesio(g, def, p);
-    return;
+  switch (def.style) {
+    case 'plesio': return drawPlesio(g, def, p);
+    case 'eel': return drawEel(g, def, p);
+    case 'ray': return drawRay(g, def, p);
+    case 'crab': return drawCrab(g, def, p);
+    case 'octopus': return drawOctopus(g, def, p);
+    case 'isopod': return drawIsopod(g, def, p);
+    case 'squid': return drawBigSquid(g, def, p);
+    case 'lionfish': return drawLionfish(g, def, p);
+    case 'serpent': return drawSerpent(g, def, p);
+    default: return drawSharkLike(g, def, p);
   }
-  if (def.kind === 'eel') {
-    drawEel(g, def, p);
-    return;
-  }
-  const amp = p.dead ? 0.02 : def.kind === 'angler' ? 0.06 : 0.09;
-  const prof = def.kind === 'angler' ? anglerProfile : sharkProfile;
-  const opts = { x: p.x, y: p.y, angle: p.angle, len: def.len, h: def.h, phase: p.phase, amp, top: def.top, belly: def.belly, profile: prof, N: 12, flash: p.flash, bellyFrom: 0.05 };
-  // Aletas que van detrás del cuerpo
+}
+
+const sealProfile: Profile = (u) => (u < 0.18 ? 0.55 + 0.45 * Math.sin((u / 0.18) * (Math.PI / 2)) : Math.cos((((u - 0.18) / 0.82) * Math.PI) / 2) * 0.8 + 0.2);
+const whaleProfile: Profile = (u) => (u < 0.25 ? 0.7 + 0.3 * Math.sin((u / 0.25) * (Math.PI / 2)) : Math.cos((((u - 0.25) / 0.75) * Math.PI) / 2) * 0.82 + 0.1);
+const slimProfile: Profile = (u) => (u < 0.15 ? 0.35 + 0.65 * (u / 0.15) : 1 - (u - 0.15) * 0.85);
+
+/** Tiburones, barracuda, foca, orca, narval, rape: cuerpo ondulante con variantes. */
+function drawSharkLike(g: G, def: EnemyDef, p: EnemyPose): void {
+  const st = def.style;
+  const amp = p.dead ? 0.02 : st === 'angler' ? 0.06 : st === 'seal' ? 0.07 : 0.09;
+  const prof = st === 'angler' ? anglerProfile : st === 'seal' ? sealProfile : st === 'orca' || st === 'narwhal' ? whaleProfile : st === 'fish' ? slimProfile : sharkProfile;
+  const opts = { x: p.x, y: p.y, angle: p.angle, len: def.len, h: def.h, phase: p.phase, amp, top: def.top, belly: def.belly, profile: prof, N: 14, flash: p.flash };
   const pre = body(g, { ...opts, noFill: true });
-  tailFin(g, pre, def.h * (def.kind === 'angler' ? 0.6 : 0.95), def.fin, def.kind !== 'angler');
-  if (def.kind !== 'angler') {
+  // Aletas de detrás
+  if (st === 'seal') {
+    // Aletas traseras de foca
+    const T = pre.spine[pre.N];
+    const n = pre.nrm[pre.N];
+    const fl = Math.sin(p.phase) * 0.5;
+    fin(g, T, { x: T.x - pre.ca * def.h * 0.9 - n.x * def.h * (0.5 + fl), y: T.y - pre.sa * def.h * 0.9 - n.y * def.h * (0.5 + fl) }, { x: T.x - pre.ca * def.h * 0.6, y: T.y - pre.sa * def.h * 0.6 }, def.fin);
+    fin(g, T, { x: T.x - pre.ca * def.h * 0.9 + n.x * def.h * (0.5 - fl), y: T.y - pre.sa * def.h * 0.9 + n.y * def.h * (0.5 - fl) }, { x: T.x - pre.ca * def.h * 0.6, y: T.y - pre.sa * def.h * 0.6 }, def.fin);
+  } else if (st === 'orca' || st === 'narwhal') {
+    tailFin(g, pre, def.h * 0.75, def.fin, false);
+  } else {
+    tailFin(g, pre, def.h * (st === 'angler' ? 0.6 : st === 'fish' ? 0.9 : 0.95), def.fin, st === 'shark');
+  }
+  if (st === 'shark' || st === 'orca') {
     const pa = pre.at(0.3, 0.5);
     const pb = pre.at(0.42, 0.6);
     const n = pre.nAt(0.35);
     fin(g, pa, pb, { x: pa.x - pre.ca * def.len * 0.18 + n.x * def.h * 0.85, y: pa.y - pre.sa * def.len * 0.18 + n.y * def.h * 0.85 }, darken(def.fin, 0.85));
   }
   const f = body(g, opts);
-  if (def.kind === 'swordfish') {
+
+  if (st === 'orca') {
+    // Mancha blanca del ojo y silla gris
+    const e1 = f.at(0.1, -0.35);
+    const e2 = f.at(0.2, -0.3);
+    g.fillStyle(0xf5f7fa);
+    g.fillEllipse((e1.x + e2.x) / 2, (e1.y + e2.y) / 2, def.len * 0.11, def.h * 0.22);
+    band(g, f, 0.45, 0.6, 0x9aa4b0, 0.35);
+    dorsal(g, f, 0.36, 0.5, def.h * 1.3, def.top, 0.1);
+  } else if (st === 'narwhal') {
+    g.fillStyle(def.accent ?? 0x50585f, 0.5);
+    for (let k = 0; k < 9; k++) {
+      const q = f.at(0.15 + k * 0.08, -0.6 + (k % 3) * 0.3);
+      g.fillCircle(q.x, q.y, def.h * 0.06);
+    }
+    // Colmillo en espiral
+    const tip = f.at(0.0, -0.1);
+    const L = def.len * 0.55;
+    const ex = tip.x + f.ca * L;
+    const ey = tip.y + f.sa * L;
+    g.lineStyle(4, 0xf0ead8);
+    g.lineBetween(tip.x, tip.y, ex, ey);
+    g.lineStyle(1.2, 0xb0a890);
+    for (let k = 1; k < 10; k++) {
+      const t = k / 10;
+      const cx = tip.x + (ex - tip.x) * t;
+      const cy = tip.y + (ey - tip.y) * t;
+      const n = f.nAt(0);
+      g.lineBetween(cx - n.x * 2 - f.ca * 2, cy - n.y * 2 - f.sa * 2, cx + n.x * 2 + f.ca * 2, cy + n.y * 2 + f.sa * 2);
+    }
+  } else if (st === 'seal') {
+    g.fillStyle(def.accent ?? 0x40444a, 0.55);
+    for (let k = 0; k < 12; k++) {
+      const q = f.at(0.2 + (k % 6) * 0.11, k < 6 ? -0.5 : -0.1);
+      g.fillCircle(q.x, q.y, def.h * 0.07);
+    }
+    // Aleta delantera
+    const a = f.at(0.25, 0.6);
+    const n = f.nAt(0.25);
+    const fl = Math.sin(p.phase * 1.3) * 0.5;
+    fin(g, a, f.at(0.33, 0.6), { x: a.x - f.ca * def.h * 0.5 + n.x * def.h * (0.8 + fl), y: a.y - f.sa * def.h * 0.5 + n.y * def.h * (0.8 + fl) }, def.fin);
+    // Bigotes
+    const m = f.at(0.03, 0.1);
+    g.lineStyle(1, 0xffffff, 0.6);
+    for (let k = -1; k <= 1; k++) g.lineBetween(m.x, m.y, m.x + f.ca * 10 + k * 3, m.y + f.sa * 10 + 6 + k * 3);
+  } else if (st === 'fish') {
+    // Barracuda: barras oscuras
+    for (let k = 0; k < 6; k++) band(g, f, 0.25 + k * 0.1, 0.28 + k * 0.1, def.accent ?? 0x3a4a56, 0.45);
+    dorsal(g, f, 0.4, 0.5, def.h * 0.6, def.fin);
+  } else if (def.sword) {
     dorsal(g, f, 0.14, 0.55, def.h * 1.5, def.fin, 0.1);
     const tip = f.at(0, 0);
     g.lineStyle(3.5, darken(def.top, 0.8));
     g.lineBetween(tip.x, tip.y, tip.x + f.ca * def.len * 0.38, tip.y + f.sa * def.len * 0.38);
-    g.fillStyle(0x6fa0e0, 0.6);
-    for (let k = 0; k < 3; k++) band(g, f, 0.3 + k * 0.12, 0.34 + k * 0.12, 0x6fa0e0, 0.45);
-  } else if (def.kind === 'angler') {
+    for (let k = 0; k < 3; k++) band(g, f, 0.3 + k * 0.12, 0.34 + k * 0.12, 0x6fa0e0, 0.4);
+  } else if (st === 'angler') {
     dorsal(g, f, 0.4, 0.7, def.h * 0.3, def.fin);
     const head = f.at(0.15, -0.95);
     const n = f.nAt(0.1);
@@ -409,16 +510,48 @@ export function drawEnemy(g: G, def: EnemyDef, p: EnemyPose): void {
     g.fillCircle(lure.x, lure.y, 2.5);
   } else {
     dorsal(g, f, 0.32, 0.48, def.h * 0.95, def.fin, 0.35);
-    // Branquias
-    g.lineStyle(1.5, 0x000000, 0.28);
+    if (def.accent && def.kind === 'tiger') {
+      // Rayas del tiburón tigre
+      for (let k = 0; k < 8; k++) {
+        const a1 = f.at(0.28 + k * 0.07, -0.95);
+        const a2 = f.at(0.3 + k * 0.07, -0.2);
+        g.lineStyle(def.h * 0.07, def.accent, 0.5);
+        g.lineBetween(a1.x, a1.y, a2.x, a2.y);
+      }
+    }
+    g.lineStyle(1.5, 0x000000, 0.25);
     for (let k = 0; k < 3; k++) {
       const a = f.at(0.2 + k * 0.025, -0.4);
       const b = f.at(0.21 + k * 0.025, 0.35);
       g.lineBetween(a.x, a.y, b.x, b.y);
     }
   }
-  jaws(g, f, p.mouth, def.len, def.h, def.kind === 'angler' ? 6 : 4, def.kind === 'angler');
-  if (def.kind === 'hammer') {
+  if (st !== 'narwhal') {
+    if (def.goblin && p.mouth > 0.1) {
+      // El tiburón duende proyecta la mandíbula hacia delante
+      const tip = f.at(0, 0.3);
+      const out = def.len * 0.12 * p.mouth;
+      const n = f.nAt(0.05);
+      const jx = tip.x + f.ca * out + n.x * def.h * 0.3;
+      const jy = tip.y + f.sa * out + n.y * def.h * 0.3;
+      g.fillStyle(0x7a1a2a);
+      g.fillTriangle(tip.x, tip.y, jx, jy, f.at(0.12, 0.6).x, f.at(0.12, 0.6).y);
+      g.fillStyle(0xffffff);
+      for (let k = 0; k < 4; k++) {
+        const t = k / 4;
+        const x = tip.x + (jx - tip.x) * t;
+        const y = tip.y + (jy - tip.y) * t;
+        g.fillTriangle(x, y, x + f.ca * 3, y + f.sa * 3, x - n.x * 5, y - n.y * 5);
+      }
+      // Hocico alargado
+      const s0 = f.at(0, -0.4);
+      g.fillStyle(def.top);
+      g.fillTriangle(s0.x, s0.y, f.at(0.05, -0.8).x, f.at(0.05, -0.8).y, s0.x + f.ca * def.len * 0.12, s0.y + f.sa * def.len * 0.12);
+    } else {
+      jaws(g, f, p.mouth, def.len, def.h, st === 'angler' ? 6 : def.boss ? 7 : 4, st === 'angler');
+    }
+  }
+  if (def.hammer) {
     const c = f.at(0.03, 0);
     const n = f.nAt(0.03);
     const hw = def.h * 0.95;
@@ -428,8 +561,292 @@ export function drawEnemy(g: G, def: EnemyDef, p: EnemyPose): void {
     g.fillCircle(c.x - n.x * hw, c.y - n.y * hw, 2.5);
     g.fillCircle(c.x + n.x * hw * 0.7, c.y + n.y * hw * 0.7, 2.5);
   } else {
-    eye(g, f, 0.09, def.kind === 'angler' ? 4 : 2.6, def.kind === 'angler', p.dead ? 0x666666 : 0x050505);
+    eye(g, f, st === 'seal' ? 0.07 : 0.09, st === 'angler' ? 4 : Math.max(2.4, def.h * 0.06), st === 'angler' || st === 'seal', p.dead ? 0x666666 : 0x050505);
   }
+}
+
+function drawLionfish(g: G, def: EnemyDef, p: EnemyPose): void {
+  const pre = body(g, { x: p.x, y: p.y, angle: p.angle, len: def.len, h: def.h, phase: p.phase, amp: 0.06, top: def.top, belly: def.belly, N: 8, noFill: true });
+  // Espinas venenosas en abanico, que se abren y cierran
+  const spread = 0.8 + Math.sin(p.phase * 0.5) * 0.2;
+  for (let k = 0; k < 9; k++) {
+    const u = 0.15 + k * 0.07;
+    const base = pre.at(u, -0.9);
+    const n = pre.nAt(u);
+    const L = def.h * (1.2 + Math.sin(k * 1.7) * 0.3) * spread;
+    const tipx = base.x - n.x * L - pre.ca * L * 0.3;
+    const tipy = base.y - n.y * L - pre.sa * L * 0.3;
+    g.lineStyle(1.6, k % 2 ? def.accent ?? 0x8a1a10 : def.fin, 0.95);
+    g.lineBetween(base.x, base.y, tipx, tipy);
+  }
+  for (let k = 0; k < 7; k++) {
+    const base = pre.at(0.3, 0.4);
+    const a = Math.atan2(pre.nAt(0.3).y, pre.nAt(0.3).x) + (k - 3) * 0.28 * spread + Math.PI * 0.15 * (pre.flip);
+    const L = def.h * 1.3 * spread;
+    g.lineStyle(2, k % 2 ? def.fin : def.top, 0.8);
+    g.lineBetween(base.x, base.y, base.x + Math.cos(a) * L - pre.ca * L * 0.4, base.y + Math.sin(a) * L - pre.sa * L * 0.4);
+  }
+  tailFin(g, pre, def.h * 0.6, def.fin);
+  const f = body(g, { x: p.x, y: p.y, angle: p.angle, len: def.len, h: def.h, phase: p.phase, amp: 0.06, top: def.top, belly: def.belly, N: 8, flash: p.flash });
+  for (let k = 0; k < 6; k++) band(g, f, 0.12 + k * 0.13, 0.17 + k * 0.13, 0xfff0e0, 0.85);
+  eye(g, f, 0.12, 2.6);
+}
+
+function drawRay(g: G, def: EnemyDef, p: EnemyPose): void {
+  const ca = Math.cos(p.angle);
+  const sa = Math.sin(p.angle);
+  const flip = ca < 0 ? -1 : 1;
+  const nx = -sa * flip;
+  const ny = ca * flip;
+  const flap = Math.sin(p.phase * 0.8);
+  const L = def.len;
+  const W = def.h;
+  const P = (f: number, s: number) => ({ x: p.x + ca * f * L + nx * s * W, y: p.y + sa * f * L + ny * s * W });
+  const nose = P(0.5, 0);
+  const tail = P(-0.45, 0);
+  const wingUp = P(-0.05, -0.55 - flap * 0.25);
+  const wingDn = P(-0.05, 0.55 - flap * 0.25);
+  // Cola con aguijón
+  g.lineStyle(3, def.fin);
+  g.beginPath();
+  g.moveTo(tail.x, tail.y);
+  for (let k = 1; k <= 6; k++) {
+    const q = P(-0.45 - k * 0.12, Math.sin(p.phase + k) * 0.05 * k);
+    g.lineTo(q.x, q.y);
+  }
+  g.strokePath();
+  const light = lighten(def.top, 0.25);
+  const dark = darken(def.top, 0.6);
+  g.fillGradientStyle(light, light, dark, dark, 1);
+  g.fillTriangle(nose.x, nose.y, wingUp.x, wingUp.y, tail.x, tail.y);
+  g.fillGradientStyle(def.top, def.belly, darken(def.belly, 0.75), darken(def.belly, 0.75), 1);
+  g.fillTriangle(nose.x, nose.y, wingDn.x, wingDn.y, tail.x, tail.y);
+  if (p.flash > 0) {
+    g.fillStyle(0xffffff, p.flash);
+    g.fillTriangle(nose.x, nose.y, wingUp.x, wingUp.y, tail.x, tail.y);
+    g.fillTriangle(nose.x, nose.y, wingDn.x, wingDn.y, tail.x, tail.y);
+  }
+  // Manchas eléctricas
+  const glowing = p.mouth > 0.3;
+  g.fillStyle(glowing ? 0xdfffff : def.accent ?? 0x9ff7ff, glowing ? 1 : 0.6);
+  for (const [f, s] of [[0.15, -0.15], [0.0, -0.25], [0.15, 0.15], [0, 0.25]]) {
+    const q = P(f, s - flap * 0.1);
+    g.fillCircle(q.x, q.y, 3);
+  }
+  const e = P(0.3, -0.08);
+  g.fillStyle(0x101010);
+  g.fillCircle(e.x, e.y, 2.2);
+}
+
+function drawCrab(g: G, def: EnemyDef, p: EnemyPose): void {
+  const flip = Math.cos(p.angle) < 0 ? -1 : 1;
+  const x = p.x;
+  const y = p.y;
+  const w = def.len;
+  const h = def.h;
+  const walk = p.phase * 1.5;
+  // Patas
+  for (let side = -1; side <= 1; side += 2) {
+    for (let k = 0; k < 3; k++) {
+      const bx = x + side * w * (0.18 + k * 0.1);
+      const by = y + h * 0.1;
+      const lift = Math.sin(walk + k * 1.3 + (side > 0 ? 0 : Math.PI)) * 4;
+      const kx = bx + side * w * 0.22;
+      const ky = by - h * 0.15 - lift;
+      const fx = kx + side * w * 0.12;
+      const fy = by + h * 0.55;
+      g.lineStyle(4, darken(def.top, 0.85));
+      g.lineBetween(bx, by, kx, ky);
+      g.lineStyle(3, darken(def.top, 0.75));
+      g.lineBetween(kx, ky, fx, fy);
+    }
+  }
+  // Pinzas
+  const open = 0.25 + p.mouth * 0.6;
+  for (let side = -1; side <= 1; side += 2) {
+    const front = side === flip;
+    const bx = x + side * w * 0.38;
+    const by = y - h * 0.15;
+    const cx = bx + side * w * (front ? 0.35 : 0.22);
+    const cy = by - h * (front ? 0.45 + p.mouth * 0.3 : 0.4);
+    g.lineStyle(6, def.top);
+    g.lineBetween(bx, by, cx, cy);
+    const s = front ? 1.25 : 1;
+    g.fillGradientStyle(lighten(def.top, 0.25), lighten(def.top, 0.25), darken(def.top, 0.7), darken(def.top, 0.7), 1);
+    g.fillTriangle(cx, cy, cx + side * 16 * s, cy - 10 * s * open, cx + side * 4, cy + 6);
+    g.fillTriangle(cx, cy, cx + side * 15 * s, cy + 4 * s * open, cx + side * 4, cy + 7);
+  }
+  // Caparazón
+  const top = lighten(def.top, 0.2);
+  g.fillGradientStyle(top, top, darken(def.top, 0.65), darken(def.top, 0.65), 1);
+  g.fillEllipse(x, y, w * 0.85, h * 0.75);
+  g.fillStyle(lighten(def.top, 0.45), 0.6);
+  g.fillEllipse(x - w * 0.1, y - h * 0.15, w * 0.4, h * 0.2);
+  if (p.flash > 0) {
+    g.fillStyle(0xffffff, p.flash);
+    g.fillEllipse(x, y, w * 0.85, h * 0.75);
+  }
+  // Ojos con pedúnculo
+  for (let side = -1; side <= 1; side += 2) {
+    const ex = x + side * 7 + flip * 6;
+    g.lineStyle(2, def.top);
+    g.lineBetween(ex, y - h * 0.3, ex, y - h * 0.55);
+    g.fillStyle(0xffffff);
+    g.fillCircle(ex, y - h * 0.58, 3.5);
+    g.fillStyle(0x000000);
+    g.fillCircle(ex + flip, y - h * 0.58, 1.8);
+  }
+}
+
+function tentacle(g: G, x: number, y: number, ang: number, len: number, w: number, phase: number, col: number, curl = 1): void {
+  const n = 9;
+  let px = x;
+  let py = y;
+  let a = ang;
+  for (let k = 0; k < n; k++) {
+    const t = k / n;
+    a += Math.sin(phase + k * 0.7) * 0.18 * curl;
+    const seg = len / n;
+    const nx = px + Math.cos(a) * seg;
+    const ny = py + Math.sin(a) * seg;
+    g.lineStyle(Math.max(1, w * (1 - t * 0.85)), k % 2 ? col : darken(col, 0.88));
+    g.lineBetween(px, py, nx, ny);
+    if (k % 2 === 0 && w > 4) {
+      g.fillStyle(lighten(col, 0.5), 0.8);
+      g.fillCircle((px + nx) / 2, (py + ny) / 2, Math.max(0.8, w * 0.18 * (1 - t)));
+    }
+    px = nx;
+    py = ny;
+  }
+}
+
+function drawOctopus(g: G, def: EnemyDef, p: EnemyPose): void {
+  const ca = Math.cos(p.angle);
+  const sa = Math.sin(p.angle);
+  const pulse = Math.sin(p.phase * 0.6);
+  const reach = 1 + (p.extend ?? 0) * 1.4;
+  // El manto va detrás (dirección contraria al movimiento) y los brazos hacia delante al atacar
+  const back = { x: p.x - ca * def.len * 0.25, y: p.y - sa * def.len * 0.25 };
+  const armBase = { x: p.x + ca * def.len * 0.1, y: p.y + sa * def.len * 0.1 };
+  const grab = (p.extend ?? 0) > 0.05;
+  for (let k = 0; k < 8; k++) {
+    const spreadA = (k - 3.5) * (grab ? 0.12 : 0.22);
+    const dir = grab ? p.angle + spreadA : p.angle + Math.PI + spreadA * 1.6;
+    tentacle(g, armBase.x, armBase.y, dir, def.len * (0.9 + (k % 3) * 0.15) * (grab ? reach : 1), def.h * 0.16, p.phase * 1.4 + k, k % 2 ? def.top : darken(def.top, 0.9), grab ? 0.4 : 1);
+  }
+  // Manto
+  const mw = def.len * (0.7 - pulse * 0.08);
+  const mh = def.h * (0.85 + pulse * 0.1);
+  const light = lighten(def.top, 0.3);
+  g.fillGradientStyle(light, light, darken(def.top, 0.6), darken(def.top, 0.6), 1);
+  g.fillEllipse(back.x, back.y, mw, mh);
+  g.fillStyle(lighten(def.top, 0.5), 0.35);
+  g.fillEllipse(back.x - mw * 0.15, back.y - mh * 0.25, mw * 0.4, mh * 0.25);
+  if (p.flash > 0) {
+    g.fillStyle(0xffffff, p.flash);
+    g.fillEllipse(back.x, back.y, mw, mh);
+  }
+  // Ojos
+  const ex = p.x + ca * def.len * 0.02;
+  const ey = p.y + sa * def.len * 0.02 - def.h * 0.12;
+  g.fillStyle(0xffe066);
+  g.fillCircle(ex, ey, def.h * 0.1);
+  g.fillStyle(0x101010);
+  g.fillRect(ex - def.h * 0.07, ey - def.h * 0.02, def.h * 0.14, def.h * 0.04);
+}
+
+function drawBigSquid(g: G, def: EnemyDef, p: EnemyPose): void {
+  const ca = Math.cos(p.angle);
+  const sa = Math.sin(p.angle);
+  const ext = p.extend ?? 0;
+  const head = { x: p.x + ca * def.len * 0.18, y: p.y + sa * def.len * 0.18 };
+  // Brazos hacia delante y dos tentáculos largos que se disparan al atacar
+  for (let k = 0; k < 8; k++) {
+    tentacle(g, head.x, head.y, p.angle + (k - 3.5) * 0.12, def.len * 0.35, def.h * 0.13, p.phase * 1.6 + k, def.top, 0.6);
+  }
+  for (let s = -1; s <= 1; s += 2) {
+    const L = def.len * (0.45 + ext * 0.9);
+    tentacle(g, head.x, head.y, p.angle + s * 0.08, L, def.h * 0.09, p.phase + s, darken(def.top, 0.85), 0.3 + (1 - ext) * 0.5);
+  }
+  const f = body(g, { x: p.x - ca * def.len * 0.15, y: p.y - sa * def.len * 0.15, angle: p.angle + Math.PI, len: def.len * 0.7, h: def.h, phase: p.phase * 0.4, amp: 0.03, top: def.top, belly: def.belly, profile: squidProfile, N: 10, flash: p.flash });
+  // Aletas del manto (en la punta trasera)
+  const a = f.at(0.02, -0.5);
+  const b = f.at(0.22, -0.95);
+  fin(g, a, b, f.at(0.06, -2.1), def.fin);
+  const a2 = f.at(0.02, 0.5);
+  const b2 = f.at(0.22, 0.95);
+  fin(g, a2, b2, f.at(0.06, 2.1), def.fin);
+  // Ojo grande
+  const e = { x: head.x - ca * def.len * 0.06, y: head.y - sa * def.len * 0.06 - def.h * 0.12 };
+  g.fillStyle(0xfff2b0);
+  g.fillCircle(e.x, e.y, def.h * 0.15);
+  g.fillStyle(0x101010);
+  g.fillCircle(e.x + ca * 2, e.y, def.h * 0.09);
+  g.fillStyle(0xffffff, 0.8);
+  g.fillCircle(e.x - 2, e.y - 2, def.h * 0.04);
+}
+
+function drawIsopod(g: G, def: EnemyDef, p: EnemyPose): void {
+  const flip = Math.cos(p.angle) < 0 ? -1 : 1;
+  const x = p.x;
+  const y = p.y;
+  const L = def.len;
+  const H = def.h;
+  // Patitas
+  for (let k = 0; k < 7; k++) {
+    const lx = x + (k - 3) * L * 0.12;
+    const sw = Math.sin(p.phase * 2 + k * 0.9) * 4;
+    g.lineStyle(2.5, darken(def.top, 0.7));
+    g.lineBetween(lx, y + H * 0.2, lx + sw, y + H * 0.55);
+  }
+  // Placas de la armadura
+  for (let k = 0; k < 8; k++) {
+    const t = k / 7;
+    const px = x + flip * (0.42 - t * 0.84) * L;
+    const ph = H * (0.75 + Math.sin(t * Math.PI) * 0.3);
+    const pw = L * 0.15;
+    const light = lighten(def.top, 0.35);
+    g.fillGradientStyle(light, light, darken(def.top, 0.55), darken(def.top, 0.55), 1);
+    g.fillEllipse(px, y, pw, ph);
+    g.lineStyle(1.2, darken(def.top, 0.5), 0.8);
+    g.strokeEllipse(px, y, pw, ph);
+  }
+  if (p.flash > 0) {
+    g.fillStyle(0xffffff, p.flash);
+    g.fillEllipse(x, y, L, H);
+  }
+  // Cabeza y antenas
+  const hx = x + flip * L * 0.48;
+  g.lineStyle(1.6, def.fin);
+  g.lineBetween(hx, y - 3, hx + flip * 22, y - 14 + Math.sin(p.phase) * 3);
+  g.lineBetween(hx, y + 2, hx + flip * 20, y + 10 + Math.sin(p.phase + 1) * 3);
+  g.fillStyle(0x202020);
+  g.fillCircle(hx + flip * 2, y - 5, 3);
+  if (p.mouth > 0.3) {
+    g.fillStyle(0x6a1a1a);
+    g.fillTriangle(hx, y + 2, hx + flip * 8, y + 6, hx, y + 10);
+  }
+}
+
+function drawSerpent(g: G, def: EnemyDef, p: EnemyPose): void {
+  const f = body(g, { x: p.x, y: p.y, angle: p.angle, len: def.len, h: def.h, phase: p.phase, amp: 0.13, top: def.top, belly: def.belly, profile: eelProfile, N: 18, flash: p.flash, bellyFrom: 0.25 });
+  // Cresta de espinas a lo largo del lomo
+  for (let k = 0; k < 16; k++) {
+    const u = 0.08 + k * 0.055;
+    const a = f.at(u, -0.95);
+    const b = f.at(u + 0.035, -0.95);
+    const n = f.nAt(u);
+    const hgt = def.h * (0.7 - u * 0.4) * (0.85 + Math.sin(p.phase + k) * 0.15);
+    fin(g, a, b, { x: a.x - n.x * hgt - f.ca * hgt * 0.4, y: a.y - n.y * hgt - f.sa * hgt * 0.4 }, def.fin, 0.95);
+  }
+  // Escamas brillantes
+  g.fillStyle(lighten(def.top, 0.3), 0.4);
+  for (let k = 0; k < 14; k++) {
+    const q = f.at(0.1 + k * 0.06, -0.35);
+    g.fillCircle(q.x, q.y, def.h * 0.08);
+  }
+  jaws(g, f, p.mouth, def.len * 0.6, def.h * 1.6, 5);
+  eye(g, f, 0.04, Math.max(2.5, def.h * 0.11), true, 0xd02a00);
 }
 
 function drawEel(g: G, def: EnemyDef, p: EnemyPose): void {
@@ -570,6 +987,39 @@ export interface DiverPose {
   boost: number; // 0..1, postura en flecha
 }
 
+/** Segmento redondeado con sombreado: cara de arriba iluminada, de abajo en sombra. */
+function limb(g: G, a: P, b: P, w: number, col: number): void {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l = Math.hypot(dx, dy) || 1;
+  let nx = -dy / l;
+  let ny = dx / l;
+  if (ny > 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const h = w / 2;
+  const lt = lighten(col, 0.3);
+  const dk = darken(col, 0.62);
+  const a1 = { x: a.x + nx * h, y: a.y + ny * h };
+  const b1 = { x: b.x + nx * h, y: b.y + ny * h };
+  const a2 = { x: a.x - nx * h, y: a.y - ny * h };
+  const b2 = { x: b.x - nx * h, y: b.y - ny * h };
+  g.fillGradientStyle(lt, lt, col, col, 1);
+  g.fillTriangle(a1.x, a1.y, b1.x, b1.y, b.x, b.y);
+  g.fillGradientStyle(lt, col, col, col, 1);
+  g.fillTriangle(a1.x, a1.y, b.x, b.y, a.x, a.y);
+  g.fillGradientStyle(col, col, dk, dk, 1);
+  g.fillTriangle(a.x, a.y, b.x, b.y, b2.x, b2.y);
+  g.fillGradientStyle(col, dk, dk, dk, 1);
+  g.fillTriangle(a.x, a.y, b2.x, b2.y, a2.x, a2.y);
+  g.fillStyle(col);
+  g.fillCircle(a.x, a.y, h * 0.92);
+  g.fillCircle(b.x, b.y, h * 0.92);
+  g.fillStyle(lt, 0.55);
+  g.fillCircle(a.x + nx * h * 0.35, a.y + ny * h * 0.35, h * 0.45);
+}
+
 export function drawDiver(g: G, p: DiverPose): void {
   const ca = Math.cos(p.angle);
   const sa = Math.sin(p.angle);
@@ -578,161 +1028,224 @@ export function drawDiver(g: G, p: DiverPose): void {
   const dy = ca * flip;
   const W = (lx: number, ly: number): P => ({ x: p.x + ca * lx + dx * ly, y: p.y + sa * lx + dy * ly });
   const dir = (a: number): P => ({ x: Math.cos(a), y: Math.sin(a) });
-  const cap = (a: P, b: P, w: number, col: number) => {
-    g.lineStyle(w, col);
-    g.lineBetween(a.x, a.y, b.x, b.y);
-    g.fillStyle(col);
-    g.fillCircle(a.x, a.y, w / 2);
-    g.fillCircle(b.x, b.y, w / 2);
-  };
   const suit = p.suit;
-  const suitDark = darken(suit, 0.7);
-  const skinFin = 0xffc531;
+  const suitDark = darken(suit, 0.72);
+  const finCol = 0xffc531;
 
-  // Ángulo local del arma respecto al cuerpo
   let aimRel = Math.atan2(Math.sin(p.aim - p.angle) * flip, Math.cos(p.aim - p.angle));
   aimRel = Math.max(-1.3, Math.min(1.3, aimRel));
   if (p.boost > 0.3) aimRel = 0;
 
-  const leg = (ph: number, col: number, finCol: number) => {
-    const hip = W(-11, 2);
+  const leg = (ph: number, col: number, fc: number) => {
+    const hipL = { x: -11, y: 2 };
     const amp = p.kickAmp * (1 - p.boost * 0.8);
     const thigh = Math.PI + 0.12 + Math.sin(p.kick + ph) * 0.38 * amp;
-    const kneeL = { x: -11 + Math.cos(thigh) * 13, y: 2 + Math.sin(thigh) * 13 };
+    const kneeL = { x: hipL.x + Math.cos(thigh) * 13, y: hipL.y + Math.sin(thigh) * 13 };
     const shin = thigh + 0.15 + Math.sin(p.kick + ph - 1.1) * 0.5 * amp;
     const footL = { x: kneeL.x + Math.cos(shin) * 13, y: kneeL.y + Math.sin(shin) * 13 };
     const finA = shin + Math.sin(p.kick + ph - 1.9) * 0.55 * amp;
-    const knee = W(kneeL.x, kneeL.y);
-    const foot = W(footL.x, footL.y);
-    cap(hip, knee, 8, col);
-    cap(knee, foot, 7, col);
-    // Aleta
+    limb(g, W(hipL.x, hipL.y), W(kneeL.x, kneeL.y), 8.5, col);
+    limb(g, W(kneeL.x, kneeL.y), W(footL.x, footL.y), 7, col);
     const fd = dir(finA);
-    const tip = W(footL.x + fd.x * 22, footL.y + fd.y * 22);
     const s1 = W(footL.x - fd.y * 6, footL.y + fd.x * 6);
     const s2 = W(footL.x + fd.y * 6, footL.y - fd.x * 6);
-    const t1 = W(footL.x + fd.x * 22 - fd.y * 8, footL.y + fd.y * 22 + fd.x * 8);
-    const t2 = W(footL.x + fd.x * 22 + fd.y * 8, footL.y + fd.y * 22 - fd.x * 8);
-    g.fillStyle(finCol);
+    const t1 = W(footL.x + fd.x * 24 - fd.y * 8.5, footL.y + fd.y * 24 + fd.x * 8.5);
+    const t2 = W(footL.x + fd.x * 24 + fd.y * 8.5, footL.y + fd.y * 24 - fd.x * 8.5);
+    const lt = lighten(fc, 0.25);
+    const dk = darken(fc, 0.7);
+    g.fillGradientStyle(dk, dk, lt, lt, 1);
     g.fillTriangle(s1.x, s1.y, s2.x, s2.y, t1.x, t1.y);
+    g.fillGradientStyle(dk, lt, lt, lt, 1);
     g.fillTriangle(s2.x, s2.y, t2.x, t2.y, t1.x, t1.y);
-    g.fillStyle(0x000000, 0.15);
-    g.fillTriangle(foot.x, foot.y, tip.x, tip.y, t1.x, t1.y);
+    g.lineStyle(1, darken(fc, 0.55), 0.7);
+    const m = W(footL.x + fd.x * 23, footL.y + fd.y * 23);
+    const f0 = W(footL.x, footL.y);
+    g.lineBetween(f0.x, f0.y, m.x, m.y);
   };
 
-  // Pierna y brazo del fondo (más oscuros)
-  leg(Math.PI, suitDark, darken(skinFin, 0.75));
-  const shoulder = W(11, -1);
+  leg(Math.PI, suitDark, darken(finCol, 0.8));
+  const shoulderL = { x: 11, y: -1 };
   const handL = { x: 11 + Math.cos(aimRel) * 17, y: -1 + Math.sin(aimRel) * 17 };
   const hand = W(handL.x, handL.y);
-  const elbowB = W(14, 6);
-  cap(W(10, 2), elbowB, 6, suitDark);
-  cap(elbowB, W(handL.x - 2, handL.y + 3), 5, suitDark);
+  limb(g, W(10, 2), W(14, 7), 6, suitDark);
+  limb(g, W(14, 7), W(handL.x - 2, handL.y + 3), 5, suitDark);
 
-  // Botella de oxígeno en la espalda
-  cap(W(-13, -9), W(8, -9), 10, 0xb8c4d0);
-  cap(W(-11, -11), W(6, -11), 3, 0xe8eef4);
-  g.fillStyle(0x444444);
+  // Botella de oxígeno
+  limb(g, W(-14, -9), W(8, -9), 11, 0xc8d2dc);
+  g.fillStyle(0x3a3a3a);
   const valve = W(10, -9);
-  g.fillCircle(valve.x, valve.y, 3);
+  g.fillCircle(valve.x, valve.y, 3.2);
+  const hose1 = W(10, -9);
+  const hose2 = W(19, 6);
+  g.lineStyle(2, 0x222222);
+  g.lineBetween(hose1.x, hose1.y, hose2.x, hose2.y);
 
-  // Torso
-  cap(W(-12, 0), W(10, 0), 17, suit);
-  cap(W(-9, -4), W(8, -4), 4, lighten(suit, 0.35));
-  g.lineStyle(2.5, 0x222222);
-  const b1 = W(-6, -8);
-  const b2 = W(-6, 8);
+  // Torso y cinturón
+  limb(g, W(-12, 0), W(10, 0), 17, suit);
+  const b1 = W(-6, -8.5);
+  const b2 = W(-6, 8.5);
+  g.lineStyle(3, 0x1e1e1e);
   g.lineBetween(b1.x, b1.y, b2.x, b2.y);
-  // Pierna delantera
-  leg(0, suit, skinFin);
+  const buckle = W(-6, 4);
+  g.fillStyle(0xffd23f);
+  g.fillCircle(buckle.x, buckle.y, 2);
+  leg(0, suit, finCol);
 
   // Casco
   const head = W(22, -1);
-  g.fillStyle(0xe0b020);
-  g.fillCircle(head.x, head.y, 10);
-  g.fillStyle(0xffd23f);
-  g.fillCircle(head.x, head.y, 9);
+  g.fillStyle(0xb08a10);
+  g.fillCircle(head.x, head.y, 10.5);
+  g.fillGradientStyle(0xfff0a0, 0xfff0a0, 0xd09a10, 0xd09a10, 1);
+  g.fillCircle(head.x, head.y, 9.5);
   const visor = W(25, 0.5);
-  g.fillStyle(0x2a8fc0);
-  g.fillCircle(visor.x, visor.y, 6);
-  g.fillStyle(0x7fe3ff);
-  g.fillCircle(visor.x, visor.y, 4.8);
-  const hl = W(26, -2);
-  g.fillStyle(0xffffff, 0.85);
-  g.fillCircle(hl.x, hl.y, 1.8);
-  // Regulador
-  const reg = W(20, 7);
+  g.fillStyle(0x1a6a90);
+  g.fillCircle(visor.x, visor.y, 6.2);
+  g.fillGradientStyle(0xbff4ff, 0xbff4ff, 0x2a8fc0, 0x2a8fc0, 1);
+  g.fillCircle(visor.x, visor.y, 5);
+  const hl = W(26, -2.2);
+  g.fillStyle(0xffffff, 0.9);
+  g.fillCircle(hl.x, hl.y, 1.9);
+  const lamp = W(21, -10);
   g.fillStyle(0x333333);
-  g.fillCircle(reg.x, reg.y, 3);
+  g.fillCircle(lamp.x, lamp.y, 2.6);
+  g.fillStyle(0xfffbd0);
+  g.fillCircle(lamp.x + ca * flip * 0 + ca * 1.2, lamp.y + sa * 1.2, 1.5);
 
-  // Arma
   drawWeapon(g, hand, p.angle + flip * aimRel, p.weapon, p.ammo, p.slash, flip);
-  // Brazo delantero
-  const elbow = W(15, 4);
-  cap(shoulder, elbow, 6, suit);
-  cap(elbow, hand, 5.5, suit);
-  g.fillStyle(0x333333);
-  g.fillCircle(hand.x, hand.y, 3.5);
+  limb(g, W(shoulderL.x, shoulderL.y), W(15, 4), 6.5, suit);
+  limb(g, W(15, 4), hand, 5.5, suit);
+  g.fillStyle(0x2a2a2a);
+  g.fillCircle(hand.x, hand.y, 3.6);
 
   if (p.flash > 0) {
-    g.fillStyle(0xff3030, p.flash * 0.6);
+    g.fillStyle(0xff3030, p.flash * 0.5);
     g.fillCircle(p.x, p.y, 26);
   }
 }
 
-function drawWeapon(g: G, hand: P, ang: number, kind: WeaponKind, ammo: number, slash: number, flip: number): void {
+export function drawWeapon(g: G, hand: P, ang: number, kind: WeaponKind, ammo: number, slash: number, flip: number): void {
   const c = Math.cos(ang);
   const s = Math.sin(ang);
   const L = (a: number, b: number): P => ({ x: hand.x + c * a - s * b * flip, y: hand.y + s * a + c * b * flip });
-  const line = (a: P, b: P, w: number, col: number) => {
-    g.lineStyle(w, col);
+  const line = (a: P, b: P, w: number, col: number, alpha = 1) => {
+    g.lineStyle(w, col, alpha);
     g.lineBetween(a.x, a.y, b.x, b.y);
   };
-  if (kind === 'knife') {
-    const sw = slash > 0 ? Math.sin(slash * Math.PI) * 1.4 : 0;
-    const ca2 = Math.cos(ang - sw * flip);
-    const sa2 = Math.sin(ang - sw * flip);
-    const K = (a: number, b: number): P => ({ x: hand.x + ca2 * a - sa2 * b * flip, y: hand.y + sa2 * a + ca2 * b * flip });
-    line(K(-4, 0), K(4, 0), 4, 0x3a2a1a);
-    const b1 = K(4, -2.5);
-    const b2 = K(4, 2.5);
-    const tip = K(17, 0);
-    g.fillStyle(0xdfe7ee);
-    g.fillTriangle(b1.x, b1.y, b2.x, b2.y, tip.x, tip.y);
-    g.fillStyle(0xffffff, 0.7);
-    g.fillTriangle(b1.x, b1.y, K(4, 0).x, K(4, 0).y, tip.x, tip.y);
-    if (slash > 0) {
-      g.lineStyle(3, 0xffffff, 0.6 * (1 - slash));
+  const barrel = (len: number, w: number, col: number) => {
+    limb(g, L(-8, 0), L(len, 0), w, col);
+  };
+  switch (kind) {
+    case 'knife': {
+      const sw = slash > 0 ? Math.sin(slash * Math.PI) * 1.4 : 0;
+      const ca2 = Math.cos(ang - sw * flip);
+      const sa2 = Math.sin(ang - sw * flip);
+      const K = (a: number, b: number): P => ({ x: hand.x + ca2 * a - sa2 * b * flip, y: hand.y + sa2 * a + ca2 * b * flip });
+      line(K(-4, 0), K(4, 0), 4.5, 0x3a2a1a);
+      const k1 = K(4, -2.8);
+      const k2 = K(4, 2.8);
+      const tip = K(18, 0);
+      g.fillGradientStyle(0xffffff, 0xffffff, 0x8a96a4, 0x8a96a4, 1);
+      g.fillTriangle(k1.x, k1.y, tip.x, tip.y, k2.x, k2.y);
+      if (slash > 0) {
+        g.lineStyle(4, 0xffffff, 0.55 * (1 - slash));
+        g.beginPath();
+        g.arc(hand.x, hand.y, 28, ang - 1.2, ang + 0.6, false);
+        g.strokePath();
+      }
+      return;
+    }
+    case 'trident': {
+      line(L(-10, 0), L(26, 0), 3.5, 0x8e6b3e);
+      line(L(24, -6), L(24, 6), 3, 0xffd23f);
+      for (const o of [-6, 0, 6]) {
+        line(L(24, o), L(35, o), 2.5, 0xffd23f);
+        const t = L(37, o);
+        g.fillStyle(0x9ff7ff);
+        g.fillCircle(t.x, t.y, ammo > 0 ? 2.6 : 1.2);
+      }
+      return;
+    }
+    case 'crossbow': {
+      line(L(-6, 2), L(-6, 8), 4, 0x3a2a1a);
+      barrel(24, 5, 0x6a4a2a);
+      // Arco y cuerda
+      const tip1 = L(20, -13);
+      const tip2 = L(20, 13);
+      const mid = L(24, 0);
+      g.lineStyle(3.5, 0x8a5a2a);
       g.beginPath();
-      g.arc(hand.x, hand.y, 26, ang - 1.2, ang + 0.6, false);
+      g.moveTo(tip1.x, tip1.y);
+      g.lineTo(mid.x, mid.y);
+      g.lineTo(tip2.x, tip2.y);
       g.strokePath();
+      const nock = L(ammo > 0 ? 6 : 14, 0);
+      g.lineStyle(1, 0xf0f0f0, 0.9);
+      g.lineBetween(tip1.x, tip1.y, nock.x, nock.y);
+      g.lineBetween(tip2.x, tip2.y, nock.x, nock.y);
+      if (ammo > 0) {
+        line(L(6, 0), L(34, 0), 2, 0xffd27a);
+        const t = L(38, 0);
+        const a = L(33, -3);
+        const b = L(33, 3);
+        g.fillStyle(0xe8eef4);
+        g.fillTriangle(a.x, a.y, b.x, b.y, t.x, t.y);
+      }
+      return;
     }
-    return;
-  }
-  if (kind === 'trident') {
-    line(L(-10, 0), L(26, 0), 3.5, 0x8e6b3e);
-    line(L(24, -6), L(24, 6), 3, 0xffd23f);
-    for (const o of [-6, 0, 6]) {
-      line(L(24, o), L(34, o), 2.5, 0xffd23f);
-      const t = L(36, o);
-      g.fillStyle(0x9ff7ff);
-      g.fillCircle(t.x, t.y, ammo > 0 ? 2.5 : 1.2);
+    case 'bubble': {
+      line(L(-6, 2), L(-6, 8), 4, 0x2a2a2a);
+      const tank = L(4, -4);
+      g.fillGradientStyle(0xdffcff, 0xdffcff, 0x2a9fc0, 0x2a9fc0, 0.95);
+      g.fillCircle(tank.x, tank.y, 7);
+      g.fillStyle(0xffffff, 0.8);
+      g.fillCircle(tank.x - 2, tank.y - 2, 2);
+      barrel(22, 6, 0x3ab0d0);
+      const m = L(24, 0);
+      g.fillStyle(0xffd23f);
+      g.fillCircle(m.x, m.y, 3.5);
+      return;
     }
-    return;
-  }
-  // Fusiles de arpones
-  line(L(-6, 2), L(-6, 8), 4, 0x222222);
-  line(L(-8, 0), L(26, 0), kind === 'triple' ? 7 : 5, 0x2c3e50);
-  line(L(-8, -1.5), L(24, -1.5), 1.5, 0x5d7a96);
-  if (ammo > 0) {
-    const tips = kind === 'triple' ? [-3, 0, 3] : [0];
-    for (const o of tips) {
-      line(L(20, o), L(36, o), 1.8, 0xcfd8e0);
-      const a = L(36, o - 2.5);
-      const b = L(36, o + 2.5);
-      const t = L(42, o);
-      g.fillStyle(0xe8eef4);
-      g.fillTriangle(a.x, a.y, b.x, b.y, t.x, t.y);
+    case 'ice': {
+      line(L(-6, 2), L(-6, 8), 4, 0x2a2a2a);
+      barrel(26, 8, 0xdcefff);
+      for (let k = 0; k < 3; k++) {
+        const r = L(6 + k * 7, 0);
+        g.lineStyle(1.5, 0x5ab0e0);
+        g.strokeCircle(r.x, r.y, 4.5);
+      }
+      const t = L(29, 0);
+      g.fillStyle(0xbff4ff);
+      g.fillCircle(t.x, t.y, ammo > 0 ? 4 : 2);
+      return;
+    }
+    case 'torpedo': {
+      line(L(-6, 3), L(-6, 9), 4, 0x2a2a2a);
+      barrel(26, 11, 0x4a5a3a);
+      if (ammo > 0) {
+        const t = L(30, 0);
+        g.fillGradientStyle(0xffb07a, 0xffb07a, 0xc03a10, 0xc03a10, 1);
+        g.fillCircle(t.x, t.y, 5);
+      }
+      const sight = L(10, -7);
+      g.fillStyle(0x222222);
+      g.fillRect(sight.x - 2, sight.y - 2, 4, 4);
+      return;
+    }
+    default: {
+      // Fusiles de arpones
+      line(L(-6, 2), L(-6, 8), 4, 0x222222);
+      barrel(26, kind === 'triple' ? 8 : 6, 0x2c3e50);
+      if (ammo > 0) {
+        const tips = kind === 'triple' ? [-3, 0, 3] : [0];
+        for (const o of tips) {
+          line(L(20, o), L(36, o), 1.8, 0xcfd8e0);
+          const a = L(36, o - 2.5);
+          const b = L(36, o + 2.5);
+          const t = L(42, o);
+          g.fillStyle(0xe8eef4);
+          g.fillTriangle(a.x, a.y, b.x, b.y, t.x, t.y);
+        }
+      }
     }
   }
 }

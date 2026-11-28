@@ -1,19 +1,15 @@
 import Phaser from 'phaser';
 import { audio } from '../audio';
-import { FISH, FishDef, GAME_H, GAME_W, LEVELS, UPGRADES, upgradeCost } from '../config';
+import { FishDef, FISH_POOLS, GAME_H, GAME_W, LEVELS, LEVELS_PER_OCEAN, OCEANS, UPGRADES } from '../config';
 import { drawFish } from '../draw';
 import { getSave, persist, resetSave } from '../save';
-import { button, Button, setupCamera, text } from '../ui';
+import { button, setupCamera, text } from '../ui';
 
-/** Pantalla principal: mejoras entre partidas y elección de nivel. */
+/** Menú principal: elegir océano y nivel. */
 export class ShopScene extends Phaser.Scene {
-  private coinsText!: Phaser.GameObjects.Text;
-  private levelName!: Phaser.GameObjects.Text;
-  private levelInfo!: Phaser.GameObjects.Text;
-  private refreshers: (() => void)[] = [];
+  private ocean = 0;
   private swimmers: { def: FishDef; x: number; y: number; vx: number; ph: number }[] = [];
   private fishG!: Phaser.GameObjects.Graphics;
-  private kelp!: Phaser.GameObjects.Graphics;
   private t = 0;
 
   constructor() {
@@ -21,26 +17,33 @@ export class ShopScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.refreshers = [];
-    this.swimmers = [];
-    const save = getSave();
     setupCamera(this);
     audio.setMusic('menu');
+    const save = getSave();
+    this.ocean = Math.floor(save.level / LEVELS_PER_OCEAN);
+    this.swimmers = [];
+    const oc = OCEANS[this.ocean];
+    const biome = oc.biomes[0];
+    const unlockedOcean = (o: number) => save.unlocked >= o * LEVELS_PER_OCEAN;
 
+    // Fondo del océano elegido
     const bg = this.add.graphics();
-    bg.fillGradientStyle(0x35b3e4, 0x35b3e4, 0x04122b, 0x04122b, 1);
+    bg.fillGradientStyle(biome.surface, biome.surface, oc.biomes[1].deep, oc.biomes[1].deep, 1);
     bg.fillRect(0, 0, GAME_W, GAME_H);
-    bg.fillStyle(0xffffff, 0.05);
-    for (let i = 0; i < 6; i++) bg.fillTriangle(20 + i * 95, 0, 66 + i * 95, 0, -60 + i * 117, GAME_H);
-    this.add.tileSprite(0, 0, GAME_W, GAME_H, 'cliffs').setOrigin(0).setTint(0x0b3a66).setAlpha(0.5);
-    this.fishG = this.add.graphics();
-    this.kelp = this.add.graphics();
-    this.ambientLife();
+    this.add.tileSprite(0, 0, GAME_W, GAME_H, `bg-far-${biome.decor}`).setOrigin(0).setTint(biome.rockDark).setAlpha(0.35);
+    this.add.tileSprite(0, 0, GAME_W, GAME_H, `bg-mid-${biome.decor}`).setOrigin(0).setTint(biome.rockDark).setAlpha(0.7);
+    this.add.tileSprite(0, 0, GAME_W, GAME_H, 'caustics').setOrigin(0).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.1).setTileScale(1.8);
+    this.fishG = this.add.graphics().setAlpha(0.6);
+    this.add.particles(0, 0, 'bubble', {
+      x: { min: 0, max: GAME_W }, y: GAME_H + 10, speedY: { min: -40, max: -90 }, speedX: { min: -8, max: 8 },
+      scale: { min: 0.4, max: 1.1 }, alpha: { start: 0.6, end: 0 }, lifespan: 9000, frequency: 400,
+    });
+    FISH_POOLS[this.ocean].forEach((def, i) => {
+      const dir = i % 2 ? -1 : 1;
+      this.swimmers.push({ def, x: Phaser.Math.Between(0, GAME_W), y: 260 + i * 110, vx: dir * Phaser.Math.Between(25, 55), ph: i });
+    });
 
-    text(this, GAME_W / 2, 70, 'HASTA EL FONDO', 46, '#ffe066');
-    text(this, GAME_W / 2, 112, '¿hasta dónde llegarás?', 20, '#cfefff', false);
-
-    // Botón del creador y silencio
+    // Cabecera
     const creator = text(this, 76, 24, '🛠 Creador', 17, '#ffffff').setInteractive({ useHandCursor: true });
     creator.on('pointerdown', () => {
       audio.unlock();
@@ -55,96 +58,99 @@ export class ShopScene extends Phaser.Scene {
       persist();
       mute.setText(save.muted ? '🔇' : '🔊');
     });
+    text(this, GAME_W / 2, 68, 'HASTA EL FONDO', 42, '#ffe066');
+    this.add.image(GAME_W / 2 - 60, 112, 'coin').setScale(1.3);
+    text(this, GAME_W / 2 - 38, 112, `${save.coins}`, 26, '#ffe066').setOrigin(0, 0.5);
 
-    // Monedas
-    this.add.image(GAME_W / 2 - 70, 158, 'coin').setScale(1.4);
-    this.coinsText = text(this, GAME_W / 2 - 46, 158, '', 30, '#ffe066').setOrigin(0, 0.5);
-
-    // Selector de nivel
-    const panel = this.add.graphics();
-    panel.fillStyle(0x000000, 0.3);
-    panel.fillRoundedRect(30, 196, GAME_W - 60, 92, 20);
-    this.levelName = text(this, GAME_W / 2, 226, '', 26);
-    this.levelInfo = text(this, GAME_W / 2, 260, '', 18, '#bfe9ff', false);
-    const left = text(this, 62, 242, '◀', 34).setInteractive({ useHandCursor: true });
-    const right = text(this, GAME_W - 62, 242, '▶', 34).setInteractive({ useHandCursor: true });
-    left.on('pointerdown', () => this.changeLevel(-1));
-    right.on('pointerdown', () => this.changeLevel(1));
-    this.refreshers.push(() => {
-      left.setAlpha(save.level > 0 ? 1 : 0.25);
-      right.setAlpha(save.level < save.unlocked ? 1 : 0.25);
-    });
-
-    // Tarjetas de mejora
-    UPGRADES.forEach((def, i) => {
-      const y = 340 + i * 104;
-      const card = this.add.graphics();
-      card.fillStyle(0x0a2a4f, 0.88);
-      card.fillRoundedRect(30, y - 47, GAME_W - 60, 94, 18);
-      card.lineStyle(2, 0x5cc8ff, 0.4);
-      card.strokeRoundedRect(30, y - 47, GAME_W - 60, 94, 18);
-
-      text(this, 72, y - 4, def.icon, 36, '#ffffff', false);
-      const name = text(this, 112, y - 24, '', 22).setOrigin(0, 0.5);
-      const effect = text(this, 112, y + 2, '', 16, '#bfe9ff', false).setOrigin(0, 0.5);
-      const next = text(this, 112, y + 24, '', 15, '#7dffb0', false).setOrigin(0, 0.5);
-      const pips = this.add.graphics();
-
-      const btn: Button = button(
-        this,
-        GAME_W - 104,
-        y,
-        124,
-        58,
-        '',
-        0x2ecc71,
-        () => {
-          const lvl = save.upgrades[def.id];
-          const cost = upgradeCost(def, lvl);
-          if (lvl >= def.maxLevel || save.coins < cost) {
-            audio.denied();
-            this.cameras.main.shake(120, 0.004);
-            return;
-          }
-          save.coins -= cost;
-          save.upgrades[def.id] = lvl + 1;
-          persist();
-          audio.buy();
-          this.burst(GAME_W - 104, y);
-          this.refresh();
-        },
-        22,
-      );
-
-      this.refreshers.push(() => {
-        const lvl = save.upgrades[def.id];
-        const maxed = lvl >= def.maxLevel;
-        name.setText(`${def.name}  Nv ${lvl}`);
-        effect.setText(def.describe(lvl));
-        next.setText(maxed ? '¡Al máximo!' : `→ ${def.describe(lvl + 1)}`);
-        // Barra de progreso de la mejora
-        pips.clear();
-        pips.fillStyle(0x000000, 0.35);
-        pips.fillRoundedRect(44, y + 37, GAME_W - 210, 4, 2);
-        pips.fillStyle(0x7dffb0);
-        if (lvl > 0) pips.fillRoundedRect(44, y + 37, Math.max(4, ((GAME_W - 210) * lvl) / def.maxLevel), 4, 2);
-        if (maxed) {
-          btn.label.setText('MAX');
-          btn.setEnabled(false);
-        } else {
-          const cost = upgradeCost(def, lvl);
-          btn.label.setText(`🪙 ${cost}`);
-          btn.setEnabled(save.coins >= cost);
+    // Tarjeta del océano
+    const card = this.add.graphics();
+    card.fillStyle(0x000000, 0.35);
+    card.fillRoundedRect(24, 145, GAME_W - 48, 120, 22);
+    card.lineStyle(2, 0xffffff, 0.25);
+    card.strokeRoundedRect(24, 145, GAME_W - 48, 120, 22);
+    const done = OCEANS.map((_, o) => LEVELS.filter((l) => l.ocean === o && (save.best[l.index] ?? 0) >= l.goalM).length);
+    text(this, GAME_W / 2, 178, `${oc.icon} ${oc.name}`, 30);
+    text(this, GAME_W / 2, 212, oc.desc, 16, '#cfefff', false);
+    text(this, GAME_W / 2, 240, `Océano ${this.ocean + 1}/${OCEANS.length} · ${done[this.ocean]}/${LEVELS_PER_OCEAN} completados`, 15, '#ffe066', false);
+    const arrow = (x: number, d: number) => {
+      const o = this.ocean + d;
+      const ok = o >= 0 && o < OCEANS.length && unlockedOcean(o);
+      const a = text(this, x, 205, d < 0 ? '◀' : '▶', 38).setAlpha(ok ? 1 : 0.25).setInteractive({ useHandCursor: true });
+      a.on('pointerdown', () => {
+        audio.unlock();
+        if (!ok) {
+          audio.denied();
+          if (o >= 0 && o < OCEANS.length) this.toast('Completa el océano anterior');
+          return;
         }
+        audio.click();
+        // Al cambiar de océano, selecciona su último nivel disponible
+        save.level = Math.min(save.unlocked, o * LEVELS_PER_OCEAN + LEVELS_PER_OCEAN - 1);
+        persist();
+        this.scene.restart();
       });
-    });
+    };
+    arrow(52, -1);
+    arrow(GAME_W - 52, 1);
 
-    const dive = button(this, GAME_W / 2, 893, 360, 84, '¡A BUCEAR!', 0xff7a2f, () => {
-      this.scene.start('Dive', { level: save.level });
-    }, 36);
+    // Cuadrícula de 12 niveles
+    const colW = 116;
+    const rowH = 104;
+    const gx0 = GAME_W / 2 - colW * 1.5;
+    for (let i = 0; i < LEVELS_PER_OCEAN; i++) {
+      const lv = LEVELS[this.ocean * LEVELS_PER_OCEAN + i];
+      const cx = gx0 + (i % 4) * colW;
+      const cy = 340 + Math.floor(i / 4) * rowH;
+      const locked = lv.index > save.unlocked;
+      const best = save.best[lv.index] ?? 0;
+      const cleared = best >= lv.goalM;
+      const selected = lv.index === save.level;
+      const g = this.add.graphics();
+      const base = locked ? 0x3a4450 : cleared ? 0x2e9e5e : 0x2a6fb0;
+      g.fillStyle(0x000000, 0.35);
+      g.fillRoundedRect(cx - 50, cy - 40 + 5, 100, 84, 18);
+      g.fillStyle(base);
+      g.fillRoundedRect(cx - 50, cy - 40, 100, 84, 18);
+      g.fillStyle(0xffffff, 0.16);
+      g.fillRoundedRect(cx - 44, cy - 35, 88, 30, 12);
+      if (selected) {
+        g.lineStyle(4, 0xffe066, 1);
+        g.strokeRoundedRect(cx - 52, cy - 42, 104, 88, 20);
+      }
+      if (locked) {
+        text(this, cx, cy - 4, '🔒', 28, '#ffffff', false);
+      } else {
+        text(this, cx, cy - 14, `${i + 1}`, 30);
+        text(this, cx, cy + 20, lv.boss ? '👑 Jefe' : cleared ? '✔' : `${lv.goalM} m`, 15, cleared ? '#c8ffd8' : '#dff3ff', false);
+      }
+      const zone = this.add.zone(cx, cy, 100, 84).setInteractive({ useHandCursor: true });
+      zone.on('pointerdown', () => {
+        audio.unlock();
+        if (locked) {
+          audio.denied();
+          this.toast('Supera el nivel anterior');
+          return;
+        }
+        audio.click();
+        save.level = lv.index;
+        persist();
+        this.scene.restart();
+      });
+    }
+
+    // Información del nivel elegido
+    const lv = LEVELS[save.level];
+    const best = save.best[lv.index] ?? 0;
+    const info = this.add.graphics();
+    info.fillStyle(0x000000, 0.35);
+    info.fillRoundedRect(24, 676, GAME_W - 48, 92, 20);
+    text(this, GAME_W / 2, 704, lv.name, 22);
+    text(this, GAME_W / 2, 738, `Meta ${lv.goalM} m · Récord ${best} m${lv.boss ? ' · ¡Jefe!' : ''}`, 16, '#cfefff', false);
+
+    button(this, GAME_W / 2 - 128, 840, 220, 76, '🔧 Taller', 0x2e9e5e, () => this.scene.start('Upgrades'), 26);
+    const dive = button(this, GAME_W / 2 + 118, 840, 240, 76, '¡A BUCEAR!', 0xff7a2f, () => this.scene.start('Dive', { level: save.level }), 28);
     this.tweens.add({ targets: dive.container, scale: 1.04, yoyo: true, repeat: -1, duration: 700, ease: 'Sine.InOut' });
-
-    this.refresh();
+    text(this, GAME_W / 2, 920, `${UPGRADES.length} mejoras · ${LEVELS.length} niveles`, 14, '#9fc8e0', false).setAlpha(0.7);
   }
 
   update(_t: number, dms: number): void {
@@ -156,73 +162,13 @@ export class ShopScene extends Phaser.Scene {
       f.ph += dt * 7;
       if (f.x > GAME_W + 60) f.x = -60;
       if (f.x < -60) f.x = GAME_W + 60;
-      drawFish(this.fishG, f.def, f.x, f.y + Math.sin(f.ph * 0.2) * 6, f.vx > 0 ? 0 : Math.PI, f.ph, 1.3);
-    }
-    const g = this.kelp;
-    g.clear();
-    for (let i = 0; i < 8; i++) {
-      const bx = i < 4 ? 8 + i * 14 : GAME_W - 8 - (i - 4) * 14;
-      const h = 120 + ((i * 41) % 90);
-      g.lineStyle(6, i % 2 ? 0x2f9e5a : 0x3fbf6e, 0.8);
-      g.beginPath();
-      g.moveTo(bx, GAME_H);
-      for (let k = 1; k <= 8; k++) g.lineTo(bx + Math.sin(this.t * 1.5 + i + k * 0.5) * k * 1.5, GAME_H - (h * k) / 8);
-      g.strokePath();
+      drawFish(this.fishG, f.def, f.x, f.y + Math.sin(f.ph * 0.2) * 6, f.vx > 0 ? 0 : Math.PI, f.ph, 1.4);
     }
   }
 
-  private changeLevel(d: number): void {
-    const save = getSave();
-    const n = Phaser.Math.Clamp(save.level + d, 0, save.unlocked);
-    audio.unlock();
-    if (n === save.level) {
-      audio.denied();
-      return;
-    }
-    audio.click();
-    save.level = n;
-    persist();
-    this.refresh();
-  }
-
-  private refresh(): void {
-    const save = getSave();
-    const lv = LEVELS[save.level];
-    this.coinsText.setText(`${save.coins}`);
-    this.levelName.setText(`${save.level + 1}/${LEVELS.length} · ${lv.name}`);
-    const best = save.best[save.level] ?? 0;
-    const done = best >= lv.goalM;
-    this.levelInfo.setText(`${lv.biome.name} · Meta ${lv.goalM} m · Récord ${best} m${done ? ' ✔' : ''}`);
-    this.refreshers.forEach((r) => r());
-  }
-
-  private burst(x: number, y: number): void {
-    const p = this.add.particles(x, y, 'coin', {
-      speed: { min: 80, max: 220 },
-      scale: { start: 0.8, end: 0 },
-      lifespan: 600,
-      emitting: false,
-    });
-    p.explode(12);
-    this.time.delayedCall(700, () => p.destroy());
-  }
-
-  private ambientLife(): void {
-    this.add.particles(0, 0, 'bubble', {
-      x: { min: 0, max: GAME_W },
-      y: GAME_H + 10,
-      speedY: { min: -40, max: -90 },
-      speedX: { min: -8, max: 8 },
-      scale: { min: 0.4, max: 1.1 },
-      alpha: { start: 0.6, end: 0 },
-      lifespan: 9000,
-      frequency: 350,
-    });
-    [0, 1, 2, 0, 4, 1].forEach((k, i) => {
-      const dir = i % 2 ? -1 : 1;
-      this.swimmers.push({ def: FISH[k], x: Phaser.Math.Between(0, GAME_W), y: 330 + i * 100, vx: dir * Phaser.Math.Between(25, 55), ph: i });
-    });
-    this.fishG.setAlpha(0.5);
+  private toast(msg: string): void {
+    const t = text(this, GAME_W / 2, 640, msg, 20, '#ffd27a').setDepth(150);
+    this.tweens.add({ targets: t, alpha: 0, y: 610, delay: 800, duration: 500, onComplete: () => t.destroy() });
   }
 
   // ------------------------------------------------------------ modo creador
@@ -240,38 +186,34 @@ export class ShopScene extends Phaser.Scene {
     const sub = text(this, GAME_W / 2, 272, 'Herramientas de prueba', 17, '#bfe9ff', false);
     layer.add([shade, panel, title, sub]);
 
-    const done = (msg: string) => {
+    const finish = (msg: string) => {
       persist();
       audio.buy();
       this.scene.restart();
-      this.time.delayedCall(50, () => {
-        const t = text(this, GAME_W / 2, GAME_H / 2, msg, 26, '#7dffb0').setDepth(300);
-        this.tweens.add({ targets: t, alpha: 0, delay: 900, duration: 500, onComplete: () => t.destroy() });
-      });
+      this.time.delayedCall(50, () => this.toast(msg));
     };
-
     const items: [string, number, () => void][] = [
       ['Todo desbloqueado y al máximo', 0x2ecc71, () => {
         save.unlocked = LEVELS.length - 1;
         for (const u of UPGRADES) save.upgrades[u.id] = u.maxLevel;
-        done('Todo desbloqueado');
+        finish('Todo desbloqueado');
       }],
       ['Desbloquear todos los niveles', 0x3498db, () => {
         save.unlocked = LEVELS.length - 1;
-        done('Niveles desbloqueados');
+        finish('Niveles desbloqueados');
       }],
-      ['+10.000 monedas', 0xf1c40f, () => {
-        save.coins += 10000;
-        done('+10.000 monedas');
+      ['+100.000 monedas', 0xf1c40f, () => {
+        save.coins += 100000;
+        finish('+100.000 monedas');
       }],
       ['Mejoras a cero', 0x9b59b6, () => {
         for (const u of UPGRADES) save.upgrades[u.id] = 0;
-        done('Mejoras a cero');
+        finish('Mejoras a cero');
       }],
       ['Borrar todo el progreso', 0xe74c3c, () => {
         resetSave();
         audio.setMuted(false);
-        done('Progreso borrado');
+        finish('Progreso borrado');
       }],
     ];
     items.forEach(([label, color, fn], i) => {

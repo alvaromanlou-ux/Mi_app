@@ -15,37 +15,40 @@ Cuevas más anchas que la pantalla, generadas a partir de un campo de densidad:
 pozo de entrada vertical, camino principal en zigzag, **callejones sin salida** con tesoros o armas al final,
 **grietas** estrechas que sirven de atajo y cámaras amplias.
 
-## Niveles (20)
-| Niveles | Bioma | Novedades |
-|---------|-------|-----------|
-| 1–3 | Bahía Soleada | Agua abierta, corrientes suaves |
-| 4–7 | Arrecife de Coral | Medusas, tiburones, pez espada, primeras armas |
-| 8–10 | Bosque de Kelp | Morenas escondidas en grietas, tiburón martillo |
-| 11–13 | Cuevas Sumergidas | Laberintos oscuros, arpón triple |
-| 14–16 | Mar Profundo | Gran tiburón blanco, tridente eléctrico |
-| 17–20 | Fosa Abisal | Casi a oscuras, rape gigante, plesiosaurio |
+## Océanos (5 × 12 niveles = 60)
+Cada océano tiene su paleta, peces, enemigos, armas y peligros. El nivel 12 de cada océano tiene un **jefe** que guarda el cofre: hay que derrotarlo para terminar.
+
+| Océano | Enemigos | Armas | Peligros | Jefe |
+|--------|----------|-------|----------|------|
+| 🐠 Mar Turquesa | Barracuda, pez león, tiburón, morena | Arpón, burbujas | Medusas | Tiburón tigre colosal |
+| 🌿 Océano Esmeralda | Morena, cangrejo gigante, raya eléctrica, martillo, pez espada | Arpón, triple, ballesta | Medusas | Pulpo gigante |
+| 🧊 Mar de Hielo | Foca leopardo, narval, orca, gran blanco | Arpón, hielo, ballesta, triple | Carámbanos | Orca alfa |
+| 🌋 Océano Volcánico | Isópodo gigante, raya, tiburón duende, martillo, serpiente | Ballesta, tridente, hielo, torpedo | Fumarolas | Serpiente de magma |
+| 🦑 Abismo Eterno | Rape gigante, tiburón duende, calamar gigante, serpiente, plesiosaurio | Todas | Oscuridad | Kraken |
 
 ## Armas
-Se ven en las manos del buceador y apuntan solas al enemigo más cercano.
-- **Cuchillo** (siempre): cuchillada a corta distancia.
-- **Fusil de arpones** (6 disparos), **arpón triple** (4 ráfagas en abanico), **tridente eléctrico** (rayo en cadena, 4 cargas).
+Se ven en las manos del buceador y apuntan solas al enemigo más cercano. El cuchillo siempre está disponible.
+- **Fusil de arpones**, **arpón triple** (abanico), **ballesta perforante** (atraviesa enemigos),
+  **pistola de burbujas** (aturde y empuja), **cañón de hielo** (congela), **tridente eléctrico** (rayo en cadena),
+  **torpedo** (teledirigido, explota en área).
 
-## Enemigos
-Cada uno patrulla, te persigue al verte, se prepara (se encoge y gruñe) y embiste con la boca abierta.
-Tiburón, tiburón martillo, pez espada (embestida larga), morena (sale de su grieta), gran tiburón blanco,
-rape gigante (con señuelo luminoso) y plesiosaurio (ataca estirando el cuello).
+## Mejoras (taller)
+Traje (velocidad, 60 niveles), oxígeno (60), lanzador (40: trampolín → tirachinas → catapulta → cañón),
+red (40), linterna (30), **armadura** (30, reduce el daño) y **cargador** (30, más munición).
 
-## Mejoras
-Traje (velocidad), oxígeno, lanzador (impulso: trampolín → tirachinas → catapulta → cañón), red y linterna (más luz en zonas oscuras).
+## Gráficos
+- Roca pintada con iluminación por píxel: bisel en los bordes, oclusión, textura, capa superior (arena, musgo, nieve, ceniza) y vetas de lava o cristal.
+- Fondo con degradado de agua, siluetas en parallax propias de cada océano, cáusticas y rayos de luz animados.
+- Criaturas con sombreado degradado por vértices (lomo oscuro, flanco iluminado, vientre claro).
 
 ## Modo creador
-En la tienda, **🛠 Creador**: desbloquear todo, mejoras al máximo o a cero, +10.000 monedas o borrar el progreso.
+En la tienda, **🛠 Creador**: desbloquear todo, mejoras al máximo o a cero, +100.000 monedas o borrar el progreso.
 
 ## Técnica
 - Phaser 3 + TypeScript + Vite. Todo se dibuja por código: no hay imágenes ni archivos de audio.
 - Criaturas animadas de forma procedural: el cuerpo ondula sobre una "columna vertebral", con aletas, mandíbulas y patadas.
 - Se dibuja al doble de resolución en pantallas de alta densidad.
-- Balance en `src/config.ts`; generador de cuevas en `src/cave.ts`; dibujo en `src/draw.ts`.
+- Balance, océanos y niveles en `src/config.ts`; cuevas y roca en `src/cave.ts`; decoración en `src/decor.ts`; criaturas en `src/draw.ts`.
 
 ```bash
 npm install

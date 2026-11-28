@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
-import { Biome, LevelDef, PX_PER_M } from './config';
+import { LevelDef, PX_PER_M } from './config';
 import { Noise2D, Rng, clamp, smoothstep } from './rng';
+import { paintDecorItem } from './decor';
 
 export interface Pt {
   x: number;
@@ -21,6 +22,19 @@ export interface DynDecor {
   h: number;
   color: number;
   phase: number;
+}
+
+export type DecorKind =
+  | 'starfish' | 'shell' | 'pebbles' | 'coral' | 'brain' | 'fan' | 'urchinRock'
+  | 'icicle' | 'iceCrystal' | 'snowMound' | 'chimney' | 'stalactite' | 'crystal' | 'mushroom';
+
+export interface StaticDecor {
+  kind: DecorKind;
+  x: number;
+  y: number;
+  nx: number;
+  ny: number;
+  seed: number;
 }
 
 interface Seg {
@@ -53,6 +67,7 @@ export class Cave {
   cracks: Seg[] = [];
   anchors: Anchor[] = [];
   dyn: DynDecor[] = [];
+  decor: StaticDecor[] = [];
   readonly boatX: number;
 
   constructor(private level: LevelDef) {
@@ -65,6 +80,8 @@ export class Cave {
     this.data = new Float32Array(this.cols * this.rows);
     this.boatX = this.W / 2;
     this.generate();
+    this.computeAnchors();
+    this.planDecor();
   }
 
   // ------------------------------------------------------------- generación
@@ -316,93 +333,21 @@ export class Cave {
 
   // ----------------------------------------------------------------- dibujo
 
-  /** Construye el dibujo estático de una franja horizontal de la cueva. */
-  buildChunk(scene: Phaser.Scene, y0: number, y1: number, rng: Rng): Phaser.GameObjects.Graphics {
-    const g = scene.make.graphics({ x: 0, y: 0 }, false);
-    const bm = this.level.biome;
-    const j0 = Math.max(0, Math.floor(y0 / C));
-    const j1 = Math.min(this.rows - 2, Math.ceil(y1 / C));
-
-    this.fillLayer(g, j0, j1, 0, bm.rock);
-    this.fillLayer(g, j0, j1, 0.45, bm.rockDark);
-    this.rimAndAnchors(g, j0, j1, bm);
-
-    // Textura: manchas dentro de la roca
-    for (let j = j0; j < j1; j++) {
-      for (let i = 0; i < this.cols - 1; i++) {
-        const v = this.data[j * this.cols + i];
-        if (v > 0.15 && rng.chance(0.06)) {
-          const x = i * C + rng.range(0, C);
-          const y = j * C + rng.range(0, C);
-          g.fillStyle(rng.chance(0.5) ? bm.rockDark : bm.rockLight, 0.35);
-          g.fillCircle(x, y, rng.range(1.5, 4.5));
-        }
-      }
-    }
-    this.staticDecor(g, y0, y1, rng);
-    return g;
-  }
-
-  private corner(i: number, j: number): number {
-    return this.data[j * this.cols + i];
-  }
-
-  private fillLayer(g: Phaser.GameObjects.Graphics, j0: number, j1: number, iso: number, color: number): void {
-    g.fillStyle(color);
+  /** Busca los bordes de la roca: sirven para decorar y colocar morenas, carámbanos, fumarolas... */
+  private computeAnchors(): void {
     const cols = this.cols;
-    for (let j = j0; j < j1; j++) {
-      let run = -1;
+    for (let j = 0; j < this.rows - 1; j++) {
       const y = j * C;
+      if (y < OPEN_TOP + 80 || y > this.floorY + 10) continue;
       for (let i = 0; i < cols - 1; i++) {
-        const a = this.corner(i, j) - iso;
-        const b = this.corner(i + 1, j) - iso;
-        const c = this.corner(i + 1, j + 1) - iso;
-        const d = this.corner(i, j + 1) - iso;
-        const full = a > 0 && b > 0 && c > 0 && d > 0;
-        if (full) {
-          if (run < 0) run = i;
-          continue;
-        }
-        if (run >= 0) {
-          g.fillRect(run * C - 0.5, y - 0.5, (i - run) * C + 1, C + 1);
-          run = -1;
-        }
-        if (a <= 0 && b <= 0 && c <= 0 && d <= 0) continue;
-        // Celda de borde: polígono por marching squares
+        const a = this.data[j * cols + i];
+        const b = this.data[j * cols + i + 1];
+        const c = this.data[(j + 1) * cols + i + 1];
+        const d = this.data[(j + 1) * cols + i];
+        const pos = (a > 0 ? 1 : 0) + (b > 0 ? 1 : 0) + (c > 0 ? 1 : 0) + (d > 0 ? 1 : 0);
+        if (pos === 0 || pos === 4) continue;
+        // Punto aproximado del borde dentro de la celda
         const x = i * C;
-        const pts: number[] = [];
-        const corners: [number, number, number][] = [
-          [x, y, a],
-          [x + C, y, b],
-          [x + C, y + C, c],
-          [x, y + C, d],
-        ];
-        for (let k = 0; k < 4; k++) {
-          const [cx, cy, cv] = corners[k];
-          const [nx, ny, nv] = corners[(k + 1) % 4];
-          if (cv > 0) pts.push(cx, cy);
-          if ((cv > 0) !== (nv > 0)) {
-            const t = cv / (cv - nv);
-            pts.push(cx + (nx - cx) * t, cy + (ny - cy) * t);
-          }
-        }
-        for (let k = 2; k < pts.length / 2; k++) {
-          g.fillTriangle(pts[0], pts[1], pts[k * 2 - 2], pts[k * 2 - 1], pts[k * 2], pts[k * 2 + 1]);
-        }
-      }
-      if (run >= 0) g.fillRect(run * C - 0.5, y - 0.5, (cols - 1 - run) * C + 1, C + 1);
-    }
-  }
-
-  private rimAndAnchors(g: Phaser.GameObjects.Graphics, j0: number, j1: number, bm: Biome): void {
-    for (let j = j0; j < j1; j++) {
-      const y = j * C;
-      for (let i = 0; i < this.cols - 1; i++) {
-        const x = i * C;
-        const a = this.corner(i, j);
-        const b = this.corner(i + 1, j);
-        const c = this.corner(i + 1, j + 1);
-        const d = this.corner(i, j + 1);
         const pts: number[] = [];
         const edges: [number, number, number, number, number, number][] = [
           [x, y, a, x + C, y, b],
@@ -416,147 +361,226 @@ export class Cave {
             pts.push(ax + (bx - ax) * t, ay + (by - ay) * t);
           }
         }
-        for (let k = 0; k + 3 < pts.length; k += 4) {
-          const mx = (pts[k] + pts[k + 2]) / 2;
-          const my = (pts[k + 1] + pts[k + 3]) / 2;
-          const n = this.normal(mx, my);
-          // Luz desde arriba: los suelos brillan, los techos quedan en sombra
-          if (n.y < -0.35) g.lineStyle(4, bm.rockLight, 0.95);
-          else if (n.y > 0.35) g.lineStyle(3, bm.rockDark, 0.9);
-          else g.lineStyle(3, Phaser.Display.Color.Interpolate.ColorWithColor(
-            Phaser.Display.Color.IntegerToColor(bm.rock), Phaser.Display.Color.IntegerToColor(bm.rockLight), 2, 1).color, 0.8);
-          g.lineBetween(pts[k], pts[k + 1], pts[k + 2], pts[k + 3]);
-          if (my > OPEN_TOP + 100 && my < this.floorY + 10) this.anchors.push({ x: mx, y: my, nx: n.x, ny: n.y });
-        }
+        if (pts.length < 4) continue;
+        const mx = (pts[0] + pts[2]) / 2;
+        const my = (pts[1] + pts[3]) / 2;
+        const n = this.normal(mx, my);
+        this.anchors.push({ x: mx, y: my, nx: n.x, ny: n.y });
       }
     }
   }
 
-  private staticDecor(g: Phaser.GameObjects.Graphics, y0: number, y1: number, rng: Rng): void {
+  /** Decide qué decoración va en cada borde (siempre igual para el mismo nivel). */
+  private planDecor(): void {
+    const rng = new Rng(`deco-${this.level.index}`);
     const decor = this.level.biome.decor;
-    const list = this.anchors.filter((a) => a.y >= y0 && a.y < y1);
-    for (const a of list) {
+    for (const a of this.anchors) {
       const floor = a.ny < -0.55;
       const ceil = a.ny > 0.55;
-      if (!rng.chance(floor ? 0.32 : 0.12)) continue;
-      const ax = a.x;
-      const ay = a.y;
+      if (!rng.chance(floor ? 0.3 : 0.1)) continue;
+      const seed = rng.int(0, 1e9);
+      const add = (kind: DecorKind) => this.decor.push({ kind, x: a.x, y: a.y, nx: a.nx, ny: a.ny, seed });
+      const dyn = (kind: DynDecor['kind'], h: number, color: number) =>
+        this.dyn.push({ kind, x: a.x, y: a.y, nx: a.nx, ny: a.ny, h, color, phase: rng.range(0, 6) });
       if (decor === 'sand') {
-        if (floor && rng.chance(0.5)) this.dyn.push({ kind: 'grass', x: ax, y: ay, nx: a.nx, ny: a.ny, h: rng.range(18, 34), color: 0x4fbf6a, phase: rng.range(0, 6) });
-        else if (floor && rng.chance(0.4)) this.starfish(g, ax, ay - 3, rng);
-        else if (floor) this.shell(g, ax, ay - 2, rng);
+        if (floor && rng.chance(0.45)) dyn('grass', rng.range(18, 34), 0x4fbf6a);
+        else if (floor && rng.chance(0.4)) add('starfish');
+        else if (floor) add(rng.chance(0.5) ? 'shell' : 'pebbles');
       } else if (decor === 'reef') {
-        if (floor && rng.chance(0.4)) this.coralBranch(g, ax, ay, a, rng.pick([0xff6fa8, 0xffc94d, 0xb57bff, 0xff8a5c]), rng);
-        else if (floor && rng.chance(0.4)) this.brainCoral(g, ax, ay, rng);
-        else if (floor || rng.chance(0.3)) this.dyn.push({ kind: 'anemone', x: ax, y: ay, nx: a.nx, ny: a.ny, h: rng.range(12, 22), color: rng.pick([0xff7ab0, 0x7affd0, 0xffd27a]), phase: rng.range(0, 6) });
+        if (floor && rng.chance(0.35)) add('coral');
+        else if (floor && rng.chance(0.35)) add(rng.chance(0.5) ? 'brain' : 'fan');
+        else if (floor || rng.chance(0.3)) dyn('anemone', rng.range(12, 22), rng.pick([0xff7ab0, 0x7affd0, 0xffd27a]));
       } else if (decor === 'kelp') {
-        if (floor && rng.chance(0.6)) this.dyn.push({ kind: 'kelp', x: ax, y: ay, nx: 0, ny: -1, h: rng.range(90, 220), color: rng.pick([0x3f9e4f, 0x5bb04a, 0x2f8a46]), phase: rng.range(0, 6) });
-        else if (floor) this.dyn.push({ kind: 'grass', x: ax, y: ay, nx: a.nx, ny: a.ny, h: rng.range(16, 30), color: 0x5bb04a, phase: rng.range(0, 6) });
-      } else if (decor === 'cave') {
-        if (ceil && rng.chance(0.6)) this.stalactite(g, ax, ay, rng, 1);
-        else if (floor && rng.chance(0.5)) this.stalactite(g, ax, ay, rng, -1);
-        else if (floor) this.crystal(g, ax, ay, a, 0x7fd8ff, rng);
-      } else if (decor === 'deep') {
-        if (floor && rng.chance(0.5)) this.sponge(g, ax, ay, rng);
-        else if (floor || rng.chance(0.4)) this.dyn.push({ kind: 'tube', x: ax, y: ay, nx: a.nx, ny: a.ny, h: rng.range(14, 28), color: 0xff5a6a, phase: rng.range(0, 6) });
+        if (floor && rng.chance(0.55)) dyn('kelp', rng.range(100, 240), rng.pick([0x3f9e4f, 0x5bb04a, 0x6a9a2a]));
+        else if (floor && rng.chance(0.4)) add('urchinRock');
+        else if (floor) dyn('grass', rng.range(16, 30), 0x5bb04a);
+      } else if (decor === 'ice') {
+        if (ceil && rng.chance(0.7)) add('icicle');
+        else if (floor && rng.chance(0.5)) add('iceCrystal');
+        else if (floor) add('snowMound');
+      } else if (decor === 'volcano') {
+        if (floor && rng.chance(0.35)) add('chimney');
+        else if (floor && rng.chance(0.4)) dyn('tube', rng.range(14, 28), 0xff5a3a);
+        else if (ceil && rng.chance(0.4)) add('stalactite');
+        else add('pebbles');
       } else {
-        if (floor && rng.chance(0.5)) this.crystal(g, ax, ay, a, rng.pick([0xb57bff, 0x5ce1ff]), rng);
-        else if (ceil && rng.chance(0.5)) this.stalactite(g, ax, ay, rng, 1);
-        else this.dyn.push({ kind: 'tube', x: ax, y: ay, nx: a.nx, ny: a.ny, h: rng.range(14, 30), color: 0x7affd0, phase: rng.range(0, 6) });
+        if (floor && rng.chance(0.4)) add('crystal');
+        else if (floor && rng.chance(0.35)) add('mushroom');
+        else if (ceil && rng.chance(0.5)) add('stalactite');
+        else dyn('tube', rng.range(14, 30), 0x7affd0);
       }
     }
   }
 
-  private starfish(g: Phaser.GameObjects.Graphics, x: number, y: number, rng: Rng): void {
-    const col = rng.pick([0xff7a4a, 0xffb23f, 0xe85a8a]);
-    const r = rng.range(6, 9);
-    const rot = rng.range(0, 6);
-    const pts: Phaser.Geom.Point[] = [];
-    for (let k = 0; k < 10; k++) {
-      const rr = k % 2 ? r * 0.42 : r;
-      const a = rot + (k / 10) * Math.PI * 2;
-      pts.push(new Phaser.Geom.Point(x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.6));
-    }
-    g.fillStyle(col);
-    g.fillPoints(pts, true);
-  }
-
-  private shell(g: Phaser.GameObjects.Graphics, x: number, y: number, rng: Rng): void {
-    const r = rng.range(4, 7);
-    g.fillStyle(0xf5e1c8);
-    g.slice(x, y, r, Math.PI, 0, false);
-    g.fillPath();
-    g.lineStyle(1, 0xc9a07a);
-    for (let k = 1; k < 4; k++) g.lineBetween(x, y, x + Math.cos(Math.PI + (k * Math.PI) / 4) * r, y + Math.sin(Math.PI + (k * Math.PI) / 4) * r);
-  }
-
-  private coralBranch(g: Phaser.GameObjects.Graphics, x: number, y: number, a: Anchor, col: number, rng: Rng): void {
-    const base = Math.atan2(a.ny, a.nx);
-    const branch = (bx: number, by: number, ang: number, len: number, w: number, depth: number) => {
-      const ex = bx + Math.cos(ang) * len;
-      const ey = by + Math.sin(ang) * len;
-      g.lineStyle(w, col);
-      g.lineBetween(bx, by, ex, ey);
-      g.fillStyle(col);
-      g.fillCircle(ex, ey, w * 0.55);
-      if (depth > 0) {
-        branch(ex, ey, ang - rng.range(0.3, 0.7), len * 0.72, w * 0.72, depth - 1);
-        branch(ex, ey, ang + rng.range(0.3, 0.7), len * 0.72, w * 0.72, depth - 1);
-      }
-    };
-    branch(x, y, base + rng.range(-0.2, 0.2), rng.range(12, 20), 6, 2);
-  }
-
-  private brainCoral(g: Phaser.GameObjects.Graphics, x: number, y: number, rng: Rng): void {
-    const r = rng.range(9, 15);
-    const col = rng.pick([0xe0a35c, 0xc77bd6, 0x8fd16a]);
-    g.fillStyle(col);
-    g.slice(x, y + 2, r, Math.PI, 0, false);
-    g.fillPath();
-    g.lineStyle(1.5, 0x000000, 0.2);
-    for (let k = 1; k < 4; k++) {
-      g.beginPath();
-      g.arc(x, y + 2, (r * k) / 4, Math.PI, 0, false);
-      g.strokePath();
-    }
-  }
-
-  private stalactite(g: Phaser.GameObjects.Graphics, x: number, y: number, rng: Rng, dir: number): void {
-    const h = rng.range(14, 34);
-    const w = rng.range(5, 10);
+  /**
+   * Pinta un trozo de cueva con iluminación por píxel: bisel en los bordes,
+   * oclusión en el interior, textura, capa superior (arena, musgo, nieve) y sombra sobre el agua.
+   * `buf` es un ImageData de w×h en resolución de mundo (1 px = 1 px de mundo).
+   */
+  paintRock(buf: ImageData, x0: number, y0: number): void {
+    const w = buf.width;
+    const h = buf.height;
+    const out = buf.data;
     const bm = this.level.biome;
-    g.fillStyle(bm.rock);
-    g.fillTriangle(x - w, y, x + w, y, x + rng.range(-2, 2), y + dir * h);
-    g.fillStyle(bm.rockLight, 0.5);
-    g.fillTriangle(x - w * 0.5, y, x, y, x, y + dir * h * 0.8);
-  }
-
-  private crystal(g: Phaser.GameObjects.Graphics, x: number, y: number, a: Anchor, col: number, rng: Rng): void {
-    const base = Math.atan2(a.ny, a.nx);
-    for (let k = 0; k < 3; k++) {
-      const ang = base + rng.range(-0.6, 0.6);
-      const len = rng.range(10, 22);
-      const w = rng.range(3, 5);
-      const px = -Math.sin(ang) * w;
-      const py = Math.cos(ang) * w;
-      const tx = x + Math.cos(ang) * len;
-      const ty = y + Math.sin(ang) * len;
-      g.fillStyle(col, 0.85);
-      g.fillTriangle(x + px, y + py, x - px, y - py, tx, ty);
-      g.fillStyle(0xffffff, 0.5);
-      g.fillTriangle(x, y, x - px, y - py, tx, ty);
+    const col = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
+    const [dr, dg, db] = col(bm.rockDark);
+    const [mr, mg, mb] = col(bm.rock);
+    const [lr, lg, lb] = col(bm.rockLight);
+    const [tr, tg, tb] = col(bm.top);
+    const [gr, gg, gb] = col(bm.glowCracks || 0);
+    const glow = bm.glowCracks !== 0;
+    const tex = Cave.texture();
+    const cols = this.cols;
+    const data = this.data;
+    const inv = 1 / C;
+    // Luz desde arriba a la izquierda
+    const Lx = -0.35;
+    const Ly = -0.75;
+    const Lz = 0.56;
+    const sampleAt = (x: number, y: number): number => {
+      if (x < 0 || x > this.W) return 2;
+      if (y < 0) return -2;
+      const gx = x * inv;
+      const gy = y * inv;
+      const i = gx | 0;
+      const j = gy | 0;
+      if (j >= this.rows - 1) return 2;
+      const fx = gx - i;
+      const fy = gy - j;
+      const i1 = i + 1 < cols ? i + 1 : i;
+      const k = j * cols;
+      const a = data[k + i];
+      const b = data[k + i1];
+      const c = data[k + cols + i];
+      const d = data[k + cols + i1];
+      return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+    };
+    let o = 0;
+    for (let py = 0; py < h; py++) {
+      const y = y0 + py;
+      for (let px = 0; px < w; px++, o += 4) {
+        const x = x0 + px;
+        const t1 = tex[((y & 255) << 8) | (x & 255)];
+        // Textura grande muestreada con interpolación (si no, se ven bloques)
+        const qx = x * 0.25;
+        const qy = y * 0.25;
+        const ix = qx | 0;
+        const iy = qy | 0;
+        const fx = qx - ix;
+        const fy = qy - iy;
+        const r0 = (iy & 255) << 8;
+        const r1 = ((iy + 1) & 255) << 8;
+        const c0 = ix & 255;
+        const c1 = (ix + 1) & 255;
+        const q00 = tex[r0 | c0];
+        const q10 = tex[r0 | c1];
+        const t2 = q00 + (q10 - q00) * fx + (tex[r1 | c0] - q00 + (tex[r1 | c1] - tex[r1 | c0] - q10 + q00) * fx) * fy;
+        // Densidad con un poco de rugosidad en el borde
+        const d = sampleAt(x, y) + (t1 - 0.5) * 0.05 + (t2 - 0.5) * 0.06;
+        if (d < -0.35) {
+          out[o + 3] = 0;
+          continue;
+        }
+        if (d < 0) {
+          // Sombra suave sobre el agua alrededor de la roca
+          const s = 1 + d / 0.35;
+          out[o] = dr * 0.3;
+          out[o + 1] = dg * 0.3;
+          out[o + 2] = db * 0.3;
+          out[o + 3] = s * s * 70;
+          continue;
+        }
+        const gx = sampleAt(x + 3, y) - sampleAt(x - 3, y);
+        const gy = sampleAt(x, y + 3) - sampleAt(x, y - 3);
+        // Bisel: cerca del borde la superficie está inclinada, dentro es plana
+        const bevel = d < 0.7 ? 1 - d / 0.7 : 0;
+        const k = 9 * bevel * bevel;
+        let nx = -gx * k;
+        let ny = -gy * k;
+        let nz = 1;
+        const nl = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+        nx *= nl;
+        ny *= nl;
+        nz *= nl;
+        let diff = nx * Lx + ny * Ly + nz * Lz;
+        if (diff < 0) diff = 0;
+        // Oclusión: más oscuro hacia el interior
+        const ao = 1 - 0.45 * (d > 1.6 ? 1 : d / 1.6);
+        let s = (0.25 + diff * 1.05) * ao * (0.82 + t1 * 0.22 + t2 * 0.18);
+        if (s > 1.35) s = 1.35;
+        let r: number;
+        let g: number;
+        let b: number;
+        if (s < 0.6) {
+          const u = s / 0.6;
+          r = dr * (1 - u) + mr * u;
+          g = dg * (1 - u) + mg * u;
+          b = db * (1 - u) + mb * u;
+        } else {
+          const u = (s - 0.6) / 0.75;
+          r = mr * (1 - u) + lr * u;
+          g = mg * (1 - u) + lg * u;
+          b = mb * (1 - u) + lb * u;
+        }
+        // Capa superior en las caras que miran hacia arriba
+        if (bm.topAmount > 0 && ny < -0.15 && d < 0.45) {
+          let c = (-ny - 0.15) * 2.2 * (1 - d / 0.45) * bm.topAmount;
+          c += (t1 - 0.5) * 0.5;
+          if (c > 0) {
+            if (c > 1) c = 1;
+            const sh = 0.75 + diff * 0.45;
+            r = r * (1 - c) + tr * sh * c;
+            g = g * (1 - c) + tg * sh * c;
+            b = b * (1 - c) + tb * sh * c;
+          }
+        }
+        // Vetas brillantes (lava, cristales)
+        if (glow && d > 0.22) {
+          const ridge = 1 - Math.abs(t2 * 2 - 1);
+          if (ridge > 0.86) {
+            let v = (ridge - 0.86) / 0.14;
+            v = v * v * (3 - 2 * v) * 0.75 * Math.min(1, (d - 0.22) * 4);
+            r = r * (1 - v) + gr * v;
+            g = g * (1 - v) + gg * v;
+            b = b * (1 - v) + gb * v;
+          }
+        }
+        out[o] = r > 255 ? 255 : r;
+        out[o + 1] = g > 255 ? 255 : g;
+        out[o + 2] = b > 255 ? 255 : b;
+        const a = d * 26 + 0.5;
+        out[o + 3] = a >= 1 ? 255 : a * 255;
+      }
     }
   }
 
-  private sponge(g: Phaser.GameObjects.Graphics, x: number, y: number, rng: Rng): void {
-    const col = rng.pick([0xe0a040, 0xc05a3a, 0x9a6ad0]);
-    for (let k = 0; k < 3; k++) {
-      const h = rng.range(10, 24);
-      const ox = (k - 1) * 7 + rng.range(-2, 2);
-      g.fillStyle(col);
-      g.fillRoundedRect(x + ox - 3.5, y - h, 7, h + 2, 3);
-      g.fillStyle(0x000000, 0.35);
-      g.fillEllipse(x + ox, y - h + 2, 4, 2.5);
+  private static tex: Float32Array | null = null;
+
+  /** Textura de ruido 256×256 que se repite sin costuras. */
+  static texture(): Float32Array {
+    if (Cave.tex) return Cave.tex;
+    const t = new Float32Array(256 * 256);
+    const n = new Noise2D('textura-roca');
+    for (let y = 0; y < 256; y++) {
+      for (let x = 0; x < 256; x++) {
+        // Ruido periódico: mezcla de las cuatro esquinas del toro
+        const fx = x / 256;
+        const fy = y / 256;
+        const s = (ax: number, ay: number) => n.fbm(ax / 28, ay / 28, 3);
+        const v =
+          s(x, y) * (1 - fx) * (1 - fy) + s(x - 256, y) * fx * (1 - fy) + s(x, y - 256) * (1 - fx) * fy + s(x - 256, y - 256) * fx * fy;
+        t[y * 256 + x] = Math.min(1, Math.max(0, v * 0.9 + 0.5));
+      }
+    }
+    Cave.tex = t;
+    return t;
+  }
+
+  /** Dibuja la decoración fija que cae dentro del rectángulo (en coordenadas de mundo). */
+  paintDecor(ctx: CanvasRenderingContext2D, x0: number, y0: number, w: number, h: number): void {
+    for (const d of this.decor) {
+      if (d.x < x0 - 60 || d.x > x0 + w + 60 || d.y < y0 - 60 || d.y > y0 + h + 60) continue;
+      paintDecorItem(ctx, d, this.level.biome);
     }
   }
 

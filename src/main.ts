@@ -6,6 +6,7 @@ import { BootScene } from './scenes/BootScene';
 import { DiveScene } from './scenes/DiveScene';
 import { ResultScene } from './scenes/ResultScene';
 import { ShopScene } from './scenes/ShopScene';
+import { UpgradeScene } from './scenes/UpgradeScene';
 
 const game = new Phaser.Game({
   type: Phaser.WEBGL,
@@ -19,7 +20,7 @@ const game = new Phaser.Game({
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
   input: { activePointers: 2 },
-  scene: [BootScene, ShopScene, DiveScene, ResultScene],
+  scene: [BootScene, ShopScene, UpgradeScene, DiveScene, ResultScene],
 });
 
 // El navegador solo deja sonar el audio tras un gesto del usuario.
