@@ -1,5 +1,11 @@
 import Phaser from 'phaser';
 import { audio } from './audio';
+import { RES } from './config';
+
+/** Cámara con zoom para dibujar a alta resolución manteniendo coordenadas de 540×960. */
+export function setupCamera(scene: Phaser.Scene): void {
+  scene.cameras.main.setOrigin(0, 0).setZoom(RES);
+}
 
 export const FONT = '"Trebuchet MS", "Arial Rounded MT Bold", Arial, sans-serif';
 
@@ -21,6 +27,7 @@ export function text(
       stroke: '#04122b',
       strokeThickness: Math.max(2, Math.round(size / 7)),
       align: 'center',
+      resolution: RES,
     })
     .setOrigin(0.5);
 }

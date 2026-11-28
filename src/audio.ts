@@ -200,6 +200,31 @@ class AudioEngine {
     [659, 988].forEach((f, i) => this.tone(f, 0.14, 'sine', 0.12, 0.3 + i * 0.07));
   }
 
+  slash(): void {
+    this.noise(0.12, 0.35, 6000, 1500, 'highpass');
+    this.tone(1200, 0.06, 'triangle', 0.06, 0, 600);
+  }
+
+  zap(): void {
+    this.tone(90, 0.3, 'sawtooth', 0.18, 0, 60);
+    this.noise(0.25, 0.3, 5000, 2000, 'bandpass');
+    for (let i = 0; i < 4; i++) this.tone(800 + Math.random() * 1200, 0.04, 'square', 0.05, i * 0.04);
+  }
+
+  chest(): void {
+    this.tone(200, 0.15, 'triangle', 0.2, 0, 120);
+    [523, 659, 784, 1046, 1318, 1568].forEach((f, i) => this.tone(f, 0.16, 'triangle', 0.14, 0.12 + i * 0.06));
+  }
+
+  growl(): void {
+    this.tone(70, 0.4, 'sawtooth', 0.12, 0, 50);
+    this.noise(0.4, 0.15, 400, 150);
+  }
+
+  boost(): void {
+    this.noise(1.2, 0.3, 2500, 300, 'bandpass');
+  }
+
   current(): void {
     this.noise(0.8, 0.12, 300, 1200, 'bandpass');
   }

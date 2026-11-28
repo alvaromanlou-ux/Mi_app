@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../audio';
+import { Cave, Pt } from '../cave';
 import {
   ENEMIES,
   EnemyDef,
@@ -8,82 +9,118 @@ import {
   GAME_H,
   GAME_W,
   GOLD_FISH,
-  HARPOON_AMMO,
   LEVELS,
   LevelDef,
   PX_PER_M,
-  Range,
+  RES,
   UPGRADES,
   UpgradeId,
+  WEAPONS,
+  WeaponKind,
+  boostTau,
   launcherKind,
   launcherName,
 } from '../config';
+import { drawAirBubble, drawChest, drawCrate, drawDiver, drawEnemy, drawFish, drawJelly } from '../draw';
+import { Rng, clamp } from '../rng';
 import { getSave } from '../save';
-import { text } from '../ui';
+import { setupCamera, text } from '../ui';
 
 type Phase = 'aim' | 'air' | 'water' | 'over';
 
 interface Fish {
-  sprite: Phaser.GameObjects.Image;
   def: FishDef;
-  vx: number;
-  caught: boolean;
+  x: number;
+  y: number;
+  angle: number;
+  target: number;
   phase: number;
-  glow?: Phaser.GameObjects.Image;
+  speed: number;
+  homeY: number;
+  leader: Fish | null;
+  ox: number;
+  oy: number;
+  turnT: number;
+  caught: boolean;
 }
 
 interface Jelly {
-  sprite: Phaser.GameObjects.Image;
+  x: number;
+  y: number;
   baseY: number;
   t: number;
+  size: number;
+  color: number;
 }
 
-interface Current {
-  rect: Phaser.Geom.Rectangle;
-  vx: number; // px/s lateral
-  up: number; // px/s hacia arriba (frena el descenso)
-  streaks: Phaser.GameObjects.Rectangle[];
-}
-
-interface Rock {
-  x: number;
-  y: number;
-  r: number;
-}
-
-interface Hazard {
-  x: number;
-  y: number;
-  r: number;
-  damage: number;
-  label: string;
-}
+type EState = 'patrol' | 'chase' | 'windup' | 'lunge' | 'recover' | 'hide' | 'dead';
 
 interface Enemy {
-  sprite: Phaser.GameObjects.Image;
   def: EnemyDef;
-  hp: number;
+  x: number;
+  y: number;
   vx: number;
-  baseY: number;
+  vy: number;
+  angle: number;
+  phase: number;
+  hp: number;
+  state: EState;
   t: number;
-  retreat: number;
-  dead: boolean;
+  homeX: number;
+  homeY: number;
+  tx: number;
+  ty: number;
+  mouth: number;
+  flash: number;
+  extend: number;
+  ldx: number;
+  ldy: number;
+  // morena
+  ax: number;
+  ay: number;
+  anx: number;
+  any: number;
+  reach: number;
+  lostT: number;
 }
 
 interface Pickup {
-  sprite: Phaser.GameObjects.Image;
-  glow: Phaser.GameObjects.Image;
-  kind: 'harpoon' | 'air';
-  baseY: number;
+  kind: 'air' | 'weapon' | 'chest';
+  x: number;
+  y: number;
   t: number;
   taken: boolean;
+  weapon: WeaponKind;
+  value: number;
 }
 
 interface Shot {
-  sprite: Phaser.GameObjects.Image;
+  x: number;
+  y: number;
   vx: number;
   vy: number;
   life: number;
+  stuck: number;
+}
+
+interface Bolt {
+  pts: Pt[];
+  life: number;
+}
+
+interface Current {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  vx: number;
+  vy: number;
+}
+
+interface Chunk {
+  g: Phaser.GameObjects.Graphics;
+  y0: number;
+  y1: number;
 }
 
 export interface DiveResult {
@@ -93,122 +130,149 @@ export interface DiveResult {
   fishCoins: number;
   enemies: number;
   enemyCoins: number;
+  chestCoins: number;
   depthCoins: number;
   goalCoins: number;
   reachedGoal: boolean;
   reason: 'oxygen' | 'goal';
 }
 
-const BOAT_X = 150;
-const GRAVITY = 900; // px/s² en el aire
-const STEER_SPEED = 320; // px/s lateral máximo
-const DRAG = 0.9; // cuán rápido el impulso inicial se convierte en velocidad de buceo
-const DIVER_R = 14;
-const HARPOON_RANGE = 280;
+const GRAVITY = 900;
+const DIVER_R = 15;
+const CHUNK_H = 640;
+const MAP_SCALE = 8;
+const MAP_W = 112;
+const MAP_H = 150;
 
 export class DiveScene extends Phaser.Scene {
   private levelIdx = 0;
   private level!: LevelDef;
+  private cave!: Cave;
+  private rng!: Rng;
   private stats!: Record<UpgradeId, number>;
   private launcherLvl = 0;
-  private rnd!: Phaser.Math.RandomDataGenerator;
+  private suitColor = 0xff5a3c;
 
   private phase: Phase = 'aim';
-  private diver!: Phaser.GameObjects.Image;
-  private netRing!: Phaser.GameObjects.Arc;
+  private px = 0;
+  private py = 0;
   private vx = 0;
   private vy = 0;
+  private boostV = 0;
+  private boostDir = Math.PI / 2;
+  private tiles = new Map<string, { rt: Phaser.GameObjects.RenderTexture; used: number }>();
+  private tilePool: Phaser.GameObjects.RenderTexture[] = [];
+  private boostTau = 2;
+  private facing = 0;
+  private kick = 0;
+  private kickAmp = 0;
+  private flash = 0;
   private oxygen = 0;
+  private hurtT = 0;
   private maxDepthPx = 0;
-  private goalPx = 0;
-  private hurtTimer = 0;
+  private time0 = 0;
+  private breathT = 0;
+  private lowO2Beep = 0;
+  private inCurrent = false;
+
   private fishCount = 0;
   private fishCoins = 0;
   private enemyCount = 0;
   private enemyCoins = 0;
+  private chestCoins = 0;
+
+  private weapon: WeaponKind = 'knife';
   private ammo = 0;
-  private shootCd = 0;
-  private lowO2Beep = 0;
-  private inCurrent = false;
-  private time0 = 0;
+  private weaponCd = 0;
+  private slash = 0;
+  private aim = 0;
 
   private fishes: Fish[] = [];
   private jellies: Jelly[] = [];
-  private currents: Current[] = [];
-  private rocks: Rock[] = [];
-  private hazards: Hazard[] = [];
   private enemies: Enemy[] = [];
   private pickups: Pickup[] = [];
   private shots: Shot[] = [];
+  private bolts: Bolt[] = [];
+  private currents: Current[] = [];
+  private chunks: Chunk[] = [];
 
+  // Capas de dibujo
+  private eelG!: Phaser.GameObjects.Graphics;
+  private decorG!: Phaser.GameObjects.Graphics;
+  private currentG!: Phaser.GameObjects.Graphics;
+  private pickupG!: Phaser.GameObjects.Graphics;
+  private fishG!: Phaser.GameObjects.Graphics;
+  private enemyG!: Phaser.GameObjects.Graphics;
+  private diverG!: Phaser.GameObjects.Graphics;
+  private fxG!: Phaser.GameObjects.Graphics;
+  private glowG!: Phaser.GameObjects.Graphics;
+  private waves!: Phaser.GameObjects.Graphics;
+  private cliffs!: Phaser.GameObjects.TileSprite;
+  private dark!: Phaser.GameObjects.Image;
   private bubbles!: Phaser.GameObjects.Particles.ParticleEmitter;
   private snow!: Phaser.GameObjects.Particles.ParticleEmitter;
   private boat!: Phaser.GameObjects.Container;
-  private cliffs!: Phaser.GameObjects.TileSprite;
-  private waves!: Phaser.GameObjects.Graphics;
-  private kelp!: Phaser.GameObjects.Graphics;
-  private dark!: Phaser.GameObjects.Image;
   private startPos = { x: 0, y: 0 };
 
   // HUD
+  private hudG!: Phaser.GameObjects.Graphics;
   private depthText!: Phaser.GameObjects.Text;
   private coinText!: Phaser.GameObjects.Text;
-  private ammoText!: Phaser.GameObjects.Text;
-  private o2Bar!: Phaser.GameObjects.Graphics;
-  private progress!: Phaser.GameObjects.Graphics;
+  private weaponText!: Phaser.GameObjects.Text;
   private hint!: Phaser.GameObjects.Text;
-
-  // Medidor de potencia del salto
+  private minimap!: Phaser.GameObjects.Image;
   private meter!: Phaser.GameObjects.Graphics;
   private meterT = 0;
   private launchMult = 1;
 
-  private keys!: Phaser.Types.Input.Keyboard.CursorKeys;
+  // Joystick
+  private joyActive = false;
+  private joyOx = 0;
+  private joyOy = 0;
+  private joyX = 0;
+  private joyY = 0;
+  private keys!: Record<string, Phaser.Input.Keyboard.Key>;
 
   constructor() {
     super('Dive');
   }
 
   init(data: { level: number }): void {
-    this.levelIdx = data.level ?? 0;
+    this.levelIdx = clamp(data.level ?? 0, 0, LEVELS.length - 1);
     this.level = LEVELS[this.levelIdx];
-    // Semilla fija por nivel: el nivel 2 es siempre el mismo nivel 2.
-    this.rnd = new Phaser.Math.RandomDataGenerator([`hasta-el-fondo-nivel-${this.levelIdx}`]);
+    this.rng = new Rng(`nivel-${this.levelIdx}`);
     const save = getSave();
     this.stats = {} as Record<UpgradeId, number>;
     for (const u of UPGRADES) this.stats[u.id] = u.value(save.upgrades[u.id]);
     this.launcherLvl = save.upgrades.launcher;
-    this.phase = 'aim';
-    this.vx = 0;
-    this.vy = 0;
-    this.oxygen = this.stats.oxygen;
-    this.maxDepthPx = 0;
-    this.goalPx = this.level.goalM * PX_PER_M;
-    this.hurtTimer = 0;
-    this.fishCount = 0;
-    this.fishCoins = 0;
-    this.enemyCount = 0;
-    this.enemyCoins = 0;
-    this.ammo = 0;
-    this.shootCd = 0;
-    this.lowO2Beep = 0;
-    this.inCurrent = false;
-    this.time0 = 0;
+    this.boostTau = boostTau(this.launcherLvl);
+    // El traje cambia de color al mejorarlo
+    const suitColors = [0xff5a3c, 0xff8a1f, 0x2ecc71, 0x3498db, 0x9b59b6, 0x222831];
+    this.suitColor = suitColors[Math.min(suitColors.length - 1, Math.floor(save.upgrades.suit / 5))];
+    Object.assign(this, {
+      phase: 'aim', vx: 0, vy: 0, boostV: 0, facing: 0, kick: 0, kickAmp: 0, flash: 0,
+      oxygen: this.stats.oxygen, hurtT: 0, maxDepthPx: 0, time0: 0, breathT: 0, lowO2Beep: 0, inCurrent: false,
+      fishCount: 0, fishCoins: 0, enemyCount: 0, enemyCoins: 0, chestCoins: 0,
+      weapon: 'knife', ammo: 0, weaponCd: 0, slash: 0, aim: 0, meterT: 0,
+      joyActive: false, joyX: 0, joyY: 0,
+    });
     this.fishes = [];
     this.jellies = [];
-    this.currents = [];
-    this.rocks = [];
-    this.hazards = [];
     this.enemies = [];
     this.pickups = [];
     this.shots = [];
-    this.meterT = 0;
+    this.bolts = [];
+    this.currents = [];
+    this.chunks = [];
+    this.tiles = new Map();
+    this.tilePool = [];
   }
 
   create(): void {
+    setupCamera(this);
+    this.cave = new Cave(this.level);
     const cam = this.cameras.main;
-    cam.setBounds(0, -1400, GAME_W, this.goalPx + 1400 + GAME_H * 0.5);
-    cam.setBackgroundColor(this.level.surface);
+    cam.setBackgroundColor(this.level.biome.surface);
     audio.setMusic('dive');
     audio.setDepth(0);
 
@@ -217,627 +281,462 @@ export class DiveScene extends Phaser.Scene {
       .setOrigin(0)
       .setScrollFactor(0)
       .setDepth(-9)
-      .setTint(this.level.rock)
-      .setAlpha(0.45);
+      .setTint(this.level.biome.rockDark)
+      .setAlpha(0.55);
 
-    this.drawSkyAndSea();
-    this.buildLevel();
+    this.drawSky();
+    this.eelG = this.add.graphics().setDepth(0);
+    // Roca de la cueva, por franjas para poder ocultar lo que no se ve
+    const decoRng = new Rng(`deco-${this.levelIdx}`);
+    for (let y = 0; y < this.cave.H; y += CHUNK_H) {
+      this.chunks.push({ g: this.cave.buildChunk(this, y, y + CHUNK_H, decoRng), y0: y, y1: y + CHUNK_H });
+    }
+    this.decorG = this.add.graphics().setDepth(2);
+    this.currentG = this.add.graphics().setDepth(3);
+    this.pickupG = this.add.graphics().setDepth(10);
+    this.fishG = this.add.graphics().setDepth(11);
+    this.enemyG = this.add.graphics().setDepth(13);
+    this.diverG = this.add.graphics().setDepth(20);
+    this.fxG = this.add.graphics().setDepth(22);
+    this.glowG = this.add.graphics().setDepth(91).setBlendMode(Phaser.BlendModes.ADD);
+
+    this.drawGoal();
+    this.populate();
     this.drawBoatAndLauncher();
 
     this.startPos = this.launchStart();
-    this.diver = this.add.image(this.startPos.x, this.startPos.y, 'diver').setDepth(20);
-    this.netRing = this.add
-      .circle(0, 0, this.stats.net)
-      .setStrokeStyle(2, 0xffffff, 0.3)
-      .setFillStyle(0xffffff, 0.04)
-      .setDepth(19)
-      .setVisible(false);
+    this.px = this.startPos.x;
+    this.py = this.startPos.y;
 
     this.bubbles = this.add.particles(0, 0, 'bubble', {
-      speedY: { min: -60, max: -120 },
+      speedY: { min: -50, max: -110 },
       speedX: { min: -20, max: 20 },
       scale: { min: 0.3, max: 0.8 },
-      alpha: { start: 0.8, end: 0 },
-      lifespan: 1400,
-      frequency: 120,
+      alpha: { start: 0.85, end: 0 },
+      lifespan: 1600,
       emitting: false,
     });
     this.bubbles.setDepth(18);
-
-    // "Nieve marina": partículas que dan sensación de velocidad al bajar
     this.snow = this.add.particles(0, 0, 'dot', {
       x: { min: 0, max: GAME_W },
-      speedY: { min: -12, max: -28 },
-      speedX: { min: -6, max: 6 },
-      scale: { min: 0.15, max: 0.45 },
-      alpha: { start: 0.45, end: 0 },
-      lifespan: 9000,
-      frequency: 45,
+      y: { min: 0, max: GAME_H },
+      speedY: { min: -6, max: -16 },
+      speedX: { min: -5, max: 5 },
+      scale: { min: 0.12, max: 0.4 },
+      alpha: { start: 0.5, end: 0 },
+      lifespan: 5000,
+      frequency: 40,
       emitting: false,
     });
     this.snow.setDepth(15);
 
-    this.dark = this.add.image(0, 0, 'vignette').setScale(1.7).setDepth(90).setAlpha(0);
-
-    cam.scrollY = -GAME_H * 0.62;
+    this.dark = this.add.image(0, 0, 'vignette').setDepth(90).setAlpha(0);
+    cam.setScroll(this.cave.boatX - GAME_W / 2, -GAME_H * 0.62);
 
     this.buildHud();
-    this.keys = this.input.keyboard!.createCursorKeys();
-    this.input.on('pointerdown', () => {
+    const kb = this.input.keyboard!;
+    this.keys = kb.addKeys('LEFT,RIGHT,UP,DOWN,A,D,W,S,SPACE') as Record<string, Phaser.Input.Keyboard.Key>;
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (this.phase === 'aim') this.launch();
+      else if (this.phase === 'water' || this.phase === 'air') this.startJoy(p);
     });
-    this.input.keyboard!.on('keydown-SPACE', () => {
+    this.input.on('pointerup', () => {
+      this.joyActive = false;
+    });
+    kb.on('keydown-SPACE', () => {
       if (this.phase === 'aim') this.launch();
     });
 
-    // Nombre del nivel al empezar
-    const title = text(this, GAME_W / 2, GAME_H * 0.24, `Nivel ${this.levelIdx + 1}\n${this.level.name}`, 38, '#ffe066')
+    const title = text(this, GAME_W / 2, GAME_H * 0.22, `Nivel ${this.levelIdx + 1} · ${this.level.biome.name}\n${this.level.name}`, 32, '#ffe066')
       .setScrollFactor(0)
       .setDepth(101)
       .setAlpha(0);
-    this.tweens.add({ targets: title, alpha: 1, duration: 300, hold: 1300, yoyo: true, onComplete: () => title.destroy() });
-  }
-
-  // ------------------------------------------------------------- utilidades
-
-  private rr(r: Range): number {
-    return this.rnd.realInRange(r.min, r.max);
-  }
-
-  private insideRock(x: number, y: number, pad: number): boolean {
-    return this.rocks.some((r) => Phaser.Math.Distance.Between(x, y, r.x, r.y) < r.r + pad);
-  }
-
-  /** Busca una x libre de rocas a esa altura. */
-  private freeX(y: number, pad: number, margin = 50): number {
-    for (let i = 0; i < 12; i++) {
-      const x = this.rnd.between(margin, GAME_W - margin);
-      if (!this.insideRock(x, y, pad)) return x;
-    }
-    return GAME_W / 2;
+    this.tweens.add({ targets: title, alpha: 1, duration: 300, hold: 1500, yoyo: true, onComplete: () => title.destroy() });
   }
 
   // ---------------------------------------------------------------- escenario
 
-  private drawSkyAndSea(): void {
+  private drawSky(): void {
+    const W = this.cave.W;
     const g = this.add.graphics().setDepth(-10);
-    g.fillGradientStyle(0x8fd9ff, 0x8fd9ff, 0xdff5ff, 0xdff5ff, 1);
-    g.fillRect(0, -1400, GAME_W, 1408);
-    // Sol
-    g.fillStyle(0xfff7c0, 0.4);
-    g.fillCircle(300, -470, 70);
+    g.fillGradientStyle(0x7fd0ff, 0x7fd0ff, 0xe4f7ff, 0xe4f7ff, 1);
+    g.fillRect(0, -1400, W, 1410);
+    g.fillStyle(0xfff7c0, 0.35);
+    g.fillCircle(W / 2 + 160, -480, 80);
     g.fillStyle(0xfff3a0);
-    g.fillCircle(300, -470, 46);
-    // Nubes
-    g.fillStyle(0xffffff, 0.9);
-    for (const [x, y] of [[90, -760], [330, -900], [470, -560], [140, -380]]) {
-      g.fillEllipse(x, y, 110, 34);
-      g.fillEllipse(x + 30, y - 14, 70, 34);
-      g.fillEllipse(x - 28, y - 6, 60, 26);
+    g.fillCircle(W / 2 + 160, -480, 48);
+    g.fillStyle(0xffffff, 0.92);
+    for (let k = 0; k < 7; k++) {
+      const x = (k * 263) % W;
+      const y = -360 - ((k * 157) % 520);
+      g.fillEllipse(x, y, 120, 36);
+      g.fillEllipse(x + 32, y - 15, 76, 36);
+      g.fillEllipse(x - 30, y - 6, 64, 28);
     }
     // Rayos de luz bajo el agua
-    g.fillStyle(0xffffff, 0.07);
-    for (let i = 0; i < 6; i++) {
-      const x = 20 + i * 95;
-      g.fillTriangle(x, 0, x + 46, 0, x - 80 + i * 22, 900);
+    const rays = this.add.graphics().setDepth(-8).setBlendMode(Phaser.BlendModes.ADD);
+    for (let k = 0; k < W / 90; k++) {
+      const x = k * 90 + 20;
+      rays.fillStyle(0xffffff, 0.05);
+      rays.fillTriangle(x, 0, x + 50, 0, x - 120 + (k % 5) * 30, 1100);
     }
-
     this.waves = this.add.graphics().setDepth(4);
-
-    // Fondo con la meta
-    const goal = this.goalPx;
-    const sand = this.add.graphics().setDepth(-5);
-    sand.fillStyle(0xc9a453);
-    sand.fillRect(0, goal + 30, GAME_W, GAME_H);
-    sand.fillStyle(0xd8b86a);
-    for (let x = 0; x < GAME_W; x += 60) sand.fillEllipse(x + 30, goal + 34, 80, 22);
-    sand.fillStyle(0xb08c40);
-    for (let i = 0; i < 18; i++) sand.fillCircle(this.rnd.between(0, GAME_W), goal + this.rnd.between(46, 120), this.rnd.between(2, 5));
-    // Cofre del tesoro como meta
-    const glow = this.add.image(GAME_W / 2, goal, 'glow').setScale(2.4).setTint(0xffe066).setBlendMode(Phaser.BlendModes.ADD).setDepth(91);
-    this.tweens.add({ targets: glow, alpha: 0.4, yoyo: true, repeat: -1, duration: 900 });
-    sand.fillStyle(0x5e3713);
-    sand.fillRoundedRect(GAME_W / 2 - 44, goal - 24, 88, 58, 8);
-    sand.fillStyle(0x7a4a1e);
-    sand.fillRoundedRect(GAME_W / 2 - 40, goal - 20, 80, 52, 8);
-    sand.fillStyle(0xffd23f);
-    sand.fillRect(GAME_W / 2 - 40, goal - 2, 80, 6);
-    sand.fillRect(GAME_W / 2 - 6, goal - 6, 12, 16);
-    sand.fillStyle(0xffe066);
-    for (let i = 0; i < 5; i++) sand.fillCircle(GAME_W / 2 - 30 + i * 15, goal - 22, 5);
-    text(this, GAME_W / 2, goal - 70, `META ${this.level.goalM} m`, 26, '#ffe066').setDepth(91);
-
-    this.kelp = this.add.graphics().setDepth(-4);
-
-    // Marcas de profundidad cada 25 m
-    const mark = this.add.graphics().setDepth(-8);
-    for (let m = 25; m < this.level.goalM; m += 25) {
-      const y = m * PX_PER_M;
-      mark.fillStyle(0xffffff, 0.15);
-      mark.fillRect(0, y, 26, 2);
-      text(this, 40, y, `${m}m`, 14, '#ffffff', false).setAlpha(0.35).setDepth(-8);
-    }
-    // Récord anterior
-    const best = getSave().best[this.levelIdx] ?? 0;
-    if (best > 0 && best < this.level.goalM) {
-      const y = best * PX_PER_M;
-      const line = this.add.graphics().setDepth(-7);
-      line.lineStyle(2, 0xffe066, 0.6);
-      for (let x = 0; x < GAME_W; x += 24) line.lineBetween(x, y, x + 12, y);
-      text(this, GAME_W - 70, y - 14, `récord ${best}m`, 15, '#ffe066', false).setDepth(-7);
-    }
   }
 
-  private buildLevel(): void {
-    // El orden de generación importa: con la misma semilla sale siempre el mismo nivel.
-    this.buildCurrents();
-    this.buildRocks();
-    this.buildSideDecor();
-    this.buildJellies();
-    this.buildFish();
-    this.buildEnemies();
-    this.buildPickups();
-  }
-
-  private buildCurrents(): void {
-    const c = this.level.currents;
-    let y = c.fromM * PX_PER_M;
-    while (y < this.goalPx - 200) {
-      const h = this.rr(c.heightM) * PX_PER_M;
-      let vx = 0;
-      let up = 0;
-      if (this.rnd.frac() < c.lateralChance) {
-        vx = this.rnd.pick([-1, 1]) * this.rr(c.lateralMs) * PX_PER_M;
-        up = 0.5 * PX_PER_M;
-      } else {
-        // Corriente ascendente: si no vas lo bastante rápido, no pasas.
-        // Se endurece un poco cuanto más hondo.
-        const depthFactor = y / this.goalPx;
-        up = (c.upMs.min + (c.upMs.max - c.upMs.min) * (0.5 * depthFactor + 0.5 * this.rnd.frac())) * PX_PER_M;
-      }
-      this.addCurrent(new Phaser.Geom.Rectangle(0, y, GAME_W, h), vx, up);
-      y += h + this.rr(c.gapM) * PX_PER_M;
-    }
-  }
-
-  private addCurrent(rect: Phaser.Geom.Rectangle, vx: number, up: number): void {
-    const bg = this.add.graphics().setDepth(-6);
-    const isUp = Math.abs(vx) < 1;
-    const col = isUp ? 0x8ff0ff : 0xb4ffcf;
-    bg.fillStyle(col, 0.08);
-    bg.fillRect(rect.x, rect.y, rect.width, rect.height);
-    bg.fillStyle(col, 0.06);
-    bg.fillRect(rect.x, rect.y + 6, rect.width, rect.height - 12);
-    bg.lineStyle(2, col, 0.22);
-    bg.lineBetween(0, rect.y, GAME_W, rect.y);
-    bg.lineBetween(0, rect.bottom, GAME_W, rect.bottom);
-    const label = isUp ? `⬆ corriente ${Math.round(up / PX_PER_M)} m/s` : vx > 0 ? 'corriente ➡' : '⬅ corriente';
-    text(this, GAME_W / 2, rect.y + 16, label, 15, '#dffcff', false).setAlpha(0.6).setDepth(-6);
-
-    const streaks: Phaser.GameObjects.Rectangle[] = [];
-    for (let i = 0; i < 16; i++) {
-      const sx = this.rnd.between(0, GAME_W);
-      const sy = this.rnd.between(rect.y + 30, rect.bottom - 10);
-      const len = this.rnd.between(14, 30);
-      const r = isUp ? this.add.rectangle(sx, sy, 2, len, 0xffffff, 0.25) : this.add.rectangle(sx, sy, len, 2, 0xffffff, 0.25);
-      r.setDepth(-6);
-      streaks.push(r);
-    }
-    this.currents.push({ rect, vx, up, streaks });
-  }
-
-  private buildRocks(): void {
-    const lv = this.level;
-    if (lv.rocksPer100m <= 0) return;
-    const count = Math.round((lv.rocksPer100m * lv.goalM) / 100);
-    let tries = 0;
-    while (this.rocks.length < count && tries < count * 20) {
-      tries++;
-      const y = this.rnd.between(35 * PX_PER_M, this.goalPx - 40 * PX_PER_M);
-      let rock: Rock;
-      if (this.rnd.frac() < 0.5) {
-        // Saliente pegado a una pared
-        const r = this.rnd.between(80, 140);
-        rock = { x: this.rnd.pick([-15, GAME_W + 15]), y, r };
-      } else {
-        const r = this.rnd.between(32, 70);
-        rock = { x: this.rnd.between(90, GAME_W - 90), y, r };
-      }
-      // Siempre debe quedar hueco de sobra para pasar entre rocas
-      const blocked = this.rocks.some((o) => Phaser.Math.Distance.Between(o.x, o.y, rock.x, rock.y) < o.r + rock.r + 120);
-      if (!blocked) this.rocks.push(rock);
-    }
-
-    const g = this.add.graphics().setDepth(12);
-    const base = Phaser.Display.Color.IntegerToColor(lv.rock);
-    const light = base.clone().lighten(18).color;
-    const darker = base.clone().darken(12).color;
-    for (const rock of this.rocks) {
-      const pts: Phaser.Geom.Point[] = [];
-      const n = 14;
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2;
-        const rad = rock.r * this.rnd.realInRange(0.84, 1.08);
-        pts.push(new Phaser.Geom.Point(rock.x + Math.cos(a) * rad, rock.y + Math.sin(a) * rad));
-      }
-      g.fillStyle(darker);
-      g.fillPoints(pts.map((p) => new Phaser.Geom.Point(p.x + 3, p.y + 5)), true);
-      g.fillStyle(lv.rock);
-      g.fillPoints(pts, true);
-      g.fillStyle(light, 0.7);
-      g.fillEllipse(rock.x - rock.r * 0.2, rock.y - rock.r * 0.45, rock.r * 1.1, rock.r * 0.45);
-      g.fillStyle(darker, 0.8);
-      for (let i = 0; i < 3; i++) {
-        g.fillCircle(
-          rock.x + this.rnd.realInRange(-0.5, 0.5) * rock.r,
-          rock.y + this.rnd.realInRange(-0.1, 0.6) * rock.r,
-          this.rnd.between(3, Math.max(4, rock.r * 0.15)),
-        );
-      }
-
-      // Coral urticante sobre la roca
-      if (this.rnd.frac() < lv.fireCoralChance) {
-        const a = -Math.PI / 2 + this.rnd.realInRange(-0.7, 0.7);
-        const hx = rock.x + Math.cos(a) * rock.r * 0.92;
-        const hy = rock.y + Math.sin(a) * rock.r * 0.92;
-        if (hx > 20 && hx < GAME_W - 20) {
-          this.drawFireCoral(g, hx, hy);
-          this.hazards.push({ x: hx, y: hy - 14, r: 20, damage: 2, label: '¡Coral de fuego!' });
-        }
-      }
-      // Erizo de mar
-      if (this.rnd.frac() < lv.urchinChance) {
-        const a = this.rnd.realInRange(0, Math.PI * 2);
-        const hx = rock.x + Math.cos(a) * rock.r;
-        const hy = rock.y + Math.sin(a) * rock.r;
-        if (hx > 20 && hx < GAME_W - 20) {
-          this.add.image(hx, hy, 'urchin').setDepth(13).setRotation(this.rnd.frac() * 6);
-          this.hazards.push({ x: hx, y: hy, r: 16, damage: 2, label: '¡Erizo!' });
-        }
-      }
-    }
-  }
-
-  private drawFireCoral(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
-    const branch = (bx: number, by: number, ang: number, len: number, w: number, depth: number) => {
-      const ex = bx + Math.cos(ang) * len;
-      const ey = by + Math.sin(ang) * len;
-      g.lineStyle(w, depth % 2 ? 0xff7a2f : 0xff4d3a);
-      g.lineBetween(bx, by, ex, ey);
-      if (depth > 0) {
-        branch(ex, ey, ang - 0.5, len * 0.7, w * 0.7, depth - 1);
-        branch(ex, ey, ang + 0.45, len * 0.7, w * 0.7, depth - 1);
-      } else {
-        g.fillStyle(0xffd23f);
-        g.fillCircle(ex, ey, 2.5);
-      }
-    };
-    branch(x, y, -Math.PI / 2, 14, 6, 2);
-  }
-
-  private buildSideDecor(): void {
-    // Algas en los laterales en todos los niveles; corales de colores en los de arrecife.
-    const g = this.add.graphics().setDepth(-3);
-    const colors = [0xff6fa8, 0xb57bff, 0xffc94d, 0x5ce1c4, 0xff8a5c];
-    for (let y = 300; y < this.goalPx; y += this.rnd.between(90, 170)) {
-      const left = this.rnd.frac() < 0.5;
-      const x = left ? this.rnd.between(0, 30) : GAME_W - this.rnd.between(0, 30);
-      if (this.insideRock(x, y, 10)) continue;
-      if (this.level.reef && this.rnd.frac() < 0.6) {
-        const col = this.rnd.pick(colors);
-        const dir = left ? 1 : -1;
-        if (this.rnd.frac() < 0.5) {
-          // Coral abanico
-          g.fillStyle(col, 0.85);
-          g.slice(x, y, this.rnd.between(22, 36), left ? -Math.PI / 2 : Math.PI / 2, left ? Math.PI / 2 : (3 * Math.PI) / 2, false);
-          g.fillPath();
-        } else {
-          // Coral de ramas
-          g.lineStyle(5, col, 0.9);
-          for (let i = 0; i < 4; i++) {
-            const a = (dir > 0 ? 0 : Math.PI) + this.rnd.realInRange(-0.8, 0.8);
-            const l = this.rnd.between(14, 30);
-            g.lineBetween(x, y, x + Math.cos(a) * l, y + Math.sin(a) * l);
-            g.fillStyle(col);
-            g.fillCircle(x + Math.cos(a) * l, y + Math.sin(a) * l, 3.5);
-          }
-        }
-      } else {
-        // Alga
-        const h = this.rnd.between(40, 90);
-        g.lineStyle(4, 0x2f9e5a, 0.6);
-        g.beginPath();
-        g.moveTo(x, y);
-        for (let i = 1; i <= 6; i++) g.lineTo(x + Math.sin(i * 1.3) * 6, y - (h * i) / 6);
-        g.strokePath();
-      }
-    }
-  }
-
-  private buildJellies(): void {
-    const j = this.level.jellies;
-    if (!j) return;
-    for (let y = j.fromM * PX_PER_M; y < this.goalPx - 80; y += this.rr(j.gapM) * PX_PER_M) {
-      const x = this.freeX(y, 40, 40);
-      const s = this.add.image(x, y, 'jelly').setDepth(11);
-      this.jellies.push({ sprite: s, baseY: y, t: this.rnd.frac() * 6 });
-    }
-  }
-
-  private buildFish(): void {
-    for (let y = 120; y < this.goalPx - 40; y += this.rnd.between(45, 85)) {
-      const depthM = y / PX_PER_M;
-      const pool = FISH.filter((f) => f.minDepth <= depthM);
-      // los peces más valiosos disponibles salen con más frecuencia
-      const idx = Math.min(pool.length - 1, Math.floor(Math.pow(this.rnd.frac(), 0.6) * pool.length));
-      const def = this.rnd.frac() < this.level.goldChance ? GOLD_FISH : pool[idx];
-      const dir = this.rnd.pick([-1, 1]);
-      const s = this.add.image(this.rnd.between(30, GAME_W - 30), y, def.key).setDepth(10);
-      s.setFlipX(dir < 0);
-      const fish: Fish = { sprite: s, def, vx: dir * def.speed * this.rnd.realInRange(0.7, 1.3), caught: false, phase: this.rnd.frac() * 6 };
-      // Los peces con luz propia brillan en la oscuridad
-      if (def.key === 'fish4' || def.key === 'fish5' || def === GOLD_FISH) {
-        fish.glow = this.add
-          .image(s.x, s.y, 'glow')
-          .setTint(def === GOLD_FISH ? 0xffd700 : 0x9ff7ff)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setAlpha(def === GOLD_FISH ? 0.6 : 0.45)
-          .setScale(def === GOLD_FISH ? 0.7 : 0.5)
-          .setDepth(91);
-      }
-      this.fishes.push(fish);
-    }
-  }
-
-  private buildEnemies(): void {
-    for (const spec of this.level.enemies) {
-      const def = ENEMIES[spec.kind];
-      const span = this.level.goalM - 40 - spec.fromM;
-      const count = Math.max(1, Math.round((spec.per100m * span) / 100));
-      for (let i = 0; i < count; i++) {
-        const y = this.rnd.between(spec.fromM * PX_PER_M, this.goalPx - 40 * PX_PER_M);
-        const dir = this.rnd.pick([-1, 1]);
-        const x = this.rnd.between(0, GAME_W);
-        const s = this.add.image(x, y, def.key).setDepth(14).setFlipX(dir < 0);
-        this.enemies.push({ sprite: s, def, hp: def.hp, vx: dir * def.speed * this.rnd.realInRange(0.85, 1.15), baseY: y, t: this.rnd.frac() * 6, retreat: 0, dead: false });
-      }
-    }
-  }
-
-  private buildPickups(): void {
-    const lv = this.level;
-    if (lv.harpoonGapM > 0 && lv.enemies.length > 0) {
-      const first = Math.min(...lv.enemies.map((e) => e.fromM));
-      for (let m = Math.max(20, first - 25); m < lv.goalM - 30; m += lv.harpoonGapM) {
-        const y = (m + this.rnd.between(-8, 8)) * PX_PER_M;
-        this.addPickup('harpoon', this.freeX(y, 40, 70), y);
-      }
-    }
-    const airCount = Math.round((lv.airPer100m * lv.goalM) / 100);
-    for (let i = 0; i < airCount; i++) {
-      const y = this.rnd.between(40 * PX_PER_M, this.goalPx - 20 * PX_PER_M);
-      this.addPickup('air', this.freeX(y, 30, 50), y);
-    }
-  }
-
-  private addPickup(kind: 'harpoon' | 'air', x: number, y: number): void {
-    const glow = this.add
-      .image(x, y, 'glow')
-      .setTint(kind === 'harpoon' ? 0xffe066 : 0x9ff0ff)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(0.5)
-      .setDepth(91);
-    const sprite = this.add.image(x, y, kind === 'harpoon' ? 'harpoonItem' : 'airBubble').setDepth(16);
-    this.pickups.push({ sprite, glow, kind, baseY: y, t: this.rnd.frac() * 6, taken: false });
+  private drawGoal(): void {
+    const gx = this.cave.goal.x;
+    const gy = this.cave.floorY - 18;
+    const g = this.add.graphics().setDepth(2);
+    // Arena del fondo
+    g.fillStyle(0xd8b86a);
+    g.fillEllipse(gx, gy + 26, 300, 40);
+    drawChest(g, gx, gy, 0, 0);
+    text(this, gx, gy - 70, `META ${this.level.goalM} m`, 24, '#ffe066').setDepth(92);
   }
 
   private launcherHeight(): number {
-    // El trampolín crece con cada nivel; el resto de lanzadores sale desde cubierta.
     const kind = launcherKind(this.launcherLvl);
     return kind === 'trampoline' ? 70 + this.launcherLvl * 45 : 70;
   }
 
-  private launchStart(): { x: number; y: number } {
+  private launchStart(): Pt {
     const kind = launcherKind(this.launcherLvl);
+    const B = this.cave.boatX - 60;
     const h = this.launcherHeight();
-    if (kind === 'trampoline') return { x: BOAT_X + 110, y: -h - 38 };
-    if (kind === 'slingshot') return { x: BOAT_X + 40, y: -120 };
-    if (kind === 'catapult') return { x: BOAT_X - 40, y: -132 };
-    return { x: BOAT_X + 60, y: -100 };
+    if (kind === 'trampoline') return { x: B + 110, y: -h - 22 };
+    if (kind === 'slingshot') return { x: B + 40, y: -122 };
+    if (kind === 'catapult') return { x: B - 40, y: -128 };
+    return { x: B + 60, y: -100 };
   }
 
   private drawBoatAndLauncher(): void {
+    const B = this.cave.boatX - 60;
     const g = this.add.graphics();
-    // Casco del barco
-    g.fillStyle(0x9e2b20);
-    g.fillPoints(
-      [
-        new Phaser.Geom.Point(BOAT_X - 112, -52),
-        new Phaser.Geom.Point(BOAT_X + 112, -52),
-        new Phaser.Geom.Point(BOAT_X + 82, 12),
-        new Phaser.Geom.Point(BOAT_X - 82, 12),
-      ],
-      true,
-    );
+    const P = (x: number, y: number) => new Phaser.Geom.Point(B + x, y);
+    g.fillStyle(0x000000, 0.15);
+    g.fillEllipse(B, 14, 220, 16);
+    g.fillStyle(0x8c2318);
+    g.fillPoints([P(-114, -52), P(114, -52), P(84, 14), P(-84, 14)], true);
     g.fillStyle(0xc0392b);
-    g.fillPoints(
-      [
-        new Phaser.Geom.Point(BOAT_X - 108, -50),
-        new Phaser.Geom.Point(BOAT_X + 108, -50),
-        new Phaser.Geom.Point(BOAT_X + 86, -6),
-        new Phaser.Geom.Point(BOAT_X - 86, -6),
-      ],
-      true,
-    );
+    g.fillPoints([P(-110, -50), P(110, -50), P(88, -4), P(-88, -4)], true);
+    g.fillStyle(0xe74c3c);
+    g.fillPoints([P(-108, -50), P(108, -50), P(100, -36), P(-100, -36)], true);
     g.fillStyle(0xffffff);
-    g.fillRect(BOAT_X - 104, -50, 208, 8);
-    g.fillStyle(0xffffff, 0.9);
-    for (let i = 0; i < 3; i++) g.fillCircle(BOAT_X - 50 + i * 40, -26, 5);
-    // Cabina
+    g.fillRect(B - 106, -52, 212, 6);
+    g.fillStyle(0xf5f5f5);
+    for (let i = 0; i < 4; i++) g.fillCircle(B - 60 + i * 38, -24, 5);
     g.fillStyle(0xf4f1e8);
-    g.fillRoundedRect(BOAT_X - 80, -98, 72, 48, 6);
+    g.fillRoundedRect(B - 82, -100, 74, 50, 7);
     g.fillStyle(0x2f6fa8);
-    g.fillRect(BOAT_X - 84, -104, 80, 8);
+    g.fillRoundedRect(B - 88, -108, 86, 10, 4);
     g.fillStyle(0x7fd3ff);
-    g.fillRect(BOAT_X - 70, -88, 22, 16);
-    g.fillRect(BOAT_X - 42, -88, 22, 16);
-    // Bandera
-    g.lineStyle(3, 0x555555);
-    g.lineBetween(BOAT_X - 44, -104, BOAT_X - 44, -150);
+    g.fillRoundedRect(B - 72, -90, 24, 17, 3);
+    g.fillRoundedRect(B - 42, -90, 24, 17, 3);
+    g.lineStyle(3, 0x666666);
+    g.lineBetween(B - 46, -108, B - 46, -156);
     g.fillStyle(0xffd23f);
-    g.fillTriangle(BOAT_X - 44, -150, BOAT_X - 44, -132, BOAT_X - 18, -141);
-
+    g.fillTriangle(B - 46, -156, B - 46, -136, B - 16, -146);
     const kind = launcherKind(this.launcherLvl);
     const h = this.launcherHeight();
     if (kind === 'trampoline') {
       g.fillStyle(0x8e6b3e);
-      g.fillRect(BOAT_X + 20, -50 - h + 14, 10, h - 14 + 4);
-      g.fillRect(BOAT_X + 60, -50 - h + 14, 10, h - 14 + 4);
-      for (let y = -50; y > -50 - h + 20; y -= 30) g.fillRect(BOAT_X + 20, y - 4, 50, 4);
+      g.fillRect(B + 20, -50 - h + 14, 9, h - 10);
+      g.fillRect(B + 60, -50 - h + 14, 9, h - 10);
+      for (let y = -50; y > -50 - h + 20; y -= 28) g.fillRect(B + 20, y - 4, 49, 4);
       g.fillStyle(0x3fa7ff);
-      g.fillRect(BOAT_X + 20, -h, 120, 10);
-      g.fillStyle(0xffffff, 0.4);
-      g.fillRect(BOAT_X + 20, -h, 120, 3);
+      g.fillRoundedRect(B + 18, -h, 124, 10, 3);
+      g.fillStyle(0xffffff, 0.45);
+      g.fillRect(B + 20, -h, 120, 3);
     } else if (kind === 'slingshot') {
       g.lineStyle(10, 0x6d4c2a);
-      g.lineBetween(BOAT_X + 40, -50, BOAT_X + 40, -90);
-      g.lineBetween(BOAT_X + 40, -90, BOAT_X + 10, -140);
-      g.lineBetween(BOAT_X + 40, -90, BOAT_X + 70, -140);
+      g.lineBetween(B + 40, -50, B + 40, -90);
+      g.lineBetween(B + 40, -90, B + 10, -142);
+      g.lineBetween(B + 40, -90, B + 70, -142);
       g.lineStyle(4, 0xff4d6d);
-      g.lineBetween(BOAT_X + 10, -140, BOAT_X + 40, -115);
-      g.lineBetween(BOAT_X + 70, -140, BOAT_X + 40, -115);
+      g.lineBetween(B + 10, -142, B + 40, -116);
+      g.lineBetween(B + 70, -142, B + 40, -116);
     } else if (kind === 'catapult') {
       g.fillStyle(0x6d4c2a);
-      g.fillTriangle(BOAT_X - 10, -50, BOAT_X + 30, -50, BOAT_X + 10, -90);
+      g.fillTriangle(B - 10, -50, B + 30, -50, B + 10, -92);
       g.lineStyle(10, 0x8e6b3e);
-      g.lineBetween(BOAT_X + 10, -88, BOAT_X - 40, -110);
+      g.lineBetween(B + 10, -90, B - 40, -112);
       g.fillStyle(0x8e6b3e);
-      g.fillCircle(BOAT_X - 40, -110, 14);
+      g.fillCircle(B - 40, -112, 14);
     } else {
       g.fillStyle(0x2c3e50);
-      g.fillCircle(BOAT_X + 30, -60, 22);
+      g.fillCircle(B + 30, -60, 22);
       g.fillStyle(0x34495e);
-      g.fillPoints(
-        [
-          new Phaser.Geom.Point(BOAT_X + 20, -70),
-          new Phaser.Geom.Point(BOAT_X + 90, -130),
-          new Phaser.Geom.Point(BOAT_X + 106, -112),
-          new Phaser.Geom.Point(BOAT_X + 40, -52),
-        ],
-        true,
-      );
+      g.fillPoints([P(20, -70), P(90, -130), P(106, -112), P(40, -52)], true);
       g.fillStyle(0xffd23f);
-      g.fillCircle(BOAT_X + 30, -60, 6);
+      g.fillCircle(B + 30, -60, 6);
     }
     this.boat = this.add.container(0, 0, [g]).setDepth(5);
     this.tweens.add({ targets: this.boat, y: 5, duration: 1300, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
   }
 
+  // ------------------------------------------------------------ población
+
+  private populate(): void {
+    const lv = this.level;
+    const cave = this.cave;
+    const rng = this.rng;
+    const goal = cave.goalPx;
+
+    // Peces en bancos
+    for (let y = 160; y < goal - 30; y += rng.range(70, 130)) {
+      const p = cave.randomOpen(rng, y - 50, y + 50, 26);
+      if (!p) continue;
+      const depthM = p.y / PX_PER_M;
+      const pool = FISH.filter((f) => f.minDepth <= depthM);
+      const idx = Math.min(pool.length - 1, Math.floor(Math.pow(rng.next(), 0.6) * pool.length));
+      const def = rng.chance(lv.goldChance) ? GOLD_FISH : pool[idx];
+      this.spawnSchool(def, p, rng);
+    }
+    // Peces dorados y bancos extra al final de los callejones: premio por explorar
+    for (const tip of cave.tips) {
+      if (lv.goldChance > 0) this.spawnSchool(GOLD_FISH, { x: tip.x + 30, y: tip.y - 20 }, rng);
+      const pool = FISH.filter((f) => f.minDepth <= tip.y / PX_PER_M);
+      this.spawnSchool(pool[pool.length - 1], { x: tip.x - 30, y: tip.y + 10 }, rng);
+    }
+
+    // Medusas
+    const nJ = Math.round((lv.jellyPer100m * lv.goalM) / 100);
+    const jellyCols = lv.darkness > 0.5 ? [0x7affd0, 0x9ff0ff, 0xd08aff] : [0xe27bff, 0xff9ad5, 0x9ad0ff];
+    for (let k = 0; k < nJ; k++) {
+      const p = cave.randomOpen(rng, 300, goal - 60, 34);
+      if (!p) continue;
+      this.jellies.push({ x: p.x, y: p.y, baseY: p.y, t: rng.range(0, 6), size: rng.range(14, 22), color: rng.pick(jellyCols) });
+    }
+
+    // Enemigos
+    for (const spec of lv.enemies) {
+      const def = ENEMIES[spec.kind];
+      const span = lv.goalM - spec.fromM;
+      const count = Math.max(1, Math.round((spec.per100m * span) / 100));
+      for (let k = 0; k < count; k++) {
+        if (def.kind === 'eel') {
+          const a = cave.wallSpot(rng, spec.fromM * PX_PER_M, goal - 60);
+          if (a) this.spawnEnemy(def, a.x, a.y, a);
+        } else {
+          const p = cave.randomOpen(rng, spec.fromM * PX_PER_M, goal - 80, def.r + 10);
+          if (p) this.spawnEnemy(def, p.x, p.y, null);
+        }
+      }
+    }
+
+    // Callejones: cofres o armas
+    cave.tips.forEach((tip, i) => {
+      if (lv.weapons.length > 0 && i % 2 === 1) this.addPickup('weapon', tip.x, tip.y, rng.pick(lv.weapons), 0);
+      else this.addPickup('chest', tip.x, tip.y + 6, 'knife', Math.round(rng.range(20, 40) * lv.coinMult));
+    });
+    // Armas por el camino
+    if (lv.weapons.length > 0) {
+      const n = Math.round((lv.weaponsPer100m * lv.goalM) / 100);
+      for (let k = 0; k < n; k++) {
+        const p = cave.randomOpen(rng, 300, goal - 100, 30);
+        if (p) this.addPickup('weapon', p.x, p.y, rng.pick(lv.weapons), 0);
+      }
+    }
+    // Burbujas de oxígeno
+    const nA = Math.round((lv.airPer100m * lv.goalM) / 100);
+    for (let k = 0; k < nA; k++) {
+      const p = cave.randomOpen(rng, 350, goal - 40, 24);
+      if (p) this.addPickup('air', p.x, p.y, 'knife', 0);
+    }
+
+    // Corrientes a lo largo del camino principal (no en el pozo de entrada)
+    const c = lv.currents;
+    const nC = Math.round((c.per100m * lv.goalM) / 100);
+    const shaft = lv.cave.shaftM * PX_PER_M;
+    for (let k = 0; k < nC; k++) {
+      const i = rng.int(1, cave.path.length - 2);
+      const a = cave.path[i];
+      const b = cave.path[i + 1];
+      const t = rng.range(0.15, 0.85);
+      const cx = a.x + (b.x - a.x) * t;
+      const cy = a.y + (b.y - a.y) * t;
+      if (cy < shaft + 80 || cy > goal - 150) continue;
+      const w = rng.range(260, 420);
+      const h = rng.range(110, 200);
+      let vx = 0;
+      let vy = 0;
+      const r = rng.next();
+      if (r < c.lateralChance) vx = rng.sign() * rng.range(c.lateralMs.min, c.lateralMs.max) * PX_PER_M;
+      else if (r < c.lateralChance + c.downChance) vy = rng.range(3, 6) * PX_PER_M;
+      else vy = -rng.range(c.upMs.min, c.upMs.max) * PX_PER_M;
+      const cur = { x: cx - w / 2, y: cy - h / 2, w, h, vx, vy };
+      this.currents.push(cur);
+      const label = vy < 0 ? `⬆ ${Math.round(-vy / PX_PER_M)} m/s` : vy > 0 ? `⬇ ${Math.round(vy / PX_PER_M)} m/s` : vx > 0 ? '➡' : '⬅';
+      text(this, cx, cur.y + 14, label, 14, '#dffcff', false).setAlpha(0.55).setDepth(3);
+    }
+
+    // Minimapa
+    cave.minimapCanvas(this, 'minimap', MAP_SCALE);
+  }
+
+  private spawnSchool(def: FishDef, p: Pt, rng: Rng): void {
+    const n = rng.int(def.school[0], def.school[1]);
+    const dir = rng.chance(0.5) ? 0 : Math.PI;
+    let leader: Fish | null = null;
+    for (let k = 0; k < n; k++) {
+      const ox = k === 0 ? 0 : rng.range(-40, 40);
+      const oy = k === 0 ? 0 : rng.range(-26, 26);
+      const f: Fish = {
+        def, x: p.x + ox, y: p.y + oy, angle: dir, target: dir, phase: rng.range(0, 6), speed: def.speed * rng.range(0.85, 1.15),
+        homeY: p.y, leader, ox, oy, turnT: rng.range(1, 4), caught: false,
+      };
+      if (k === 0) leader = f;
+      this.fishes.push(f);
+    }
+  }
+
+  private spawnEnemy(def: EnemyDef, x: number, y: number, a: { x: number; y: number; nx: number; ny: number } | null): void {
+    const e: Enemy = {
+      def, x, y, vx: 0, vy: 0, angle: this.rng.chance(0.5) ? 0 : Math.PI, phase: this.rng.range(0, 6), hp: def.hp,
+      state: def.kind === 'eel' ? 'hide' : 'patrol', t: 0, homeX: x, homeY: y, tx: x, ty: y, mouth: 0, flash: 0, extend: 0,
+      ldx: 0, ldy: 0, ax: 0, ay: 0, anx: 0, any: 0, reach: 0, lostT: 0,
+    };
+    if (a) {
+      e.ax = a.x;
+      e.ay = a.y;
+      e.anx = a.nx;
+      e.any = a.ny;
+      e.angle = Math.atan2(a.ny, a.nx);
+      e.reach = 0;
+    }
+    this.enemies.push(e);
+  }
+
+  private addPickup(kind: Pickup['kind'], x: number, y: number, weapon: WeaponKind, value: number): void {
+    this.pickups.push({ kind, x, y, t: this.rng.range(0, 6), taken: false, weapon, value });
+  }
+
   // --------------------------------------------------------------------- HUD
 
   private buildHud(): void {
-    const hud = this.add.container(0, 0).setScrollFactor(0).setDepth(100);
-    const top = this.add.graphics();
-    top.fillStyle(0x000000, 0.35);
-    top.fillRoundedRect(12, 12, GAME_W - 24, 76, 18);
-    hud.add(top);
-
-    this.depthText = text(this, 28, 36, '0 m', 30).setOrigin(0, 0.5);
-    this.coinText = text(this, GAME_W - 28, 36, '🪙 0', 26, '#ffe066').setOrigin(1, 0.5);
-    this.ammoText = text(this, GAME_W / 2 + 20, 36, '', 22, '#ffe066').setOrigin(0.5);
-    const o2Label = text(this, 28, 68, 'O₂', 18, '#bff6ff').setOrigin(0, 0.5);
-    this.o2Bar = this.add.graphics();
-    this.progress = this.add.graphics();
-    hud.add([this.depthText, this.coinText, this.ammoText, o2Label, this.o2Bar, this.progress]);
-
-    this.hint = text(this, GAME_W / 2, GAME_H - 220, `${launcherName(this.launcherLvl)} listo\nToca en el momento justo para saltar`, 24)
+    this.minimap = this.add.image(0, 0, 'minimap').setOrigin(0).setScrollFactor(0).setDepth(100).setAlpha(0.9);
+    this.hudG = this.add.graphics().setScrollFactor(0).setDepth(100);
+    this.depthText = text(this, 26, 34, '0 m', 28).setOrigin(0, 0.5).setScrollFactor(0).setDepth(101);
+    this.coinText = text(this, GAME_W - 26, 34, '🪙 0', 24, '#ffe066').setOrigin(1, 0.5).setScrollFactor(0).setDepth(101);
+    this.weaponText = text(this, 26, GAME_H - 40, '', 20, '#ffffff').setOrigin(0, 0.5).setScrollFactor(0).setDepth(101);
+    this.hint = text(this, GAME_W / 2, GAME_H - 220, `${launcherName(this.launcherLvl)} listo\nToca en el momento justo para saltar`, 22)
       .setScrollFactor(0)
-      .setDepth(100);
-
-    this.meter = this.add.graphics().setScrollFactor(0).setDepth(100);
-    this.drawHud();
+      .setDepth(101);
+    this.meter = this.add.graphics().setScrollFactor(0).setDepth(101);
+    this.minimap.setVisible(false);
   }
 
   private drawHud(): void {
-    const depthM = Math.max(0, Math.floor(this.diver.y / PX_PER_M));
-    this.depthText.setText(`${depthM} m`);
-    this.coinText.setText(`🪙 ${this.fishCoins + this.enemyCoins}`);
-    this.ammoText.setText(this.ammo > 0 ? `🔱 ×${this.ammo}` : '');
+    const g = this.hudG;
+    g.clear();
+    const depthM = Math.max(0, Math.floor(this.py / PX_PER_M));
+    this.depthText.setText(`${depthM} / ${this.level.goalM} m`);
+    this.coinText.setText(`🪙 ${this.fishCoins + this.enemyCoins + this.chestCoins}`);
+    const wd = WEAPONS[this.weapon];
+    this.weaponText.setText(this.phase === 'water' ? `${wd.icon} ${wd.name}${this.weapon === 'knife' ? '' : ` ×${this.ammo}`}` : '');
 
-    const frac = Phaser.Math.Clamp(this.oxygen / this.stats.oxygen, 0, 1);
-    const w = GAME_W - 110;
-    this.o2Bar.clear();
-    this.o2Bar.fillStyle(0x0b2540, 0.9);
-    this.o2Bar.fillRoundedRect(64, 60, w, 16, 8);
+    g.fillStyle(0x000000, 0.35);
+    g.fillRoundedRect(12, 12, GAME_W - 24, 72, 18);
+    // Oxígeno
+    const frac = clamp(this.oxygen / this.stats.oxygen, 0, 1);
+    const w = GAME_W - 104;
+    g.fillStyle(0x0b2540, 0.95);
+    g.fillRoundedRect(62, 58, w, 16, 8);
     const low = frac <= 0.25;
-    const color = frac > 0.5 ? 0x5ce1ff : !low ? 0xffc531 : 0xff4d4d;
-    this.o2Bar.fillStyle(color, low ? 0.6 + 0.4 * Math.sin(this.time0 * 12) : 1);
-    if (frac > 0) this.o2Bar.fillRoundedRect(64, 60, Math.max(16, w * frac), 16, 8);
-    this.o2Bar.fillStyle(0xffffff, 0.25);
-    if (frac > 0) this.o2Bar.fillRoundedRect(68, 62, Math.max(8, w * frac - 8), 5, 3);
+    const col = frac > 0.5 ? 0x5ce1ff : !low ? 0xffc531 : 0xff4d4d;
+    g.fillStyle(col, low ? 0.6 + 0.4 * Math.sin(this.time0 * 12) : 1);
+    if (frac > 0) g.fillRoundedRect(62, 58, Math.max(16, w * frac), 16, 8);
+    g.fillStyle(0xffffff, 0.3);
+    if (frac > 0) g.fillRoundedRect(66, 60, Math.max(8, w * frac - 8), 5, 3);
+    g.fillStyle(0xbff6ff);
+    g.fillCircle(42, 66, 9);
+    g.fillStyle(0x0b2540);
+    g.fillCircle(42, 66, 5);
 
-    // Barra lateral de progreso hacia la meta
-    const x = GAME_W - 20;
-    const y0 = 120;
-    const h = 420;
-    this.progress.clear();
-    this.progress.fillStyle(0x000000, 0.3);
-    this.progress.fillRoundedRect(x - 6, y0, 12, h, 6);
-    const best = getSave().best[this.levelIdx] ?? 0;
-    const bestFrac = Phaser.Math.Clamp(best / this.level.goalM, 0, 1);
-    this.progress.fillStyle(0xffe066);
-    this.progress.fillRect(x - 10, y0 + h * bestFrac - 1, 20, 3);
-    this.progress.fillStyle(0xffd23f);
-    this.progress.fillRect(x - 8, y0 + h - 4, 16, 8);
-    const p = Phaser.Math.Clamp(this.diver.y / this.goalPx, 0, 1);
-    this.progress.fillStyle(0xff7a2f);
-    this.progress.fillCircle(x, y0 + h * p, 9);
+    // Minimapa
+    if (this.phase === 'water' || this.phase === 'air') {
+      const mx = GAME_W - MAP_W - 16;
+      const my = 96;
+      const cx = clamp(this.px / MAP_SCALE - MAP_W / 2, 0, Math.max(0, this.cave.W / MAP_SCALE - MAP_W));
+      const cy = clamp(this.py / MAP_SCALE - MAP_H / 2, 0, Math.max(0, this.cave.H / MAP_SCALE - MAP_H));
+      this.minimap.setVisible(true).setCrop(cx, cy, MAP_W, MAP_H).setPosition(mx - cx, my - cy);
+      g.lineStyle(2, 0xffffff, 0.6);
+      g.strokeRoundedRect(mx - 2, my - 2, MAP_W + 4, MAP_H + 4, 6);
+      g.fillStyle(0xff7a2f);
+      g.fillCircle(mx + this.px / MAP_SCALE - cx, my + this.py / MAP_SCALE - cy, 3.5);
+      const gx = mx + this.cave.goal.x / MAP_SCALE - cx;
+      const gy = my + (this.cave.floorY - 20) / MAP_SCALE - cy;
+      if (gx >= mx && gx <= mx + MAP_W && gy >= my && gy <= my + MAP_H) {
+        g.fillStyle(0xffe066);
+        g.fillCircle(gx, gy, 4);
+      } else {
+        // Flecha hacia la meta
+        const a = Math.atan2(gy - (my + MAP_H / 2), gx - (mx + MAP_W / 2));
+        const ax = mx + MAP_W / 2 + Math.cos(a) * 62;
+        const ay = my + MAP_H / 2 + Math.sin(a) * 62;
+        g.fillStyle(0xffe066);
+        g.fillTriangle(
+          ax + Math.cos(a) * 8, ay + Math.sin(a) * 8,
+          ax + Math.cos(a + 2.4) * 6, ay + Math.sin(a + 2.4) * 6,
+          ax + Math.cos(a - 2.4) * 6, ay + Math.sin(a - 2.4) * 6,
+        );
+      }
+      for (const p of this.pickups) {
+        if (p.taken || p.kind === 'air') continue;
+        const qx = mx + p.x / MAP_SCALE - cx;
+        const qy = my + p.y / MAP_SCALE - cy;
+        if (qx < mx || qx > mx + MAP_W || qy < my || qy > my + MAP_H) continue;
+        g.fillStyle(p.kind === 'chest' ? 0xffd23f : 0x7dffb0);
+        g.fillRect(qx - 1.5, qy - 1.5, 3, 3);
+      }
+    }
+
+    // Joystick
+    if (this.joyActive && this.phase === 'water') {
+      g.lineStyle(3, 0xffffff, 0.35);
+      g.strokeCircle(this.joyOx, this.joyOy, 56);
+      g.fillStyle(0xffffff, 0.25);
+      g.fillCircle(this.joyOx + this.joyX * 56, this.joyOy + this.joyY * 56, 24);
+    }
   }
 
   // ------------------------------------------------------------------- salto
 
   private launch(): void {
-    // Potencia según dónde estaba el medidor: el centro es el punto perfecto.
     const m = (Math.sin(this.meterT * 3.2) + 1) / 2;
     const accuracy = 1 - Math.abs(m - 0.5) * 2;
-    this.launchMult = 0.6 + 0.6 * accuracy;
+    this.launchMult = 0.65 + 0.55 * accuracy;
     this.meter.clear();
     const msg = accuracy > 0.85 ? '¡PERFECTO!' : accuracy > 0.55 ? '¡Bien!' : 'Meh...';
-    const t = text(this, GAME_W / 2, GAME_H * 0.4, msg, 44, accuracy > 0.85 ? '#ffe066' : '#ffffff')
-      .setScrollFactor(0)
-      .setDepth(101);
+    const t = text(this, GAME_W / 2, GAME_H * 0.4, msg, 44, accuracy > 0.85 ? '#ffe066' : '#ffffff').setScrollFactor(0).setDepth(101);
     this.tweens.add({ targets: t, y: t.y - 60, alpha: 0, duration: 1100, onComplete: () => t.destroy() });
     this.hint.setVisible(false);
-
     const kind = launcherKind(this.launcherLvl);
     audio.launch(kind);
     if (accuracy > 0.85) audio.perfect();
-    // Velocidad de salida visual en el aire (hacia arriba y a la derecha)
     const power = { trampoline: 420, slingshot: 650, catapult: 780, cannon: 950 }[kind];
     this.vy = -power * (0.75 + 0.25 * this.launchMult);
-    this.vx = { trampoline: 120, slingshot: 160, catapult: 220, cannon: 200 }[kind];
+    this.vx = { trampoline: 110, slingshot: 140, catapult: 190, cannon: 170 }[kind];
     this.phase = 'air';
-    this.cameras.main.startFollow(this.diver, false, 0.12, 0.12, 0, 0);
     if (kind === 'cannon') {
       this.cameras.main.shake(200, 0.01);
-      this.splash(this.diver.x, this.diver.y, 0x888888, 25);
+      this.splash(this.px, this.py, 0x888888, 25);
     }
   }
 
   private enterWater(): void {
     this.phase = 'water';
-    // El impulso del lanzador se convierte en velocidad de entrada en el agua
-    this.vy = this.stats.launcher * PX_PER_M * this.launchMult;
+    // Impulso fuerte y duradero hacia abajo: cuanto mejor el lanzador, más lejos llegas sin esfuerzo
+    this.boostV = this.stats.launcher * PX_PER_M * this.launchMult;
+    this.boostDir = Math.PI / 2;
     this.vx *= 0.3;
-    this.splash(this.diver.x, 0, 0xffffff, 40);
+    this.vy = 0;
+    this.splash(this.px, 0, 0xffffff, 44);
     audio.splash();
-    this.cameras.main.startFollow(this.diver, false, 0.1, 0.1, 0, -GAME_H * 0.17);
-    this.netRing.setVisible(true);
-    this.bubbles.startFollow(this.diver, 0, -20);
-    this.bubbles.start();
+    audio.boost();
     this.snow.start();
-    // Burbujas de la zambullida
-    this.bubbles.explode(16, this.diver.x, 10);
+    this.bubbles.explode(20, this.px, 10);
+    if (this.levelIdx === 0) this.flashHint('Arrastra el dedo para nadar\nen cualquier dirección', 3000);
   }
 
   private splash(x: number, y: number, color: number, n: number): void {
@@ -855,6 +754,14 @@ export class DiveScene extends Phaser.Scene {
     this.time.delayedCall(900, () => p.destroy());
   }
 
+  private startJoy(p: Phaser.Input.Pointer): void {
+    this.joyActive = true;
+    this.joyOx = p.x / RES;
+    this.joyOy = p.y / RES;
+    this.joyX = 0;
+    this.joyY = 0;
+  }
+
   // ------------------------------------------------------------------ bucle
 
   update(_t: number, deltaMs: number): void {
@@ -864,19 +771,26 @@ export class DiveScene extends Phaser.Scene {
     if (this.phase === 'aim') {
       this.meterT += dt;
       this.drawMeter();
-      this.diver.y = this.startPos.y + this.boat.y;
+      this.py = this.startPos.y + this.boat.y;
+      this.facing = 0;
     } else if (this.phase === 'air') {
       this.vy += GRAVITY * dt;
-      this.diver.x += this.vx * dt;
-      this.diver.y += this.vy * dt;
-      this.diver.rotation = Math.atan2(this.vy, this.vx) + Math.PI / 2;
-      if (this.diver.y >= 0) this.enterWater();
+      this.px += this.vx * dt;
+      this.py += this.vy * dt;
+      this.facing = Math.atan2(this.vy, this.vx);
+      this.kick += dt * 3;
+      this.kickAmp = 0.3;
+      if (this.py >= 0) this.enterWater();
     } else if (this.phase === 'water') {
-      this.updateWater(dt);
+      this.updateDiver(dt);
+      this.updateWeapons(dt);
     }
 
-    this.animateWorld(dt);
-    if (this.phase !== 'aim') this.drawHud();
+    this.updateFish(dt);
+    this.updateEnemies(dt);
+    this.updateCamera(dt);
+    this.render(dt);
+    this.drawHud();
   }
 
   private drawMeter(): void {
@@ -884,80 +798,127 @@ export class DiveScene extends Phaser.Scene {
     const x = 70;
     const y = GAME_H - 140;
     const w = GAME_W - 140;
-    this.meter.clear();
-    this.meter.fillStyle(0x000000, 0.4);
-    this.meter.fillRoundedRect(x - 6, y - 6, w + 12, 40, 14);
-    this.meter.fillGradientStyle(0xff4d4d, 0x2ecc71, 0xff4d4d, 0x2ecc71, 1);
-    this.meter.fillRect(x, y, w / 2, 28);
-    this.meter.fillGradientStyle(0x2ecc71, 0xff4d4d, 0x2ecc71, 0xff4d4d, 1);
-    this.meter.fillRect(x + w / 2, y, w / 2, 28);
-    this.meter.fillStyle(0xffe066);
-    this.meter.fillRect(x + w / 2 - 14, y, 28, 28);
-    this.meter.fillStyle(0xffffff);
-    this.meter.fillRoundedRect(x + m * w - 5, y - 10, 10, 48, 4);
+    const g = this.meter;
+    g.clear();
+    g.fillStyle(0x000000, 0.4);
+    g.fillRoundedRect(x - 6, y - 6, w + 12, 40, 14);
+    g.fillGradientStyle(0xff4d4d, 0x2ecc71, 0xff4d4d, 0x2ecc71, 1);
+    g.fillRect(x, y, w / 2, 28);
+    g.fillGradientStyle(0x2ecc71, 0xff4d4d, 0x2ecc71, 0xff4d4d, 1);
+    g.fillRect(x + w / 2, y, w / 2, 28);
+    g.fillStyle(0xffe066);
+    g.fillRect(x + w / 2 - 14, y, 28, 28);
+    g.fillStyle(0xffffff);
+    g.fillRoundedRect(x + m * w - 5, y - 10, 10, 48, 4);
   }
 
-  private updateWater(dt: number): void {
-    // Control lateral: dedo / ratón / flechas
-    let targetVx = 0;
+  private updateDiver(dt: number): void {
+    // Entrada: joystick o teclado
+    let ix = 0;
+    let iy = 0;
     const p = this.input.activePointer;
-    if (p.isDown) {
-      const dx = p.x - this.diver.x;
-      targetVx = Phaser.Math.Clamp(dx * 5, -STEER_SPEED, STEER_SPEED);
+    if (this.joyActive && p.isDown) {
+      let dx = p.x / RES - this.joyOx;
+      let dy = p.y / RES - this.joyOy;
+      const l = Math.hypot(dx, dy);
+      if (l > 56) {
+        // El centro del joystick sigue al dedo si se aleja mucho
+        this.joyOx += (dx / l) * (l - 56);
+        this.joyOy += (dy / l) * (l - 56);
+        dx = (dx / l) * 56;
+        dy = (dy / l) * 56;
+      }
+      this.joyX = dx / 56;
+      this.joyY = dy / 56;
+      if (l > 6) {
+        ix = this.joyX;
+        iy = this.joyY;
+      }
+    } else {
+      this.joyActive = false;
     }
-    if (this.keys.left.isDown) targetVx = -STEER_SPEED;
-    if (this.keys.right.isDown) targetVx = STEER_SPEED;
-    this.vx += (targetVx - this.vx) * Math.min(1, dt * 8);
+    const k = this.keys;
+    if (k.LEFT.isDown || k.A.isDown) ix = -1;
+    if (k.RIGHT.isDown || k.D.isDown) ix = 1;
+    if (k.UP.isDown || k.W.isDown) iy = -1;
+    if (k.DOWN.isDown || k.S.isDown) iy = 1;
+    const im = Math.min(1, Math.hypot(ix, iy));
+    if (im > 1e-3 && Math.hypot(ix, iy) > 1) {
+      const l = Math.hypot(ix, iy);
+      ix /= l;
+      iy /= l;
+    }
 
-    // El impulso inicial decae hasta la velocidad que da el traje
-    const swim = this.stats.suit * PX_PER_M;
-    this.vy += (swim - this.vy) * Math.min(1, dt * DRAG);
+    const suit = this.stats.suit * PX_PER_M;
+    const tx = ix * suit;
+    const ty = im > 0.01 ? iy * suit : 8; // sin tocar nada se hunde despacio
+    const resp = Math.min(1, dt * 3.5);
+    this.vx += (tx - this.vx) * resp;
+    this.vy += (ty - this.vy) * resp;
+
+    // El impulso del lanzador decae poco a poco
+    this.boostV *= Math.exp(-dt / this.boostTau);
+    if (this.boostV < 5) this.boostV = 0;
+    // El impulso se puede dirigir con el joystick
+    if (im > 0.2 && this.boostV > 0) {
+      let da = Math.atan2(iy, ix) - this.boostDir;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      this.boostDir += clamp(da, -2.6 * dt, 2.6 * dt);
+    }
+    const bx = Math.cos(this.boostDir) * this.boostV;
+    const by = Math.sin(this.boostDir) * this.boostV;
 
     // Corrientes
     let cx = 0;
-    let cup = 0;
+    let cy = 0;
     for (const c of this.currents) {
-      if (c.rect.contains(this.diver.x, this.diver.y)) {
-        cx += c.vx;
-        cup += c.up;
+      if (this.px > c.x && this.px < c.x + c.w && this.py > c.y && this.py < c.y + c.h) {
+        // Bordes suaves
+        const ex = Math.min(this.px - c.x, c.x + c.w - this.px) / 40;
+        const ey = Math.min(this.py - c.y, c.y + c.h - this.py) / 30;
+        const f = Math.min(1, ex, ey);
+        cx += c.vx * f;
+        cy += c.vy * f;
       }
     }
-    const nowInCurrent = cx !== 0 || cup > PX_PER_M;
-    if (nowInCurrent && !this.inCurrent) audio.current();
-    this.inCurrent = nowInCurrent;
+    const nowIn = Math.abs(cx) + Math.abs(cy) > 20;
+    if (nowIn && !this.inCurrent) audio.current();
+    this.inCurrent = nowIn;
+    if (cy < 0 && this.vy + by + cy < 5 && iy > 0.3 && !this.hint.visible) this.flashHint('¡La corriente te frena!\nMejora el traje o el lanzador', 1600);
 
-    this.diver.x = Phaser.Math.Clamp(this.diver.x + (this.vx + cx) * dt, 20, GAME_W - 20);
-    this.diver.y = Math.max(10, this.diver.y + (this.vy - cup) * dt);
-
-    // Rocas: no se atraviesan, hay que rodearlas
-    for (const r of this.rocks) {
-      const dx = this.diver.x - r.x;
-      const dy = this.diver.y - r.y;
-      const d = Math.hypot(dx, dy);
-      const min = r.r + DIVER_R;
-      if (d < min && d > 0.01) {
-        this.diver.x = r.x + (dx / d) * min;
-        this.diver.y = r.y + (dy / d) * min;
-        // Resbala por la roca en vez de quedarse clavado encima
-        if (dy < 0) this.diver.x += (dx >= 0 ? 1 : -1) * Math.max(260, this.vy) * dt;
+    const mvx = this.vx + bx + cx;
+    const mvy = this.vy + by + cy;
+    const pos = { x: this.px + mvx * dt, y: this.py + mvy * dt };
+    const n = this.cave.collide(pos, DIVER_R);
+    if (n) {
+      const d = this.vx * n.x + this.vy * n.y;
+      if (d < 0) {
+        this.vx -= d * n.x;
+        this.vy -= d * n.y;
       }
+      if (Math.cos(this.boostDir) * n.x + Math.sin(this.boostDir) * n.y < -0.3) this.boostV *= 0.88;
     }
-    this.diver.x = Phaser.Math.Clamp(this.diver.x, 20, GAME_W - 20);
+    this.px = pos.x;
+    this.py = Math.max(14, pos.y);
 
-    const kick = Math.sin(this.time0 * 10) * 0.06;
-    this.diver.rotation = Math.PI + Phaser.Math.Clamp(-(this.vx + cx) / 900, -0.5, 0.5) + kick;
-
-    // Bloqueado por una corriente: lo mostramos
-    if (cup > 0 && this.vy - cup < 0 && this.hint.visible === false) {
-      this.flashHint('¡La corriente te frena!\nMejora el traje o el lanzador');
+    // Orientación y pataleo
+    const sp = Math.hypot(mvx, mvy);
+    if (sp > 25) {
+      const target = Math.atan2(mvy, mvx);
+      let da = target - this.facing;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      this.facing += da * Math.min(1, dt * 7);
     }
+    this.kickAmp += ((im > 0.05 ? 0.4 + im * 0.6 : 0.25) - this.kickAmp) * Math.min(1, dt * 4);
+    this.kick += dt * (3 + this.kickAmp * 8);
+    this.flash = Math.max(0, this.flash - dt * 2.5);
+    this.slash = Math.max(0, this.slash - dt * 4);
 
-    this.netRing.setPosition(this.diver.x, this.diver.y);
-    this.maxDepthPx = Math.max(this.maxDepthPx, this.diver.y);
-
-    // Oxígeno
+    this.maxDepthPx = Math.max(this.maxDepthPx, this.py);
     this.oxygen -= dt;
-    this.hurtTimer = Math.max(0, this.hurtTimer - dt);
+    this.hurtT = Math.max(0, this.hurtT - dt);
     if (this.oxygen / this.stats.oxygen < 0.25) {
       this.lowO2Beep -= dt;
       if (this.lowO2Beep <= 0) {
@@ -966,51 +927,50 @@ export class DiveScene extends Phaser.Scene {
       }
     }
 
-    // Pesca con la red (capacidad infinita)
+    // Respiración: burbujas del casco
+    this.breathT -= dt;
+    const headX = this.px + Math.cos(this.facing) * 22;
+    const headY = this.py + Math.sin(this.facing) * 22;
+    if (this.breathT <= 0) {
+      this.bubbles.explode(4, headX, headY - 6);
+      this.breathT = 1.4;
+    }
+    if (this.boostV > 120 && Math.random() < 0.5) this.bubbles.explode(1, this.px - Math.cos(this.facing) * 30, this.py - Math.sin(this.facing) * 30);
+
+    // Pesca
     const r = this.stats.net;
     for (const f of this.fishes) {
       if (f.caught) continue;
-      if (Phaser.Math.Distance.Between(f.sprite.x, f.sprite.y, this.diver.x, this.diver.y) < r) this.catchFish(f);
+      if (Math.abs(f.x - this.px) < r && Math.abs(f.y - this.py) < r && Math.hypot(f.x - this.px, f.y - this.py) < r) this.catchFish(f);
     }
-
-    // Objetos que se recogen
+    // Objetos
     for (const pk of this.pickups) {
       if (pk.taken) continue;
-      if (Phaser.Math.Distance.Between(pk.sprite.x, pk.sprite.y, this.diver.x, this.diver.y) < 36) this.takePickup(pk);
+      if (Math.hypot(pk.x - this.px, pk.y - this.py) < 38) this.takePickup(pk);
     }
-
-    // Peligros fijos
-    if (this.hurtTimer <= 0) {
-      for (const h of this.hazards) {
-        if (Phaser.Math.Distance.Between(h.x, h.y, this.diver.x, this.diver.y) < h.r + DIVER_R) {
-          this.hurt(h.damage, h.label);
-          break;
-        }
-      }
-    }
-    if (this.hurtTimer <= 0) {
+    // Medusas
+    if (this.hurtT <= 0) {
       for (const j of this.jellies) {
-        if (Phaser.Math.Distance.Between(j.sprite.x, j.sprite.y, this.diver.x, this.diver.y) < 30) {
+        if (Math.hypot(j.x - this.px, j.y + j.size * 0.4 - this.py) < j.size + 10) {
           this.hurt(3, '¡Medusa!');
           break;
         }
       }
     }
 
-    this.updateEnemies(dt, true);
-    this.updateHarpoon(dt);
-
-    // Oscuridad en los niveles profundos
+    // Oscuridad y música
+    const depthF = this.py / this.cave.goalPx;
     if (this.level.darkness > 0) {
-      const f = Phaser.Math.Clamp((this.diver.y / this.goalPx) * 1.4, 0, 1);
-      this.dark.setPosition(this.diver.x, this.diver.y).setAlpha(this.level.darkness * f);
+      const f = clamp(depthF * 1.6, 0, 1);
+      const ox = Math.cos(this.facing) * 30;
+      const oy = Math.sin(this.facing) * 30;
+      this.dark.setPosition(this.px + ox, this.py + oy).setScale(1.55 * this.stats.light).setAlpha(this.level.darkness * f);
     }
-    audio.setDepth(this.diver.y / this.goalPx);
+    audio.setDepth(depthF);
 
-    if (this.diver.y >= this.goalPx) {
-      this.diver.y = this.goalPx;
-      this.finish('goal');
-    } else if (this.oxygen <= 0) {
+    const goalD = Math.hypot(this.px - this.cave.goal.x, this.py - (this.cave.floorY - 20));
+    if (goalD < 80) this.finish('goal');
+    else if (this.oxygen <= 0) {
       this.oxygen = 0;
       this.finish('oxygen');
     }
@@ -1018,15 +978,18 @@ export class DiveScene extends Phaser.Scene {
 
   private hurt(seconds: number, label: string, bite = false): void {
     this.oxygen -= seconds;
-    this.hurtTimer = 1.2;
+    this.hurtT = 1.2;
+    this.flash = 1;
     if (bite) audio.bite();
     else audio.hurt();
-    this.cameras.main.shake(bite ? 260 : 160, bite ? 0.014 : 0.008);
-    this.cameras.main.flash(120, 255, 60, 60);
-    this.tweens.add({ targets: this.diver, alpha: 0.3, yoyo: true, repeat: 5, duration: 90, onComplete: () => this.diver.setAlpha(1) });
-    this.bubbles.explode(10, this.diver.x, this.diver.y);
-    const t = text(this, this.diver.x, this.diver.y - 44, `${label}\n-${seconds} s O₂`, 20, '#ff8ad8').setDepth(30);
-    this.tweens.add({ targets: t, y: t.y - 50, alpha: 0, duration: 1000, onComplete: () => t.destroy() });
+    this.cameras.main.shake(bite ? 260 : 160, bite ? 0.012 : 0.006);
+    this.bubbles.explode(12, this.px, this.py);
+    this.floatText(this.px, this.py - 46, `${label}\n-${seconds} s O₂`, '#ff8ad8', 20);
+  }
+
+  private floatText(x: number, y: number, msg: string, color: string, size: number, dur = 1000): void {
+    const t = text(this, x, y, msg, size, color).setDepth(95);
+    this.tweens.add({ targets: t, y: y - 50, alpha: 0, duration: dur, onComplete: () => t.destroy() });
   }
 
   private catchFish(f: Fish): void {
@@ -1036,257 +999,725 @@ export class DiveScene extends Phaser.Scene {
     this.fishCoins += value;
     if (f.def === GOLD_FISH) audio.gold();
     else audio.catchFish(f.def.value);
-    f.glow?.destroy();
-    this.tweens.add({
-      targets: f.sprite,
-      x: this.diver.x,
-      y: this.diver.y,
-      scale: 0.2,
-      alpha: 0,
-      duration: 220,
-      onComplete: () => f.sprite.destroy(),
-    });
-    const t = text(this, f.sprite.x, f.sprite.y - 10, `+${value}`, f.def === GOLD_FISH ? 28 : 20, '#ffe066').setDepth(30);
-    this.tweens.add({ targets: t, y: t.y - 40, alpha: 0, duration: 700, onComplete: () => t.destroy() });
+    this.bubbles.explode(3, f.x, f.y);
+    this.floatText(f.x, f.y - 10, `+${value}`, '#ffe066', f.def === GOLD_FISH ? 26 : 18, 700);
   }
 
   private takePickup(pk: Pickup): void {
-    pk.taken = true;
-    pk.glow.destroy();
-    this.tweens.add({ targets: pk.sprite, scale: 1.8, alpha: 0, duration: 250, onComplete: () => pk.sprite.destroy() });
-    let msg: string;
-    if (pk.kind === 'harpoon') {
-      this.ammo += HARPOON_AMMO;
-      audio.pickup();
-      msg = `¡Arpón! ×${HARPOON_AMMO}\nDispara solo a los enemigos cercanos`;
-    } else {
-      this.oxygen = Math.min(this.stats.oxygen, this.oxygen + 5);
-      audio.air();
-      msg = '+5 s O₂';
-    }
-    const t = text(this, this.diver.x, this.diver.y - 50, msg, 20, pk.kind === 'harpoon' ? '#ffe066' : '#9ff0ff').setDepth(30);
-    this.tweens.add({ targets: t, y: t.y - 50, alpha: 0, duration: 1400, onComplete: () => t.destroy() });
-  }
-
-  private updateEnemies(dt: number, active: boolean): void {
-    const camTop = this.cameras.main.scrollY - 500;
-    const camBottom = camTop + GAME_H + 1000;
-    for (const e of this.enemies) {
-      if (e.dead) continue;
-      const s = e.sprite;
-      if (s.y < camTop || s.y > camBottom) continue;
-      e.t += dt;
-      const dxD = this.diver.x - s.x;
-      const dyD = this.diver.y - s.y;
-      const dist = Math.hypot(dxD, dyD);
-
-      if (e.retreat > 0) {
-        // Se aleja tras morder
-        e.retreat -= dt;
-        const dir = dxD > 0 ? -1 : 1;
-        s.x += dir * e.def.speed * 1.6 * dt;
-        s.setFlipX(dir < 0);
-      } else if (active && e.def.chaseRange > 0 && dist < e.def.chaseRange) {
-        // Persigue al buceador
-        s.x += (dxD / dist) * e.def.chaseSpeed * dt;
-        s.y += (dyD / dist) * e.def.chaseSpeed * 0.85 * dt;
-        s.setFlipX(dxD < 0);
-      } else {
-        // Patrulla de lado a lado
-        s.x += e.vx * dt;
-        if (s.x < -160) s.x = GAME_W + 160;
-        if (s.x > GAME_W + 160) s.x = -160;
-        s.y += (e.baseY + Math.sin(e.t * 1.2) * 14 - s.y) * Math.min(1, dt * 1.5);
-        s.setFlipX(e.vx < 0);
-      }
-      s.rotation = Math.sin(e.t * 6) * 0.03;
-
-      // El "frente" del enemigo es donde está la boca: mejor sensación al morder
-      if (active && this.hurtTimer <= 0 && e.retreat <= 0 && dist < e.def.r + DIVER_R) {
-        this.hurt(e.def.damage, `¡${e.def.name}!`, true);
-        e.retreat = 1.6;
-      }
-    }
-  }
-
-  private updateHarpoon(dt: number): void {
-    this.shootCd = Math.max(0, this.shootCd - dt);
-    if (this.ammo > 0 && this.shootCd <= 0) {
-      let target: Enemy | null = null;
-      let best = HARPOON_RANGE;
-      for (const e of this.enemies) {
-        if (e.dead) continue;
-        const d = Phaser.Math.Distance.Between(e.sprite.x, e.sprite.y, this.diver.x, this.diver.y);
-        if (d < best) {
-          best = d;
-          target = e;
-        }
-      }
-      if (target) {
-        const ang = Phaser.Math.Angle.Between(this.diver.x, this.diver.y, target.sprite.x, target.sprite.y);
-        const sp = 950;
-        const s = this.add.image(this.diver.x, this.diver.y, 'harpoonShot').setRotation(ang).setDepth(22);
-        this.shots.push({ sprite: s, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: 0.5 });
-        this.ammo--;
-        this.shootCd = 0.45;
-        audio.shoot();
-      }
-    }
-
-    for (const sh of this.shots) {
-      sh.life -= dt;
-      sh.sprite.x += sh.vx * dt;
-      sh.sprite.y += sh.vy * dt;
-      if (sh.life <= 0) continue;
-      for (const e of this.enemies) {
-        if (e.dead) continue;
-        if (Phaser.Math.Distance.Between(sh.sprite.x, sh.sprite.y, e.sprite.x, e.sprite.y) < e.def.r + 10) {
-          sh.life = 0;
-          this.damageEnemy(e);
-          break;
-        }
-      }
-    }
-    this.shots = this.shots.filter((sh) => {
-      if (sh.life > 0) return true;
-      sh.sprite.destroy();
-      return false;
-    });
-  }
-
-  private damageEnemy(e: Enemy): void {
-    e.hp--;
-    e.sprite.setTintFill(0xffffff);
-    this.time.delayedCall(80, () => e.sprite.clearTint());
-    if (e.hp > 0) {
-      audio.hit();
-      e.retreat = 0.6;
-      const t = text(this, e.sprite.x, e.sprite.y - 40, `${'♥'.repeat(e.hp)}`, 20, '#ff6b6b').setDepth(30);
-      this.tweens.add({ targets: t, y: t.y - 30, alpha: 0, duration: 700, onComplete: () => t.destroy() });
+    if (pk.kind === 'chest') {
+      pk.taken = true;
+      this.chestCoins += pk.value;
+      audio.chest();
+      const p = this.add.particles(pk.x, pk.y, 'coin', {
+        speed: { min: 100, max: 260 }, angle: { min: 220, max: 320 }, gravityY: 300, scale: { start: 0.9, end: 0.3 }, lifespan: 900, emitting: false,
+      });
+      p.setDepth(95);
+      p.explode(18);
+      this.time.delayedCall(1000, () => p.destroy());
+      this.floatText(pk.x, pk.y - 40, `¡Tesoro!\n+${pk.value}`, '#ffe066', 24, 1400);
       return;
     }
-    e.dead = true;
+    pk.taken = true;
+    if (pk.kind === 'weapon') {
+      const def = WEAPONS[pk.weapon];
+      if (this.weapon === pk.weapon) this.ammo += def.ammo;
+      else {
+        this.weapon = pk.weapon;
+        this.ammo = def.ammo;
+      }
+      audio.pickup();
+      this.floatText(this.px, this.py - 50, `${def.icon} ${def.name}\n×${this.ammo}`, '#7dffb0', 20, 1400);
+    } else {
+      this.oxygen = Math.min(this.stats.oxygen, this.oxygen + 6);
+      audio.air();
+      this.floatText(this.px, this.py - 50, '+6 s O₂', '#9ff0ff', 20);
+    }
+  }
+
+  // ------------------------------------------------------------------- peces
+
+  private updateFish(dt: number): void {
+    const cam = this.cameras.main;
+    const top = cam.scrollY - 400;
+    const bottom = cam.scrollY + GAME_H + 400;
+    for (const f of this.fishes) {
+      if (f.caught || f.y < top || f.y > bottom) continue;
+      let speed = f.speed;
+      if (f.leader && !f.leader.caught) {
+        // Banco: sigue al líder manteniendo su sitio
+        const tx = f.leader.x + f.ox;
+        const ty = f.leader.y + f.oy;
+        f.target = Math.atan2(ty - f.y, tx - f.x);
+        speed = Math.min(f.speed * 1.4, Math.hypot(tx - f.x, ty - f.y) * 2 + f.speed * 0.6);
+      } else {
+        f.turnT -= dt;
+        if (f.turnT <= 0) {
+          f.turnT = this.rng.range(2, 5);
+          const base = Math.cos(f.angle) >= 0 ? 0 : Math.PI;
+          f.target = base + this.rng.range(-0.45, 0.45) + (this.rng.chance(0.15) ? Math.PI : 0);
+        }
+        if (Math.abs(f.y - f.homeY) > 120) f.target = Math.atan2(f.homeY - f.y, Math.cos(f.angle) * 80);
+      }
+      // Los peces dorados huyen del buceador
+      const dd = Math.hypot(f.x - this.px, f.y - this.py);
+      if (f.def === GOLD_FISH && dd < 170 && this.phase === 'water') {
+        f.target = Math.atan2(f.y - this.py, f.x - this.px);
+        speed = f.speed * 1.7;
+      }
+      // Esquivar las paredes mirando hacia delante
+      const ahx = f.x + Math.cos(f.angle) * 34;
+      const ahy = f.y + Math.sin(f.angle) * 34;
+      if (this.cave.sample(ahx, ahy) > -0.25) {
+        const n = this.cave.normal(ahx, ahy);
+        f.target = Math.atan2(n.y + Math.sin(f.angle) * 0.3, n.x + Math.cos(f.angle) * 0.3);
+      }
+      let da = f.target - f.angle;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      f.angle += da * Math.min(1, dt * 3);
+      const pos = { x: f.x + Math.cos(f.angle) * speed * dt, y: f.y + Math.sin(f.angle) * speed * dt };
+      this.cave.collide(pos, 6);
+      f.x = pos.x;
+      f.y = pos.y;
+      f.phase += dt * (5 + speed / 14);
+    }
+    for (const j of this.jellies) {
+      j.t += dt;
+      j.y = j.baseY + Math.sin(j.t * 0.7) * 26;
+      j.x += Math.sin(j.t * 0.3) * 6 * dt;
+    }
+  }
+
+  // ---------------------------------------------------------------- enemigos
+
+  private updateEnemies(dt: number): void {
+    const cam = this.cameras.main;
+    const top = cam.scrollY - 700;
+    const bottom = cam.scrollY + GAME_H + 700;
+    const active = this.phase === 'water';
+    for (const e of this.enemies) {
+      if (e.y < top || e.y > bottom) continue;
+      e.t -= dt;
+      e.flash = Math.max(0, e.flash - dt * 4);
+      if (e.state === 'dead') {
+        e.y -= 30 * dt;
+        e.angle += dt * 0.5;
+        e.mouth = 0.3;
+        continue;
+      }
+      if (e.def.kind === 'eel') {
+        this.updateEel(e, dt, active);
+        continue;
+      }
+      const dx = this.px - e.x;
+      const dy = this.py - e.y;
+      const dist = Math.hypot(dx, dy);
+      const sees = active && dist < e.def.aggro && this.cave.lineOfSight(e.x, e.y, this.px, this.py);
+      let tvx = 0;
+      let tvy = 0;
+      let faceDiver = false;
+
+      switch (e.state) {
+        case 'patrol': {
+          if (Math.hypot(e.tx - e.x, e.ty - e.y) < 30 || e.t <= 0) {
+            const p = this.cave.randomOpen(this.rng, e.homeY - 220, e.homeY + 220, e.def.r);
+            if (p && Math.abs(p.x - e.homeX) < 500) {
+              e.tx = p.x;
+              e.ty = p.y;
+            }
+            e.t = this.rng.range(3, 6);
+          }
+          const l = Math.hypot(e.tx - e.x, e.ty - e.y) || 1;
+          tvx = ((e.tx - e.x) / l) * e.def.speed;
+          tvy = ((e.ty - e.y) / l) * e.def.speed;
+          e.mouth = Math.max(0, e.mouth - dt * 2);
+          if (sees) {
+            e.state = 'chase';
+            e.lostT = 0;
+          }
+          break;
+        }
+        case 'chase': {
+          tvx = (dx / dist) * e.def.chaseSpeed;
+          tvy = (dy / dist) * e.def.chaseSpeed;
+          e.mouth = 0.15 + 0.1 * Math.sin(this.time0 * 6);
+          if (!sees) e.lostT += dt;
+          else e.lostT = 0;
+          if (e.lostT > 2.5 || !active) e.state = 'patrol';
+          if (dist < e.def.attackR && sees && this.hurtT <= 0) {
+            e.state = 'windup';
+            e.t = e.def.kind === 'swordfish' ? 0.5 : 0.38;
+            audio.growl();
+          }
+          break;
+        }
+        case 'windup': {
+          // Se encoge y prepara la embestida
+          tvx = -(dx / dist) * 40;
+          tvy = -(dy / dist) * 40;
+          faceDiver = true;
+          e.mouth = Math.min(0.6, e.mouth + dt * 2);
+          if (e.def.kind === 'plesio') e.extend = Math.max(0, e.extend - dt);
+          if (e.t <= 0) {
+            e.state = 'lunge';
+            e.t = e.def.lungeTime;
+            e.ldx = dx / dist;
+            e.ldy = dy / dist;
+          }
+          break;
+        }
+        case 'lunge': {
+          const sp = e.def.kind === 'plesio' ? e.def.lungeSpeed * 0.45 : e.def.lungeSpeed;
+          tvx = e.ldx * sp;
+          tvy = e.ldy * sp;
+          e.vx = tvx;
+          e.vy = tvy;
+          e.mouth = 1;
+          if (e.def.kind === 'plesio') e.extend = Math.min(1, e.extend + dt * 4);
+          // Punto de mordisco: la boca
+          const reach = e.def.kind === 'plesio' ? e.def.len * (0.3 + 0.42 + e.extend * 0.35) : e.def.len * 0.45;
+          const mx = e.x + Math.cos(e.angle) * reach;
+          const my = e.y + Math.sin(e.angle) * reach;
+          if (Math.hypot(mx - this.px, my - this.py) < 26 + DIVER_R && this.hurtT <= 0) {
+            this.hurt(e.def.damage, `¡${e.def.name}!`, true);
+            e.mouth = 0;
+            e.state = 'recover';
+            e.t = 1.3;
+          } else if (e.t <= 0) {
+            e.state = 'recover';
+            e.t = 0.9;
+          }
+          break;
+        }
+        case 'recover': {
+          tvx = -(dx / dist) * e.def.speed * 1.3;
+          tvy = -(dy / dist) * e.def.speed * 1.3;
+          e.mouth = Math.max(0, e.mouth - dt * 3);
+          e.extend = Math.max(0, e.extend - dt * 1.5);
+          if (e.t <= 0) e.state = sees ? 'chase' : 'patrol';
+          break;
+        }
+        default:
+          break;
+      }
+
+      if (e.state !== 'lunge') {
+        // Evitar paredes
+        const ang = Math.atan2(tvy, tvx);
+        const ahx = e.x + Math.cos(ang) * (e.def.len * 0.5);
+        const ahy = e.y + Math.sin(ang) * (e.def.len * 0.5);
+        if (this.cave.sample(ahx, ahy) > -0.2) {
+          const n = this.cave.normal(ahx, ahy);
+          const sp = Math.hypot(tvx, tvy);
+          tvx = tvx * 0.4 + n.x * sp * 0.8;
+          tvy = tvy * 0.4 + n.y * sp * 0.8;
+          if (e.state === 'patrol') e.t = 0;
+        }
+        const resp = Math.min(1, dt * 2.5);
+        e.vx += (tvx - e.vx) * resp;
+        e.vy += (tvy - e.vy) * resp;
+      }
+      const pos = { x: e.x + e.vx * dt, y: e.y + e.vy * dt };
+      const hit = this.cave.collide(pos, e.def.r * 0.75);
+      if (hit && e.state === 'lunge') {
+        e.state = 'recover';
+        e.t = 0.8;
+      }
+      e.x = pos.x;
+      e.y = Math.max(40, pos.y);
+      const sp = Math.hypot(e.vx, e.vy);
+      const target = faceDiver ? Math.atan2(dy, dx) : sp > 10 ? Math.atan2(e.vy, e.vx) : e.angle;
+      let da = target - e.angle;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      e.angle += da * Math.min(1, dt * (e.state === 'lunge' ? 10 : 4));
+      e.phase += dt * (3 + sp / 35);
+    }
+    this.enemies = this.enemies.filter((e) => !(e.state === 'dead' && e.t < -2));
+  }
+
+  private updateEel(e: Enemy, dt: number, active: boolean): void {
+    const out = { x: e.ax + e.anx * e.reach, y: e.ay + e.any * e.reach };
+    const dx = this.px - out.x;
+    const dy = this.py - out.y;
+    const dist = Math.hypot(dx, dy);
+    if (e.state === 'hide') {
+      e.reach += (18 - e.reach) * Math.min(1, dt * 3);
+      e.angle = Math.atan2(e.any, e.anx) + Math.sin(this.time0 * 1.5 + e.homeX) * 0.2;
+      e.mouth = 0.2 + 0.2 * Math.sin(this.time0 * 2 + e.homeY);
+      if (active && e.t <= 0 && dist < e.def.aggro && this.hurtT <= 0 && this.cave.lineOfSight(out.x, out.y, this.px, this.py)) {
+        e.state = 'lunge';
+        e.t = e.def.lungeTime;
+        e.ldx = dx / dist;
+        e.ldy = dy / dist;
+        audio.growl();
+      }
+    } else if (e.state === 'lunge') {
+      e.reach = Math.min(e.def.len * 0.9, e.reach + dt * e.def.lungeSpeed);
+      const ta = Math.atan2(e.ldy * 0.6 + e.any * 0.4, e.ldx * 0.6 + e.anx * 0.4);
+      e.angle = ta;
+      e.mouth = 1;
+      const hx = e.ax + Math.cos(ta) * e.reach;
+      const hy = e.ay + Math.sin(ta) * e.reach;
+      if (Math.hypot(hx - this.px, hy - this.py) < 22 + DIVER_R && this.hurtT <= 0) {
+        this.hurt(e.def.damage, '¡Morena!', true);
+        e.state = 'recover';
+        e.t = 0.9;
+      } else if (e.t <= 0) {
+        e.state = 'recover';
+        e.t = 0.9;
+      }
+    } else if (e.state === 'recover') {
+      e.reach = Math.max(18, e.reach - dt * 160);
+      e.mouth = Math.max(0, e.mouth - dt * 2);
+      if (e.t <= 0) {
+        e.state = 'hide';
+        e.t = 1.2;
+      }
+    }
+    // Posición del cuerpo: la cabeza sale de la grieta, la cola queda dentro de la roca
+    const hx = e.ax + Math.cos(e.angle) * e.reach;
+    const hy = e.ay + Math.sin(e.angle) * e.reach;
+    e.x = hx - Math.cos(e.angle) * e.def.len * 0.5;
+    e.y = hy - Math.sin(e.angle) * e.def.len * 0.5;
+    e.phase += dt * 4;
+  }
+
+  private headOf(e: Enemy): Pt {
+    if (e.def.kind === 'eel') return { x: e.x + Math.cos(e.angle) * e.def.len * 0.4, y: e.y + Math.sin(e.angle) * e.def.len * 0.4 };
+    return { x: e.x, y: e.y };
+  }
+
+  // ------------------------------------------------------------------- armas
+
+  private findTarget(range: number): Enemy | null {
+    let best: Enemy | null = null;
+    let bd = range;
+    for (const e of this.enemies) {
+      if (e.state === 'dead') continue;
+      if (e.def.kind === 'eel' && e.reach < 40) continue;
+      const h = this.headOf(e);
+      const d = Math.hypot(h.x - this.px, h.y - this.py) - e.def.r * 0.5;
+      if (d < bd && this.cave.lineOfSight(this.px, this.py, h.x, h.y)) {
+        bd = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  private updateWeapons(dt: number): void {
+    this.weaponCd = Math.max(0, this.weaponCd - dt);
+    const def = WEAPONS[this.weapon];
+    const target = this.findTarget(def.range + 40);
+    if (target) {
+      const h = this.headOf(target);
+      this.aim = Math.atan2(h.y - this.py, h.x - this.px);
+    } else {
+      this.aim = this.facing;
+    }
+    // El cuchillo siempre está disponible para defenderse de cerca
+    const knifeTarget = this.weapon === 'knife' ? target : this.findTarget(WEAPONS.knife.range);
+    if (this.weaponCd <= 0 && knifeTarget) {
+      const h = this.headOf(knifeTarget);
+      if (Math.hypot(h.x - this.px, h.y - this.py) < WEAPONS.knife.range + knifeTarget.def.r) {
+        this.slash = 1;
+        this.weaponCd = WEAPONS.knife.cooldown;
+        audio.slash();
+        this.damage(knifeTarget, 1);
+        return;
+      }
+    }
+    if (this.weaponCd > 0 || !target || this.weapon === 'knife' || this.ammo <= 0) return;
+    const h = this.headOf(target);
+    const ang = Math.atan2(h.y - this.py, h.x - this.px);
+    const gx = this.px + Math.cos(ang) * 30;
+    const gy = this.py + Math.sin(ang) * 30;
+    if (this.weapon === 'trident') {
+      // Rayo en cadena
+      const hit: Enemy[] = [target];
+      let last = target;
+      for (let k = 0; k < 2; k++) {
+        let nb: Enemy | null = null;
+        let nd = 170;
+        for (const e of this.enemies) {
+          if (e.state === 'dead' || hit.includes(e)) continue;
+          const d = Math.hypot(e.x - last.x, e.y - last.y);
+          if (d < nd) {
+            nd = d;
+            nb = e;
+          }
+        }
+        if (!nb) break;
+        hit.push(nb);
+        last = nb;
+      }
+      let from: Pt = { x: gx, y: gy };
+      for (const e of hit) {
+        const to = this.headOf(e);
+        this.bolts.push({ pts: this.jagged(from, to), life: 0.25 });
+        from = to;
+        this.damage(e, def.damage);
+      }
+      audio.zap();
+      this.cameras.main.flash(80, 120, 220, 255);
+    } else {
+      const spread = this.weapon === 'triple' ? [-0.16, 0, 0.16] : [0];
+      for (const s of spread) {
+        this.shots.push({ x: gx, y: gy, vx: Math.cos(ang + s) * 950, vy: Math.sin(ang + s) * 950, life: def.range / 950, stuck: 0 });
+      }
+      audio.shoot();
+    }
+    this.ammo--;
+    this.weaponCd = def.cooldown;
+    if (this.ammo <= 0) {
+      this.weapon = 'knife';
+      this.floatText(this.px, this.py - 50, 'Sin munición', '#ffffff', 18);
+    }
+  }
+
+  private jagged(a: Pt, b: Pt): Pt[] {
+    const pts: Pt[] = [a];
+    const n = 7;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const l = Math.hypot(dx, dy) || 1;
+    for (let k = 1; k < n; k++) {
+      const t = k / n;
+      const off = (Math.random() - 0.5) * 26;
+      pts.push({ x: a.x + dx * t - (dy / l) * off, y: a.y + dy * t + (dx / l) * off });
+    }
+    pts.push(b);
+    return pts;
+  }
+
+  private damage(e: Enemy, dmg: number): void {
+    e.hp -= dmg;
+    e.flash = 1;
+    const h = this.headOf(e);
+    if (e.hp > 0) {
+      audio.hit();
+      if (e.def.kind !== 'eel') {
+        e.state = 'recover';
+        e.t = 0.6;
+        const l = Math.hypot(e.x - this.px, e.y - this.py) || 1;
+        e.vx = ((e.x - this.px) / l) * 260;
+        e.vy = ((e.y - this.py) / l) * 260;
+      } else {
+        e.state = 'recover';
+        e.t = 0.6;
+      }
+      this.floatText(h.x, h.y - 30, '♥'.repeat(Math.max(0, e.hp)), '#ff6b6b', 18, 700);
+      return;
+    }
+    e.state = 'dead';
+    e.t = 0;
     audio.kill();
     const coins = Math.round(e.def.coins * this.level.coinMult);
     this.enemyCount++;
     this.enemyCoins += coins;
-    this.tweens.add({
-      targets: e.sprite,
-      y: e.sprite.y - 80,
-      alpha: 0,
-      rotation: Math.PI,
-      duration: 1200,
-      onComplete: () => e.sprite.destroy(),
-    });
-    const t = text(this, e.sprite.x, e.sprite.y - 30, `¡Derrotado!\n+${coins}`, 24, '#7dffb0').setDepth(30);
-    this.tweens.add({ targets: t, y: t.y - 60, alpha: 0, duration: 1300, onComplete: () => t.destroy() });
+    this.bubbles.explode(16, h.x, h.y);
+    this.floatText(h.x, h.y - 30, `¡Derrotado!\n+${coins}`, '#7dffb0', 22, 1300);
   }
 
-  private flashHint(msg: string): void {
-    this.hint.setText(msg).setY(GAME_H - 160).setVisible(true).setAlpha(1);
-    this.tweens.add({
-      targets: this.hint,
-      alpha: 0,
-      delay: 1400,
-      duration: 400,
-      onComplete: () => this.hint.setVisible(false),
-    });
-  }
-
-  private animateWorld(dt: number): void {
-    const cam = this.cameras.main;
-    const camTop = cam.scrollY - 200;
-    const camBottom = camTop + GAME_H + 400;
-
-    for (const f of this.fishes) {
-      if (f.caught) continue;
-      const s = f.sprite;
-      if (s.y < camTop || s.y > camBottom) continue;
-      s.x += f.vx * dt;
-      if (s.x < -30) s.x = GAME_W + 30;
-      if (s.x > GAME_W + 30) s.x = -30;
-      s.scaleY = 1 + Math.sin(this.time0 * 9 + f.phase) * 0.07;
-      s.rotation = Math.sin(this.time0 * 4 + f.phase) * 0.06;
-      f.glow?.setPosition(s.x, s.y);
-    }
-    for (const j of this.jellies) {
-      j.t += dt;
-      j.sprite.y = j.baseY + Math.sin(j.t * 1.5) * 30;
-      j.sprite.scaleY = 1 + Math.sin(j.t * 3) * 0.08;
-    }
-    for (const pk of this.pickups) {
-      if (pk.taken) continue;
-      pk.t += dt;
-      pk.sprite.y = pk.baseY + Math.sin(pk.t * 2) * 6;
-      pk.glow.setPosition(pk.sprite.x, pk.sprite.y).setScale(0.8 + Math.sin(pk.t * 4) * 0.1);
-    }
-    for (const c of this.currents) {
-      if (c.rect.bottom < camTop || c.rect.y > camBottom) continue;
-      for (const s of c.streaks) {
-        if (Math.abs(c.vx) > 0) {
-          s.x += c.vx * dt * 1.5;
-          if (s.x > GAME_W + 20) s.x = -20;
-          if (s.x < -20) s.x = GAME_W + 20;
-        } else {
-          s.y -= c.up * dt * 1.2;
-          if (s.y < c.rect.y + 10) s.y = c.rect.bottom - 10;
+  private updateShots(dt: number): void {
+    for (const s of this.shots) {
+      if (s.stuck > 0) {
+        s.stuck -= dt;
+        if (s.stuck <= 0) s.life = 0;
+        continue;
+      }
+      s.life -= dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      if (this.cave.sample(s.x, s.y) > 0) {
+        s.stuck = 0.8; // se clava en la roca
+        continue;
+      }
+      for (const e of this.enemies) {
+        if (e.state === 'dead') continue;
+        const h = this.headOf(e);
+        const r = e.def.kind === 'eel' ? 20 : e.def.r + 8;
+        if (Math.hypot(s.x - h.x, s.y - h.y) < r || (e.def.kind !== 'eel' && this.alongBody(e, s.x, s.y))) {
+          s.life = 0;
+          this.damage(e, WEAPONS[this.weapon === 'knife' ? 'speargun' : this.weapon].damage);
+          break;
         }
       }
     }
-    if (this.phase !== 'water') this.updateEnemies(dt, false);
+    this.shots = this.shots.filter((s) => s.life > 0 || s.stuck > 0);
+    for (const b of this.bolts) b.life -= dt;
+    this.bolts = this.bolts.filter((b) => b.life > 0);
+  }
 
-    // Acantilados del fondo con parallax (solo bajo el agua)
-    const top = Math.max(0, -cam.scrollY);
-    const h = GAME_H - top;
+  /** ¿El punto toca el cuerpo alargado del enemigo? */
+  private alongBody(e: Enemy, x: number, y: number): boolean {
+    const ca = Math.cos(e.angle);
+    const sa = Math.sin(e.angle);
+    const lx = (x - e.x) * ca + (y - e.y) * sa;
+    const ly = -(x - e.x) * sa + (y - e.y) * ca;
+    return Math.abs(lx) < e.def.len * 0.45 && Math.abs(ly) < e.def.h * 0.5;
+  }
+
+  // ------------------------------------------------------------------ cámara
+
+  private updateCamera(dt: number): void {
+    const cam = this.cameras.main;
+    if (this.phase === 'aim') return;
+    const look = this.phase === 'water' ? 0.25 : 0.1;
+    const tvx = this.phase === 'water' ? this.vx + Math.cos(this.boostDir) * this.boostV : 0;
+    const tvy = this.phase === 'water' ? this.vy + Math.sin(this.boostDir) * this.boostV : this.vy;
+    const tx = this.px - GAME_W / 2 + clamp(tvx * look, -120, 120);
+    const ty = this.py - GAME_H * 0.45 + clamp(tvy * look, -160, 200);
+    const k = Math.min(1, dt * 5);
+    let sx = cam.scrollX + (tx - cam.scrollX) * k;
+    let sy = cam.scrollY + (ty - cam.scrollY) * k;
+    sx = clamp(sx, 0, Math.max(0, this.cave.W - GAME_W));
+    sy = clamp(sy, -1400, this.cave.H - GAME_H);
+    cam.setScroll(sx, sy);
+  }
+
+  // ------------------------------------------------------------------ dibujo
+
+  private glow(x: number, y: number, r: number, col: number, a: number): void {
+    const g = this.glowG;
+    for (let k = 4; k >= 1; k--) {
+      g.fillStyle(col, a * 0.25);
+      g.fillCircle(x, y, (r * k) / 4);
+    }
+  }
+
+  private render(dt: number): void {
+    const cam = this.cameras.main;
+    const top = cam.scrollY;
+    const bottom = top + GAME_H;
+    const left = cam.scrollX;
+    const right = left + GAME_W;
+    const vis = (x: number, y: number, m: number) => x > left - m && x < right + m && y > top - m && y < bottom + m;
+    const t = this.time0;
+    const dark = this.level.darkness * clamp((this.py / this.cave.goalPx) * 1.6, 0, 1);
+
+    this.updateTiles(left, top);
+
+    // Parallax de los acantilados del fondo
+    const sTop = Math.max(0, -top);
+    const h = GAME_H - sTop;
     this.cliffs.setVisible(h > 0);
     if (h > 0) {
-      this.cliffs.setPosition(0, top);
+      this.cliffs.setPosition(0, sTop);
       this.cliffs.setSize(GAME_W, h);
-      this.cliffs.tilePositionY = (cam.scrollY + top) * 0.5;
+      this.cliffs.tilePositionX = left * 0.4;
+      this.cliffs.tilePositionY = (top + sTop) * 0.4;
     }
 
-    // Olas en la superficie
-    if (cam.scrollY < 80) {
+    // Olas
+    if (top < 80) {
       const g = this.waves;
       g.clear();
       const pts: Phaser.Geom.Point[] = [];
-      for (let x = 0; x <= GAME_W; x += 12) pts.push(new Phaser.Geom.Point(x, Math.sin(x * 0.03 + this.time0 * 2.2) * 5 + Math.sin(x * 0.07 - this.time0 * 1.3) * 2));
-      g.fillStyle(this.level.surface);
-      g.fillPoints([...pts, new Phaser.Geom.Point(GAME_W, 40), new Phaser.Geom.Point(0, 40)], true);
-      g.lineStyle(3, 0xffffff, 0.7);
+      for (let x = Math.floor(left / 12) * 12 - 12; x <= right + 12; x += 12) {
+        pts.push(new Phaser.Geom.Point(x, Math.sin(x * 0.03 + t * 2.2) * 5 + Math.sin(x * 0.07 - t * 1.3) * 2));
+      }
+      g.fillStyle(this.level.biome.surface);
+      g.fillPoints([...pts, new Phaser.Geom.Point(right + 12, 40), new Phaser.Geom.Point(left - 12, 40)], true);
+      g.lineStyle(3, 0xffffff, 0.75);
       g.strokePoints(pts);
     }
 
-    // Algas del fondo meciéndose
-    if (this.goalPx - cam.scrollY < GAME_H + 100) {
-      const g = this.kelp;
-      g.clear();
-      for (let i = 0; i < 9; i++) {
-        const bx = 20 + i * 62 + (i % 2) * 14;
-        if (Math.abs(bx - GAME_W / 2) < 60) continue;
-        const hgt = 70 + ((i * 37) % 60);
-        g.lineStyle(6, i % 2 ? 0x2f9e5a : 0x3fbf6e, 0.9);
-        g.beginPath();
-        g.moveTo(bx, this.goalPx + 34);
-        for (let k = 1; k <= 8; k++) {
-          const sway = Math.sin(this.time0 * 1.6 + i + k * 0.5) * k * 1.6;
-          g.lineTo(bx + sway, this.goalPx + 34 - (hgt * k) / 8);
+    // Decoración que se mece
+    this.decorG.clear();
+    this.cave.drawDynamic(this.decorG, top, bottom, t);
+
+    // Corrientes: líneas que fluyen
+    const cg = this.currentG;
+    cg.clear();
+    for (const c of this.currents) {
+      if (c.x + c.w < left || c.x > right || c.y + c.h < top || c.y > bottom) continue;
+      const up = Math.abs(c.vx) < 1;
+      const col = c.vy > 0 ? 0xb4ffcf : up ? 0x8ff0ff : 0xd8ffb4;
+      cg.fillStyle(col, 0.06);
+      cg.fillRoundedRect(c.x, c.y, c.w, c.h, 30);
+      for (let k = 0; k < 18; k++) {
+        const fx = ((k * 97.3) % 1) * 0 + ((k * 53) % 100) / 100;
+        const fy = ((k * 37) % 100) / 100;
+        const len = 18 + (k % 4) * 6;
+        cg.lineStyle(2, 0xffffff, 0.22);
+        if (up) {
+          const speed = c.vy;
+          const yy = c.y + ((((fy * c.h + speed * t * 1.2) % c.h) + c.h) % c.h);
+          const xx = c.x + 12 + fx * (c.w - 24);
+          cg.lineBetween(xx, yy, xx, yy - Math.sign(speed) * len);
+        } else {
+          const xx = c.x + ((((fx * c.w + c.vx * t * 1.2) % c.w) + c.w) % c.w);
+          const yy = c.y + 10 + fy * (c.h - 20);
+          cg.lineBetween(xx, yy, xx - Math.sign(c.vx) * len, yy);
         }
-        g.strokePath();
       }
     }
 
-    // La nieve marina nace por debajo de la pantalla
-    this.snow.setPosition(0, cam.scrollY + GAME_H + 10);
+    // Objetos
+    const pg = this.pickupG;
+    pg.clear();
+    this.glowG.clear();
+    for (const p of this.pickups) {
+      if (!vis(p.x, p.y, 60)) continue;
+      p.t += dt;
+      if (p.kind === 'chest') {
+        drawChest(pg, p.x, p.y, p.taken ? 1 : 0, t);
+        if (!p.taken) this.glow(p.x, p.y, 50, 0xffd23f, 0.25 + dark * 0.3);
+      } else if (!p.taken) {
+        if (p.kind === 'weapon') {
+          drawCrate(pg, p.x, p.y, p.weapon, p.t);
+          this.glow(p.x, p.y, 46, 0xffe066, 0.25 + dark * 0.3);
+        } else {
+          drawAirBubble(pg, p.x, p.y + Math.sin(p.t * 2) * 5, p.t);
+          this.glow(p.x, p.y, 38, 0x9ff0ff, 0.2 + dark * 0.3);
+        }
+      }
+    }
 
-    // El color del agua se oscurece con la profundidad
-    if (this.diver.y > 0) {
-      const t = Phaser.Math.Clamp(this.diver.y / this.goalPx, 0, 1);
-      const a = Phaser.Display.Color.IntegerToColor(this.level.surface);
-      const b = Phaser.Display.Color.IntegerToColor(this.level.deep);
-      const c = Phaser.Display.Color.Interpolate.ColorWithColor(a, b, 100, Math.round(t * 100));
+    // Peces y medusas
+    const fg = this.fishG;
+    fg.clear();
+    for (const f of this.fishes) {
+      if (f.caught || !vis(f.x, f.y, 60)) continue;
+      drawFish(fg, f.def, f.x, f.y, f.angle, f.phase);
+      if (f.def.glow) this.glow(f.x + Math.cos(f.angle) * f.def.len * 0.4, f.y + Math.sin(f.angle) * f.def.len * 0.4, f.def === GOLD_FISH ? 30 : 18, f.def.glow, 0.25 + dark * 0.4);
+    }
+    for (const j of this.jellies) {
+      if (!vis(j.x, j.y, 60)) continue;
+      drawJelly(fg, j.x, j.y, j.t, j.size, j.color, 0.75);
+      if (dark > 0.3) this.glow(j.x, j.y, j.size * 2, j.color, dark * 0.35);
+    }
+
+    // Enemigos
+    const eg = this.enemyG;
+    eg.clear();
+    this.eelG.clear();
+    for (const e of this.enemies) {
+      if (!vis(e.x, e.y, 200)) continue;
+      const shake = e.state === 'windup' ? Math.sin(t * 60) * 2 : 0;
+      const pose = { x: e.x + shake, y: e.y, angle: e.angle, phase: e.phase, mouth: e.mouth, flash: e.flash, extend: e.extend, dead: e.state === 'dead' };
+      drawEnemy(e.def.kind === 'eel' ? this.eelG : eg, e.def, pose);
+      if (e.def.kind === 'angler') {
+        const ca = Math.cos(e.angle);
+        const sa = Math.sin(e.angle);
+        this.glow(e.x + ca * e.def.len * 0.65 + sa * (ca < 0 ? -1 : 1) * e.def.h * 0.9, e.y + sa * e.def.len * 0.65 - Math.abs(ca) * e.def.h * 0.9, 36, 0xfff6a0, 0.5);
+      }
+      if (e.state === 'windup' && e.def.kind !== 'eel') this.glow(e.x, e.y, 30, 0xff3030, 0.15);
+    }
+
+    // Buceador
+    const dg = this.diverG;
+    dg.clear();
+    if (this.phase !== 'aim' || true) {
+      drawDiver(dg, {
+        x: this.px, y: this.py, angle: this.facing, kick: this.kick, kickAmp: this.kickAmp, weapon: this.weapon, ammo: this.ammo,
+        aim: this.aim, slash: this.slash, flash: this.flash, suit: this.suitColor, boost: clamp(this.boostV / 300, 0, 1),
+      });
+    }
+    // Red de pesca: un círculo sutil
+    if (this.phase === 'water') {
+      dg.lineStyle(1.5, 0xffffff, 0.18);
+      dg.strokeCircle(this.px, this.py, this.stats.net);
+    }
+
+    // Efectos: arpones y rayos
+    this.updateShots(dt);
+    const fx = this.fxG;
+    fx.clear();
+    for (const s of this.shots) {
+      const l = Math.hypot(s.vx, s.vy) || 1;
+      const ux = s.vx / l;
+      const uy = s.vy / l;
+      fx.lineStyle(2.5, 0x8e6b3e);
+      fx.lineBetween(s.x - ux * 26, s.y - uy * 26, s.x, s.y);
+      fx.fillStyle(0xe8eef4);
+      fx.fillTriangle(s.x + ux * 9, s.y + uy * 9, s.x - uy * 4, s.y + ux * 4, s.x + uy * 4, s.y - ux * 4);
+    }
+    for (const b of this.bolts) {
+      fx.lineStyle(4, 0x9ff7ff, b.life * 3);
+      fx.strokePoints(b.pts);
+      fx.lineStyle(1.5, 0xffffff, b.life * 4);
+      fx.strokePoints(b.pts);
+      for (const p of b.pts) this.glow(p.x, p.y, 20, 0x9ff7ff, b.life * 1.5);
+    }
+    // Estela de velocidad del impulso
+    if (this.phase === 'water' && this.boostV > 150) {
+      const a = clamp(this.boostV / 600, 0, 0.6);
+      const ux = Math.cos(this.boostDir);
+      const uy = Math.sin(this.boostDir);
+      for (let k = 0; k < 5; k++) {
+        const o = (k - 2) * 7;
+        const sx = this.px - ux * (30 + (k % 2) * 8) - uy * o;
+        const sy = this.py - uy * (30 + (k % 2) * 8) + ux * o;
+        const l = 40 + this.boostV * 0.08;
+        fx.lineStyle(2, 0xffffff, a);
+        fx.lineBetween(sx, sy, sx - ux * l, sy - uy * l);
+      }
+    }
+
+    // Nieve marina en la vista actual
+    this.snow.setPosition(left, top);
+
+    // Color del agua según la profundidad
+    if (this.py > 0) {
+      const tt = clamp(this.py / this.cave.goalPx, 0, 1);
+      const a = Phaser.Display.Color.IntegerToColor(this.level.biome.surface);
+      const b = Phaser.Display.Color.IntegerToColor(this.level.biome.deep);
+      const c = Phaser.Display.Color.Interpolate.ColorWithColor(a, b, 100, Math.round(tt * 100));
       cam.setBackgroundColor(Phaser.Display.Color.GetColor(c.r, c.g, c.b));
     }
+  }
+
+  /** La roca se dibuja una vez en baldosas de imagen que se reutilizan al moverse. */
+  private updateTiles(left: number, top: number): void {
+    const TW = GAME_W;
+    const TH = CHUNK_H;
+    const maxTx = Math.ceil(this.cave.W / TW) - 1;
+    const maxTy = this.chunks.length - 1;
+    const tx0 = clamp(Math.floor(left / TW), 0, maxTx);
+    const tx1 = clamp(Math.floor((left + GAME_W - 1) / TW), 0, maxTx);
+    const ty0 = clamp(Math.floor((top - 120) / TH), 0, maxTy);
+    const ty1 = clamp(Math.floor((top + GAME_H + 120) / TH), 0, maxTy);
+    const now = this.time0;
+    let built = 0;
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const key = `${tx},${ty}`;
+        const tile = this.tiles.get(key);
+        if (tile) {
+          tile.used = now;
+          continue;
+        }
+        if (built >= 3) continue;
+        built++;
+        let rt = this.tilePool.pop();
+        if (!rt && this.tiles.size >= 9) {
+          // Reutiliza la baldosa que lleva más tiempo sin usarse
+          let oldK = '';
+          let oldT = Infinity;
+          for (const [k, v] of this.tiles) if (v.used < oldT) { oldT = v.used; oldK = k; }
+          rt = this.tiles.get(oldK)!.rt;
+          this.tiles.delete(oldK);
+        }
+        if (!rt) rt = this.add.renderTexture(0, 0, TW * RES, TH * RES).setOrigin(0).setScale(1 / RES).setDepth(1);
+        rt.clear();
+        rt.setPosition(tx * TW, ty * TH);
+        for (let j = Math.max(0, ty - 1); j <= Math.min(maxTy, ty + 1); j++) {
+          const g = this.chunks[j].g;
+          g.setScale(RES);
+          rt.draw(g, -tx * TW * RES, -ty * TH * RES);
+        }
+        this.tiles.set(key, { rt, used: now });
+      }
+    }
+  }
+
+  private flashHint(msg: string, ms: number): void {
+    this.hint.setText(msg).setY(GAME_H - 170).setVisible(true).setAlpha(1);
+    this.tweens.killTweensOf(this.hint);
+    this.tweens.add({ targets: this.hint, alpha: 0, delay: ms, duration: 400, onComplete: () => this.hint.setVisible(false) });
   }
 
   // ----------------------------------------------------------------- final
@@ -1294,49 +1725,38 @@ export class DiveScene extends Phaser.Scene {
   private finish(reason: 'oxygen' | 'goal'): void {
     if (this.phase === 'over') return;
     this.phase = 'over';
-    this.bubbles.stop();
-    this.netRing.setVisible(false);
-
-    const depth = Math.floor(this.maxDepthPx / PX_PER_M);
+    this.joyActive = false;
+    const depth = Math.min(this.level.goalM, Math.floor(this.maxDepthPx / PX_PER_M));
     const reachedGoal = reason === 'goal';
     const result: DiveResult = {
       level: this.levelIdx,
-      depth,
+      depth: reachedGoal ? this.level.goalM : depth,
       fish: this.fishCount,
       fishCoins: this.fishCoins,
       enemies: this.enemyCount,
       enemyCoins: this.enemyCoins,
+      chestCoins: this.chestCoins,
       depthCoins: Math.round((depth / 2) * this.level.coinMult),
       goalCoins: reachedGoal ? this.level.reward : 0,
       reachedGoal,
       reason,
     };
-
     const msg = reachedGoal ? '¡META ALCANZADA!' : '¡Sin oxígeno!';
-    const t = text(this, GAME_W / 2, GAME_H * 0.42, msg, 44, reachedGoal ? '#ffe066' : '#ff8a8a')
-      .setScrollFactor(0)
-      .setDepth(101);
+    const t = text(this, GAME_W / 2, GAME_H * 0.42, msg, 44, reachedGoal ? '#ffe066' : '#ff8a8a').setScrollFactor(0).setDepth(101);
     t.setScale(0.3);
     this.tweens.add({ targets: t, scale: 1, duration: 400, ease: 'Back.Out' });
-
-    if (!reachedGoal) {
-      audio.outOfAir();
-      // El buceador sube flotando
-      this.tweens.add({ targets: this.diver, y: this.diver.y - 120, rotation: 0, duration: 1400 });
-    } else {
+    if (reachedGoal) {
       audio.goal();
       this.cameras.main.flash(300, 255, 230, 120);
-      const p = this.add.particles(this.diver.x, this.diver.y, 'coin', {
-        speed: { min: 150, max: 380 },
-        angle: { min: 200, max: 340 },
-        gravityY: 500,
-        scale: { start: 1, end: 0.4 },
-        lifespan: 1400,
-        emitting: false,
+      const p = this.add.particles(this.px, this.py, 'coin', {
+        speed: { min: 150, max: 380 }, angle: { min: 200, max: 340 }, gravityY: 500, scale: { start: 1, end: 0.4 }, lifespan: 1400, emitting: false,
       });
       p.setDepth(95);
       p.explode(40);
+    } else {
+      audio.outOfAir();
+      this.tweens.add({ targets: this, py: this.py - 120, duration: 1400 });
     }
-    this.time.delayedCall(1700, () => this.scene.start('Result', result));
+    this.time.delayedCall(1800, () => this.scene.start('Result', result));
   }
 }

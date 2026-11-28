@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { audio } from '../audio';
 import { GAME_H, GAME_W, LEVELS } from '../config';
 import { getSave, persist } from '../save';
-import { button, text } from '../ui';
+import { button, setupCamera, text } from '../ui';
 import type { DiveResult } from './DiveScene';
 
 export class ResultScene extends Phaser.Scene {
@@ -12,6 +12,7 @@ export class ResultScene extends Phaser.Scene {
 
   create(r: DiveResult): void {
     const save = getSave();
+    setupCamera(this);
     const level = LEVELS[r.level];
     const prevBest = save.best[r.level] ?? 0;
     const newRecord = r.depth > prevBest;
@@ -20,7 +21,7 @@ export class ResultScene extends Phaser.Scene {
     // La recompensa de la meta solo se cobra la primera vez
     const firstClear = r.reachedGoal && prevBest < level.goalM;
     const goalCoins = firstClear ? r.goalCoins : 0;
-    const total = r.fishCoins + r.enemyCoins + r.depthCoins + goalCoins;
+    const total = r.fishCoins + r.enemyCoins + r.chestCoins + r.depthCoins + goalCoins;
     save.coins += total;
 
     let unlockedNew = false;
@@ -56,11 +57,12 @@ export class ResultScene extends Phaser.Scene {
       [`Peces pescados (${r.fish})`, `+${r.fishCoins}`],
     ];
     if (r.enemies > 0) rows.push([`Enemigos derrotados (${r.enemies})`, `+${r.enemyCoins}`]);
+    if (r.chestCoins > 0) rows.push(['Tesoros', `+${r.chestCoins}`]);
     rows.push(['Bonus de profundidad', `+${r.depthCoins}`]);
     if (goalCoins > 0) rows.push(['Recompensa de la meta', `+${goalCoins}`]);
     rows.forEach(([a, b], i) => {
-      text(this, 80, 436 + i * 42, a, 22, '#ffffff', false).setOrigin(0, 0.5);
-      text(this, GAME_W - 80, 436 + i * 42, b, 22, '#ffe066').setOrigin(1, 0.5);
+      text(this, 80, 432 + i * 36, a, 22, '#ffffff', false).setOrigin(0, 0.5);
+      text(this, GAME_W - 80, 432 + i * 36, b, 22, '#ffe066').setOrigin(1, 0.5);
     });
     text(this, 80, 610, 'TOTAL', 28).setOrigin(0, 0.5);
     const totalText = text(this, GAME_W - 80, 610, '🪙 0', 30, '#ffe066').setOrigin(1, 0.5);

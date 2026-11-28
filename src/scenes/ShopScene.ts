@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
 import { audio } from '../audio';
-import { GAME_H, GAME_W, LEVELS, UPGRADES, upgradeCost } from '../config';
+import { FISH, FishDef, GAME_H, GAME_W, LEVELS, UPGRADES, upgradeCost } from '../config';
+import { drawFish } from '../draw';
 import { getSave, persist, resetSave } from '../save';
-import { button, Button, text } from '../ui';
+import { button, Button, setupCamera, text } from '../ui';
 
 /** Pantalla principal: mejoras entre partidas y elección de nivel. */
 export class ShopScene extends Phaser.Scene {
@@ -10,7 +11,8 @@ export class ShopScene extends Phaser.Scene {
   private levelName!: Phaser.GameObjects.Text;
   private levelInfo!: Phaser.GameObjects.Text;
   private refreshers: (() => void)[] = [];
-  private swimmers: { s: Phaser.GameObjects.Image; vx: number }[] = [];
+  private swimmers: { def: FishDef; x: number; y: number; vx: number; ph: number }[] = [];
+  private fishG!: Phaser.GameObjects.Graphics;
   private kelp!: Phaser.GameObjects.Graphics;
   private t = 0;
 
@@ -22,6 +24,7 @@ export class ShopScene extends Phaser.Scene {
     this.refreshers = [];
     this.swimmers = [];
     const save = getSave();
+    setupCamera(this);
     audio.setMusic('menu');
 
     const bg = this.add.graphics();
@@ -30,6 +33,7 @@ export class ShopScene extends Phaser.Scene {
     bg.fillStyle(0xffffff, 0.05);
     for (let i = 0; i < 6; i++) bg.fillTriangle(20 + i * 95, 0, 66 + i * 95, 0, -60 + i * 117, GAME_H);
     this.add.tileSprite(0, 0, GAME_W, GAME_H, 'cliffs').setOrigin(0).setTint(0x0b3a66).setAlpha(0.5);
+    this.fishG = this.add.graphics();
     this.kelp = this.add.graphics();
     this.ambientLife();
 
@@ -73,25 +77,25 @@ export class ShopScene extends Phaser.Scene {
 
     // Tarjetas de mejora
     UPGRADES.forEach((def, i) => {
-      const y = 360 + i * 128;
+      const y = 340 + i * 104;
       const card = this.add.graphics();
       card.fillStyle(0x0a2a4f, 0.88);
-      card.fillRoundedRect(30, y - 54, GAME_W - 60, 108, 20);
+      card.fillRoundedRect(30, y - 47, GAME_W - 60, 94, 18);
       card.lineStyle(2, 0x5cc8ff, 0.4);
-      card.strokeRoundedRect(30, y - 54, GAME_W - 60, 108, 20);
+      card.strokeRoundedRect(30, y - 47, GAME_W - 60, 94, 18);
 
-      text(this, 74, y, def.icon, 40, '#ffffff', false);
-      const name = text(this, 112, y - 24, '', 24).setOrigin(0, 0.5);
-      const effect = text(this, 112, y + 6, '', 17, '#bfe9ff', false).setOrigin(0, 0.5);
-      const next = text(this, 112, y + 30, '', 16, '#7dffb0', false).setOrigin(0, 0.5);
+      text(this, 72, y - 4, def.icon, 36, '#ffffff', false);
+      const name = text(this, 112, y - 24, '', 22).setOrigin(0, 0.5);
+      const effect = text(this, 112, y + 2, '', 16, '#bfe9ff', false).setOrigin(0, 0.5);
+      const next = text(this, 112, y + 24, '', 15, '#7dffb0', false).setOrigin(0, 0.5);
       const pips = this.add.graphics();
 
       const btn: Button = button(
         this,
-        GAME_W - 110,
+        GAME_W - 104,
         y,
-        130,
-        64,
+        124,
+        58,
         '',
         0x2ecc71,
         () => {
@@ -106,7 +110,7 @@ export class ShopScene extends Phaser.Scene {
           save.upgrades[def.id] = lvl + 1;
           persist();
           audio.buy();
-          this.burst(GAME_W - 110, y);
+          this.burst(GAME_W - 104, y);
           this.refresh();
         },
         22,
@@ -121,9 +125,9 @@ export class ShopScene extends Phaser.Scene {
         // Barra de progreso de la mejora
         pips.clear();
         pips.fillStyle(0x000000, 0.35);
-        pips.fillRoundedRect(44, y + 42, GAME_W - 210, 5, 2);
+        pips.fillRoundedRect(44, y + 37, GAME_W - 210, 4, 2);
         pips.fillStyle(0x7dffb0);
-        pips.fillRoundedRect(44, y + 42, ((GAME_W - 210) * lvl) / def.maxLevel, 5, 2);
+        if (lvl > 0) pips.fillRoundedRect(44, y + 37, Math.max(4, ((GAME_W - 210) * lvl) / def.maxLevel), 4, 2);
         if (maxed) {
           btn.label.setText('MAX');
           btn.setEnabled(false);
@@ -135,7 +139,7 @@ export class ShopScene extends Phaser.Scene {
       });
     });
 
-    const dive = button(this, GAME_W / 2, 880, 360, 92, '¡A BUCEAR!', 0xff7a2f, () => {
+    const dive = button(this, GAME_W / 2, 893, 360, 84, '¡A BUCEAR!', 0xff7a2f, () => {
       this.scene.start('Dive', { level: save.level });
     }, 36);
     this.tweens.add({ targets: dive.container, scale: 1.04, yoyo: true, repeat: -1, duration: 700, ease: 'Sine.InOut' });
@@ -146,11 +150,13 @@ export class ShopScene extends Phaser.Scene {
   update(_t: number, dms: number): void {
     const dt = dms / 1000;
     this.t += dt;
+    this.fishG.clear();
     for (const f of this.swimmers) {
-      f.s.x += f.vx * dt;
-      f.s.scaleY = 1 + Math.sin(this.t * 8 + f.s.y) * 0.07;
-      if (f.s.x > GAME_W + 60) f.s.x = -60;
-      if (f.s.x < -60) f.s.x = GAME_W + 60;
+      f.x += f.vx * dt;
+      f.ph += dt * 7;
+      if (f.x > GAME_W + 60) f.x = -60;
+      if (f.x < -60) f.x = GAME_W + 60;
+      drawFish(this.fishG, f.def, f.x, f.y + Math.sin(f.ph * 0.2) * 6, f.vx > 0 ? 0 : Math.PI, f.ph, 1.3);
     }
     const g = this.kelp;
     g.clear();
@@ -183,10 +189,10 @@ export class ShopScene extends Phaser.Scene {
     const save = getSave();
     const lv = LEVELS[save.level];
     this.coinsText.setText(`${save.coins}`);
-    this.levelName.setText(`${save.level + 1}. ${lv.name}`);
+    this.levelName.setText(`${save.level + 1}/${LEVELS.length} · ${lv.name}`);
     const best = save.best[save.level] ?? 0;
     const done = best >= lv.goalM;
-    this.levelInfo.setText(`Meta ${lv.goalM} m · Récord ${best} m${done ? ' ✔' : ''}`);
+    this.levelInfo.setText(`${lv.biome.name} · Meta ${lv.goalM} m · Récord ${best} m${done ? ' ✔' : ''}`);
     this.refreshers.forEach((r) => r());
   }
 
@@ -212,15 +218,11 @@ export class ShopScene extends Phaser.Scene {
       lifespan: 9000,
       frequency: 350,
     });
-    const keys = ['fish0', 'fish1', 'fish2', 'fish0', 'fish3'];
-    keys.forEach((k, i) => {
+    [0, 1, 2, 0, 4, 1].forEach((k, i) => {
       const dir = i % 2 ? -1 : 1;
-      const s = this.add
-        .image(Phaser.Math.Between(0, GAME_W), 170 + i * 150, k)
-        .setAlpha(0.45)
-        .setFlipX(dir < 0);
-      this.swimmers.push({ s, vx: dir * Phaser.Math.Between(25, 55) });
+      this.swimmers.push({ def: FISH[k], x: Phaser.Math.Between(0, GAME_W), y: 330 + i * 100, vx: dir * Phaser.Math.Between(25, 55), ph: i });
     });
+    this.fishG.setAlpha(0.5);
   }
 
   // ------------------------------------------------------------ modo creador

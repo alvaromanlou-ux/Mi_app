@@ -9,12 +9,12 @@ export interface SaveData {
   muted: boolean;
 }
 
-const KEY = 'hasta-el-fondo-save-v1';
+const KEY = 'hasta-el-fondo-save-v2';
 
 function fresh(): SaveData {
   return {
     coins: 0,
-    upgrades: { suit: 0, oxygen: 0, launcher: 0, net: 0 },
+    upgrades: { suit: 0, oxygen: 0, launcher: 0, net: 0, light: 0 },
     unlocked: 0,
     level: 0,
     best: [],
