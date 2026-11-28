@@ -6,6 +6,7 @@ export interface SaveData {
   unlocked: number; // índice del último nivel desbloqueado
   level: number; // nivel seleccionado
   best: number[]; // récord de profundidad (m) por nivel
+  muted: boolean;
 }
 
 const KEY = 'hasta-el-fondo-save-v1';
@@ -17,6 +18,7 @@ function fresh(): SaveData {
     unlocked: 0,
     level: 0,
     best: [],
+    muted: false,
   };
 }
 
@@ -35,6 +37,11 @@ export function getSave(): SaveData {
     // Sin almacenamiento disponible: se juega sin guardar.
   }
   return cache;
+}
+
+export function resetSave(): void {
+  cache = fresh();
+  persist();
 }
 
 export function persist(): void {

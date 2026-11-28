@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { audio } from '../audio';
 import { GAME_H, GAME_W, LEVELS } from '../config';
 import { getSave, persist } from '../save';
 import { button, text } from '../ui';
@@ -19,7 +20,7 @@ export class ResultScene extends Phaser.Scene {
     // La recompensa de la meta solo se cobra la primera vez
     const firstClear = r.reachedGoal && prevBest < level.goalM;
     const goalCoins = firstClear ? r.goalCoins : 0;
-    const total = r.fishCoins + r.depthCoins + goalCoins;
+    const total = r.fishCoins + r.enemyCoins + r.depthCoins + goalCoins;
     save.coins += total;
 
     let unlockedNew = false;
@@ -29,6 +30,7 @@ export class ResultScene extends Phaser.Scene {
       unlockedNew = true;
     }
     persist();
+    audio.setMusic('menu');
 
     const bg = this.add.graphics();
     bg.fillGradientStyle(0x0b4f8a, 0x0b4f8a, 0x04122b, 0x04122b, 1);
@@ -52,12 +54,13 @@ export class ResultScene extends Phaser.Scene {
     panel.fillRoundedRect(50, 400, GAME_W - 100, 250, 20);
     const rows: [string, string][] = [
       [`Peces pescados (${r.fish})`, `+${r.fishCoins}`],
-      ['Bonus de profundidad', `+${r.depthCoins}`],
     ];
+    if (r.enemies > 0) rows.push([`Enemigos derrotados (${r.enemies})`, `+${r.enemyCoins}`]);
+    rows.push(['Bonus de profundidad', `+${r.depthCoins}`]);
     if (goalCoins > 0) rows.push(['Recompensa de la meta', `+${goalCoins}`]);
     rows.forEach(([a, b], i) => {
-      text(this, 80, 440 + i * 46, a, 22, '#ffffff', false).setOrigin(0, 0.5);
-      text(this, GAME_W - 80, 440 + i * 46, b, 22, '#ffe066').setOrigin(1, 0.5);
+      text(this, 80, 436 + i * 42, a, 22, '#ffffff', false).setOrigin(0, 0.5);
+      text(this, GAME_W - 80, 436 + i * 42, b, 22, '#ffe066').setOrigin(1, 0.5);
     });
     text(this, 80, 610, 'TOTAL', 28).setOrigin(0, 0.5);
     const totalText = text(this, GAME_W - 80, 610, '🪙 0', 30, '#ffe066').setOrigin(1, 0.5);
@@ -65,7 +68,11 @@ export class ResultScene extends Phaser.Scene {
       from: 0,
       to: total,
       duration: 900,
-      onUpdate: (tw) => totalText.setText(`🪙 ${Math.round(tw.getValue() ?? 0)}`),
+      onUpdate: (tw) => {
+        const v = Math.round(tw.getValue() ?? 0);
+        if (totalText.text !== `🪙 ${v}` && Math.random() < 0.3) audio.coinCount();
+        totalText.setText(`🪙 ${v}`);
+      },
     });
 
     if (unlockedNew) {

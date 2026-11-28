@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { audio } from './audio';
 
 export const FONT = '"Trebuchet MS", "Arial Rounded MT Bold", Arial, sans-serif';
 
@@ -60,7 +61,12 @@ export function button(
   c.setInteractive({ useHandCursor: true });
   let enabled = true;
   c.on('pointerdown', () => {
-    if (!enabled) return;
+    audio.unlock();
+    audio.click();
+    if (!enabled) {
+      onClick();
+      return;
+    }
     scene.tweens.add({ targets: c, scale: 0.94, duration: 60, yoyo: true });
     onClick();
   });

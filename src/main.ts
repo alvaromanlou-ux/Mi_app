@@ -1,11 +1,13 @@
 import Phaser from 'phaser';
+import { audio } from './audio';
 import { GAME_H, GAME_W } from './config';
+import { getSave } from './save';
 import { BootScene } from './scenes/BootScene';
 import { DiveScene } from './scenes/DiveScene';
 import { ResultScene } from './scenes/ResultScene';
 import { ShopScene } from './scenes/ShopScene';
 
-new Phaser.Game({
+const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
   width: GAME_W,
@@ -18,3 +20,11 @@ new Phaser.Game({
   input: { activePointers: 2 },
   scene: [BootScene, ShopScene, DiveScene, ResultScene],
 });
+
+// El navegador solo deja sonar el audio tras un gesto del usuario.
+audio.setMuted(getSave().muted);
+window.addEventListener('pointerdown', () => audio.unlock());
+window.addEventListener('keydown', () => audio.unlock());
+
+// Acceso para depurar desde la consola del navegador.
+(window as unknown as { __game: Phaser.Game }).__game = game;

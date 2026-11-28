@@ -1,0 +1,303 @@
+// Sonido 100% sintetizado con Web Audio: no hacen falta archivos de audio.
+
+type MusicMode = 'menu' | 'dive' | 'off';
+
+class AudioEngine {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private sfxBus!: GainNode;
+  private musicBus!: GainNode;
+  private musicFilter!: BiquadFilterNode;
+  private noiseBuf!: AudioBuffer;
+  private drone: AudioBufferSourceNode | null = null;
+  private droneFilter!: BiquadFilterNode;
+  private musicTimer: number | null = null;
+  private nextNoteAt = 0;
+  private mode: MusicMode = 'off';
+  private depth = 0; // 0..1, oscurece la música al bajar
+  private muted = false;
+  private step = 0;
+
+  setMuted(m: boolean): void {
+    this.muted = m;
+    if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.05);
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+
+  /** Debe llamarse desde un gesto del usuario (toque/clic). */
+  unlock(): void {
+    if (!this.ctx) {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : 0.8;
+      this.master.connect(this.ctx.destination);
+      this.sfxBus = this.ctx.createGain();
+      this.sfxBus.gain.value = 0.9;
+      this.sfxBus.connect(this.master);
+      this.musicFilter = this.ctx.createBiquadFilter();
+      this.musicFilter.type = 'lowpass';
+      this.musicFilter.frequency.value = 2400;
+      this.musicBus = this.ctx.createGain();
+      this.musicBus.gain.value = 0.35;
+      this.musicFilter.connect(this.musicBus);
+      this.musicBus.connect(this.master);
+      // Eco suave para la música
+      const delay = this.ctx.createDelay();
+      delay.delayTime.value = 0.38;
+      const fb = this.ctx.createGain();
+      fb.gain.value = 0.35;
+      this.musicFilter.connect(delay);
+      delay.connect(fb);
+      fb.connect(delay);
+      delay.connect(this.musicBus);
+
+      const len = this.ctx.sampleRate * 2;
+      this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        // ruido "marrón": más grave, suena a agua
+        last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+        d[i] = last * 3.5;
+      }
+      if (this.mode !== 'off') this.startMusicLoop();
+    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  // ----------------------------------------------------------------- utilidades
+
+  private tone(
+    freq: number,
+    dur: number,
+    type: OscillatorType = 'sine',
+    vol = 0.3,
+    when = 0,
+    slideTo?: number,
+    bus?: AudioNode,
+  ): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + when;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g);
+    g.connect(bus ?? this.sfxBus);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  private noise(dur: number, vol: number, f0: number, f1: number, type: BiquadFilterType = 'lowpass', when = 0): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + when;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const f = this.ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(f0, t);
+    f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    f.Q.value = type === 'bandpass' ? 4 : 0.7;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.sfxBus);
+    src.start(t, Math.random());
+    src.stop(t + dur + 0.05);
+  }
+
+  // ------------------------------------------------------------------ efectos
+
+  click(): void {
+    this.tone(660, 0.07, 'square', 0.08);
+    this.tone(990, 0.06, 'square', 0.06, 0.04);
+  }
+
+  denied(): void {
+    this.tone(180, 0.18, 'square', 0.08, 0, 120);
+  }
+
+  buy(): void {
+    [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.12, 'triangle', 0.15, i * 0.05));
+  }
+
+  launch(kind: string): void {
+    if (kind === 'cannon') {
+      this.tone(120, 0.5, 'sine', 0.6, 0, 35);
+      this.noise(0.6, 0.6, 1800, 120);
+    } else if (kind === 'catapult') {
+      this.noise(0.35, 0.25, 400, 2000, 'bandpass');
+      this.tone(200, 0.15, 'triangle', 0.2, 0, 90);
+    } else if (kind === 'slingshot') {
+      this.tone(220, 0.25, 'sawtooth', 0.12, 0, 900);
+      this.noise(0.3, 0.15, 800, 3000, 'bandpass');
+    } else {
+      this.tone(150, 0.2, 'sine', 0.3, 0, 400);
+      this.tone(300, 0.25, 'triangle', 0.1, 0.02, 700);
+    }
+  }
+
+  perfect(): void {
+    [784, 988, 1318].forEach((f, i) => this.tone(f, 0.15, 'triangle', 0.14, i * 0.06));
+  }
+
+  splash(): void {
+    this.noise(0.7, 0.55, 3000, 200);
+    this.tone(400, 0.25, 'sine', 0.15, 0.05, 120);
+  }
+
+  catchFish(value: number): void {
+    const base = 700 + Math.min(600, value * 25);
+    this.tone(base, 0.08, 'sine', 0.18);
+    this.tone(base * 1.5, 0.12, 'sine', 0.14, 0.06);
+  }
+
+  gold(): void {
+    [880, 1108, 1318, 1760].forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.16, i * 0.06));
+  }
+
+  hurt(): void {
+    this.tone(220, 0.3, 'sawtooth', 0.22, 0, 70);
+    this.noise(0.2, 0.25, 900, 200);
+  }
+
+  bite(): void {
+    this.noise(0.12, 0.5, 2500, 300);
+    this.tone(110, 0.35, 'square', 0.25, 0.02, 45);
+  }
+
+  air(): void {
+    for (let i = 0; i < 4; i++) this.tone(300 + i * 140, 0.09, 'sine', 0.15, i * 0.05, 700 + i * 160);
+  }
+
+  pickup(): void {
+    [392, 523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.12, 'square', 0.08, i * 0.05));
+  }
+
+  shoot(): void {
+    this.noise(0.18, 0.3, 4000, 600, 'bandpass');
+    this.tone(900, 0.12, 'triangle', 0.1, 0, 300);
+  }
+
+  hit(): void {
+    this.tone(300, 0.1, 'square', 0.15, 0, 150);
+  }
+
+  kill(): void {
+    [440, 330, 247, 165].forEach((f, i) => this.tone(f, 0.16, 'triangle', 0.18, i * 0.07));
+    [659, 988].forEach((f, i) => this.tone(f, 0.14, 'sine', 0.12, 0.3 + i * 0.07));
+  }
+
+  current(): void {
+    this.noise(0.8, 0.12, 300, 1200, 'bandpass');
+  }
+
+  lowO2(): void {
+    this.tone(880, 0.08, 'square', 0.07);
+  }
+
+  goal(): void {
+    const notes = [523, 659, 784, 1046, 784, 1046, 1318];
+    notes.forEach((f, i) => this.tone(f, 0.25, 'triangle', 0.18, i * 0.11));
+    this.tone(261, 1.2, 'sine', 0.2, 0.3);
+  }
+
+  outOfAir(): void {
+    [392, 349, 311, 262].forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.16, i * 0.16));
+  }
+
+  coinCount(): void {
+    this.tone(1200 + Math.random() * 300, 0.04, 'square', 0.04);
+  }
+
+  // ------------------------------------------------------------------ música
+
+  setMusic(mode: MusicMode): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.stopMusicLoop();
+    if (this.ctx && mode !== 'off') this.startMusicLoop();
+  }
+
+  setDepth(f: number): void {
+    this.depth = Math.max(0, Math.min(1, f));
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.musicFilter.frequency.setTargetAtTime(2400 - this.depth * 1800, t, 0.5);
+    if (this.drone) this.droneFilter.frequency.setTargetAtTime(500 - this.depth * 320, t, 0.5);
+  }
+
+  private startMusicLoop(): void {
+    if (!this.ctx) return;
+    this.nextNoteAt = this.ctx.currentTime + 0.1;
+    this.step = 0;
+    if (this.mode === 'dive') {
+      // Rumor submarino de fondo
+      this.drone = this.ctx.createBufferSource();
+      this.drone.buffer = this.noiseBuf;
+      this.drone.loop = true;
+      this.droneFilter = this.ctx.createBiquadFilter();
+      this.droneFilter.type = 'lowpass';
+      this.droneFilter.frequency.value = 500;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.18;
+      this.drone.connect(this.droneFilter);
+      this.droneFilter.connect(g);
+      g.connect(this.master);
+      this.drone.start();
+    }
+    this.musicTimer = window.setInterval(() => this.scheduleMusic(), 120);
+  }
+
+  private stopMusicLoop(): void {
+    if (this.musicTimer !== null) window.clearInterval(this.musicTimer);
+    this.musicTimer = null;
+    if (this.drone) {
+      try {
+        this.drone.stop();
+      } catch {
+        /* ya parado */
+      }
+      this.drone = null;
+    }
+  }
+
+  private scheduleMusic(): void {
+    if (!this.ctx) return;
+    // Pentatónica menor de La: tranquila, "oceánica"
+    const scale = [220, 261.6, 293.7, 329.6, 392, 440, 523.3, 587.3, 659.3];
+    const beat = this.mode === 'menu' ? 0.42 : 0.5 + this.depth * 0.25;
+    while (this.nextNoteAt < this.ctx.currentTime + 0.4) {
+      const when = this.nextNoteAt - this.ctx.currentTime;
+      const s = this.step++;
+      // Bajo cada 8 pasos
+      if (s % 8 === 0) {
+        const roots = [110, 87.3, 98, 82.4];
+        const root = roots[Math.floor(s / 8) % roots.length];
+        this.tone(root, beat * 7, 'sine', 0.22, when, undefined, this.musicFilter);
+        this.tone(root * 1.5, beat * 7, 'sine', 0.08, when, undefined, this.musicFilter);
+      }
+      // Melodía aleatoria pero suave
+      if (Math.random() < (this.mode === 'menu' ? 0.7 : 0.45)) {
+        const top = this.depth > 0.6 ? 5 : scale.length;
+        const f = scale[Math.floor(Math.random() * top)];
+        this.tone(f, beat * 1.8, 'triangle', 0.07, when, undefined, this.musicFilter);
+      }
+      this.nextNoteAt += beat;
+    }
+  }
+}
+
+export const audio = new AudioEngine();
