@@ -1,5 +1,7 @@
 import { AbilityDef, ENDLESS_DARK_M, LIGHT_UNLOCK_LEVEL, Quality, UpgradeId, WeaponKind, WeaponStat } from './config';
 
+import { AchCtx, Meta, freshMeta } from './meta';
+
 export type GameMode = 'levels' | 'endless';
 
 /** Progreso de un modo de juego. Cada modo tiene sus propias monedas y mejoras. */
@@ -17,6 +19,7 @@ interface Root {
   mode: GameMode;
   muted: boolean;
   quality?: Quality;
+  meta?: Meta;
   levels: Omit<SaveData, 'muted'>;
   endless: Omit<SaveData, 'muted'>;
 }
@@ -51,7 +54,7 @@ function getRoot(): Root {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const p = JSON.parse(raw) as Partial<Root>;
-      root = { mode: p.mode ?? 'levels', muted: !!p.muted, quality: p.quality, levels: normalize(p.levels), endless: normalize(p.endless) };
+      root = { mode: p.mode ?? 'levels', muted: !!p.muted, quality: p.quality, meta: { ...freshMeta(), ...(p.meta ?? {}) }, levels: normalize(p.levels), endless: normalize(p.endless) };
     } else {
       // Conserva el progreso de la versión anterior en el modo niveles
       const old = localStorage.getItem(OLD_KEY);
@@ -131,4 +134,17 @@ export function persist(): void {
 export function abilityUnlocked(a: AbilityDef): boolean {
   const s = getSave();
   return getMode() === 'endless' ? (s.best[0] ?? 0) >= a.unlockDepth : s.unlocked >= a.unlockLevel;
+}
+
+/** Progreso compartido: estrellas, colecciones, bestiario, aspectos y logros. */
+export function getMeta(): Meta {
+  const r = getRoot();
+  if (!r.meta) r.meta = freshMeta();
+  r.meta.cosmetics = { ...freshMeta().cosmetics, ...r.meta.cosmetics };
+  return r.meta;
+}
+
+export function achCtx(): AchCtx {
+  const r = getRoot();
+  return { levelsUnlocked: r.levels.unlocked, hasDrone: (r.levels.upgrades.drone ?? 0) > 0 || (r.endless.upgrades.drone ?? 0) > 0 };
 }

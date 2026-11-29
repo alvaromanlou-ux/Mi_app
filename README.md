@@ -37,6 +37,16 @@ En el taller, **⚡ Habilidades** reduce la recarga y alarga los efectos, y **�
 mejora un pequeño dron que te sigue: ilumina la oscuridad, pesca los peces cercanos y, desde el nivel 3,
 lanza rayos que aturden al enemigo más próximo.
 
+### Estrellas, colecciones y álbum
+- **Tres estrellas por nivel:** llegar a la meta, pescar un número de peces y encontrar la **pieza escondida**
+  (en el callejón más apartado del camino). Se ven en la cuadrícula de niveles.
+- **Colecciones:** perlas, fósiles y restos del naufragio (20 de cada). No son moneda: completan la colección
+  y desbloquean aspectos. En el modo infinito aparece una pieza cada 400 m.
+- **📒 Álbum** (desde el menú): **logros** con recompensas en monedas y aspectos, **bestiario** con fichas
+  de cada criatura descubierta (y cuántas has derrotado), **colecciones** y **aspecto** del buceador
+  (trajes, cascos y aletas). Estrellas, colecciones, bestiario y aspectos se comparten entre los dos modos;
+  las monedas de los logros van al modo en el que los recoges.
+
 ### Peligros y enemigos especiales
 - **Remolinos:** arrastran en espiral hacia el centro; hay que nadar con fuerza para salir.
 - **Minas antiguas:** pitan y parpadean en rojo al acercarte y explotan al poco (también dañan a los enemigos).

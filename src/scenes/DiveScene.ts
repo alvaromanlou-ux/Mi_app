@@ -30,7 +30,8 @@ import {
 } from '../config';
 import { drawAirBubble, drawChest, drawCrate, drawEnemy, mix } from '../draw';
 import { Rng, clamp } from '../rng';
-import { abilityUnlocked, getMode, getSave } from '../save';
+import { abilityUnlocked, getMeta, getMode, getSave } from '../save';
+import { COLLECTIONS, cosmeticColor, endlessRelic, levelRelic, relicInfo } from '../meta';
 import { setupCamera, text } from '../ui';
 import * as THREE from 'three';
 import { World3D } from '../three3d';
@@ -144,7 +145,8 @@ interface Icicle {
 }
 
 interface Pickup {
-  kind: 'air' | 'weapon' | 'chest';
+  kind: 'air' | 'weapon' | 'chest' | 'relic';
+  relic?: string;
   x: number;
   y: number;
   t: number;
@@ -201,6 +203,9 @@ export interface DiveResult {
   reachedGoal: boolean;
   reason: 'oxygen' | 'goal';
   endless?: boolean;
+  relics: string[];
+  noHit: boolean;
+  newSeen: number;
 }
 
 const GRAVITY = 900;
@@ -346,6 +351,10 @@ export class DiveScene extends Phaser.Scene {
   private droneLvl = 0;
   private drone: { x: number; y: number; vx: number; vy: number; zapT: number; zap: { x: number; y: number; t: number } | null; obj: THREE.Group; prop: THREE.Mesh } | null = null;
   private droneLight!: Phaser.GameObjects.Image;
+  private relicsFound: string[] = [];
+  private tookHit = false;
+  private seenNow = new Set<string>();
+  private newSeen = 0;
   private joyOx = 0;
   private joyOy = 0;
   private joyX = 0;
@@ -369,6 +378,10 @@ export class DiveScene extends Phaser.Scene {
     this.sonarRing = -1;
     this.shieldT = 0;
     this.droneLvl = save.upgrades.drone ?? 0;
+    this.relicsFound = [];
+    this.tookHit = false;
+    this.seenNow = new Set(getMeta().seen);
+    this.newSeen = 0;
     this.drone = null;
     this.joyPtr = null;
     this.stats = {} as Record<UpgradeId, number>;
@@ -475,7 +488,9 @@ export class DiveScene extends Phaser.Scene {
     this.world3d = new World3D(this, 12);
     // Capa 3D por detrás de la roca: las morenas salen de sus grietas y su cola queda tapada
     this.world3dBack = new World3D(this, 0.5);
-    this.diver3d = new Diver3D(this.suitColor);
+    const meta = getMeta();
+    const suitC = cosmeticColor(meta, 'suit');
+    this.diver3d = new Diver3D(suitC >= 0 ? suitC : this.suitColor, cosmeticColor(meta, 'helmet'), cosmeticColor(meta, 'fins'));
     this.world3d.scene.add(this.diver3d.root);
     if (this.droneLvl > 0) {
       const d = makeDroneModel();
@@ -834,9 +849,44 @@ export class DiveScene extends Phaser.Scene {
       this.boulders.push({ x: a.x, y: a.y + r * 0.6, vy: 0, r, state: 'wait', t: 0, m });
     }
 
+    // Pieza de colección escondida (tercera estrella): en el callejón más apartado del camino
+    const hideSpot = (y0: number, y1: number): Pt | null => {
+      let best: Pt | null = null;
+      let bd = -1;
+      for (const tip of cave.tips) {
+        if (tip.y < y0 || tip.y >= y1) continue;
+        let d = Infinity;
+        for (const q of cave.path) d = Math.min(d, Math.hypot(q.x - tip.x, q.y - tip.y));
+        if (d > bd) {
+          bd = d;
+          best = tip;
+        }
+      }
+      return best ?? cave.randomOpen(rng, y0, y1, 24);
+    };
+    const usedTips = new Set<Pt>();
+    if (!lv.bands && top === 0) {
+      const sp = hideSpot(lv.goalM * PX_PER_M * 0.25, goal - 40);
+      if (sp) {
+        usedTips.add(sp);
+        this.addPickup('relic', sp.x, sp.y - 4, 'knife', 0);
+        this.pickups[this.pickups.length - 1].relic = levelRelic(this.levelIdx);
+      }
+    } else if (lv.bands) {
+      const STEP = 400 * PX_PER_M;
+      for (let k = Math.ceil(top / STEP); k * STEP < goal; k++) {
+        if (k === 0) continue;
+        const sp = hideSpot(k * STEP - 1500, k * STEP + 1500);
+        if (!sp) continue;
+        usedTips.add(sp);
+        this.addPickup('relic', sp.x, sp.y - 4, 'knife', 0);
+        this.pickups[this.pickups.length - 1].relic = endlessRelic(k - 1);
+      }
+    }
+
     // Callejones: cofres o armas
     cave.tips.forEach((tip, i) => {
-      if (!inRange(tip.y)) return;
+      if (!inRange(tip.y) || usedTips.has(tip)) return;
       if (this.equipped !== 'knife' && i % 2 === 1) this.addPickup('weapon', tip.x, tip.y, this.equipped, 0);
       else this.addPickup('chest', tip.x, tip.y + 6, 'knife', Math.round(rng.range(20, 40) * this.coinAt(tip.y)));
     });
@@ -965,6 +1015,54 @@ export class DiveScene extends Phaser.Scene {
     this.enemies.push(e);
   }
 
+  private drawRelic(g: Phaser.GameObjects.Graphics, x: number, y: number, id: string, t: number): void {
+    const { col, idx } = relicInfo(id);
+    const tint = col.id === 'pearl' ? [0xffffff, 0xffc0d8, 0xffe070, 0x9fd0ff, 0x3a3a48][idx % 5] : col.color;
+    const pulse = 1 + Math.sin(t * 3) * 0.08;
+    if (col.id === 'pearl') {
+      // Concha abierta con la perla
+      g.fillStyle(0xd890b0);
+      g.fillEllipse(x, y + 6, 34, 14);
+      g.fillStyle(0xf0b8d0);
+      g.slice(x, y + 4, 17, Math.PI, 0, false);
+      g.fillPath();
+      g.fillStyle(tint);
+      g.fillCircle(x, y - 2, 7 * pulse);
+      g.fillStyle(0xffffff, 0.9);
+      g.fillCircle(x - 2.5, y - 4.5, 2.4);
+    } else if (col.id === 'fossil') {
+      // Amonites: espiral en piedra
+      g.fillStyle(0x8a7a60);
+      g.fillCircle(x, y, 14 * pulse);
+      g.lineStyle(2.5, 0xf0d8a0, 1);
+      g.beginPath();
+      for (let k = 0; k <= 30; k++) {
+        const a = k * 0.42;
+        const r = 1.5 + k * 0.4;
+        if (k === 0) g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+        else g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      }
+      g.strokePath();
+    } else {
+      // Ancla de bronce
+      g.lineStyle(4, tint, 1);
+      g.lineBetween(x, y - 13 * pulse, x, y + 11);
+      g.lineBetween(x - 7, y - 6, x + 7, y - 6);
+      g.beginPath();
+      g.arc(x, y + 2, 10, 0.2, Math.PI - 0.2, false);
+      g.strokePath();
+      g.strokeCircle(x, y - 16 * pulse, 3.5);
+    }
+    // Destellos
+    for (let k = 0; k < 3; k++) {
+      const a = t * 1.5 + k * 2.1;
+      const r = 20 + Math.sin(t * 2 + k) * 3;
+      g.fillStyle(0xffffff, 0.5 + 0.5 * Math.sin(t * 4 + k * 2));
+      g.fillCircle(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.7, 1.6);
+    }
+    void COLLECTIONS;
+  }
+
   private addPickup(kind: Pickup['kind'], x: number, y: number, weapon: WeaponKind, value: number): void {
     this.pickups.push({ kind, x, y, t: this.rng.range(0, 6), taken: false, weapon, value });
   }
@@ -1046,11 +1144,11 @@ export class DiveScene extends Phaser.Scene {
         );
       }
       for (const p of this.pickups) {
-        if (p.taken || p.kind === 'air') continue;
+        if (p.taken || p.kind === 'air' || (p.kind === 'relic' && this.sonarT <= 0)) continue;
         const qx = mx + p.x / MAP_SCALE - cx;
         const qy = my + p.y / MAP_SCALE - cy;
         if (qx < mx || qx > mx + MAP_W || qy < my || qy > my + MAP_H) continue;
-        g.fillStyle(p.kind === 'chest' ? 0xffd23f : 0x7dffb0);
+        g.fillStyle(p.kind === 'chest' ? 0xffd23f : p.kind === 'relic' ? 0xffffff : 0x7dffb0);
         g.fillRect(qx - 1.5, qy - 1.5, 3, 3);
       }
     }
@@ -1624,6 +1722,7 @@ export class DiveScene extends Phaser.Scene {
       this.floatText(this.px, this.py - 46, '¡Bloqueado!', '#9fe8ff', 22, 700);
       return;
     }
+    this.tookHit = true;
     // La armadura reduce el daño
     const seconds = Math.round(raw * this.stats.armor * 10) / 10;
     this.oxygen -= seconds;
@@ -1634,6 +1733,13 @@ export class DiveScene extends Phaser.Scene {
     this.cameras.main.shake(bite ? 260 : 160, bite ? 0.012 : 0.006);
     this.bubbles.explode(12, this.px, this.py);
     this.floatText(this.px, this.py - 46, `${label}\n-${seconds} s O₂`, '#ff8ad8', 20);
+  }
+
+  private markSeen(key: string): void {
+    if (this.seenNow.has(key)) return;
+    this.seenNow.add(key);
+    getMeta().seen.push(key);
+    this.newSeen++;
   }
 
   private floatText(x: number, y: number, msg: string, color: string, size: number, dur = 1000): void {
@@ -1651,6 +1757,9 @@ export class DiveScene extends Phaser.Scene {
     const value = Math.round(f.def.value * this.coinAt(f.y));
     this.fishCount++;
     this.fishCoins += value;
+    const meta = getMeta();
+    meta.fishTotal++;
+    this.markSeen(`f:${f.def.name}`);
     if (f.def === GOLD_FISH) audio.gold();
     else audio.catchFish(f.def.value);
     this.bubbles.explode(3, f.x, f.y);
@@ -1672,6 +1781,15 @@ export class DiveScene extends Phaser.Scene {
       return;
     }
     pk.taken = true;
+    if (pk.kind === 'relic' && pk.relic) {
+      const info = relicInfo(pk.relic);
+      const had = getMeta().items.includes(pk.relic);
+      this.relicsFound.push(pk.relic);
+      audio.gold();
+      this.cameras.main.flash(200, 255, 250, 220);
+      this.floatText(pk.x, pk.y - 50, `${info.col.icon} ${info.name}${had ? '\n(ya la tenías)' : '\n¡Nueva pieza!'}`, '#fff3b0', 22, 1800);
+      return;
+    }
     if (pk.kind === 'weapon') {
       // Munición del arma equipada (hasta el doble del cargador)
       const def = WEAPONS[this.equipped];
@@ -2179,6 +2297,11 @@ export class DiveScene extends Phaser.Scene {
     e.freeze = 0;
     e.stun = 0;
     audio.kill();
+    const meta = getMeta();
+    meta.killTotal++;
+    meta.kills[e.def.kind] = (meta.kills[e.def.kind] ?? 0) + 1;
+    this.markSeen(`e:${e.def.kind}`);
+    if (e.def.boss && !meta.bosses.includes(e.def.kind)) meta.bosses.push(e.def.kind);
     const coins = Math.round(e.def.coins * this.coinAt(e.y));
     this.enemyCount++;
     this.enemyCoins += coins;
@@ -2237,6 +2360,7 @@ export class DiveScene extends Phaser.Scene {
         s.y += (s.vy * dt) / steps;
         const hitMine = this.mines.find((m) => m.state !== 'gone' && Math.hypot(m.x - s.x, m.y - s.y) < 24);
         if (hitMine) {
+          getMeta().minesShot++;
           this.detonate(hitMine);
           s.life = 0;
           break;
@@ -2504,7 +2628,10 @@ export class DiveScene extends Phaser.Scene {
         drawChest(pg, p.x, p.y, p.taken ? 1 : 0, t);
         if (!p.taken) this.glow(p.x, p.y, 50, 0xffd23f, 0.25 + dark * 0.3);
       } else if (!p.taken) {
-        if (p.kind === 'weapon') {
+        if (p.kind === 'relic' && p.relic) {
+          this.drawRelic(pg, p.x, p.y + Math.sin(p.t * 1.6) * 4, p.relic, p.t);
+          this.glow(p.x, p.y, 44, 0xfff3b0, 0.3 + dark * 0.35 + Math.sin(p.t * 3) * 0.08);
+        } else if (p.kind === 'weapon') {
           drawCrate(pg, p.x, p.y, p.weapon, p.t);
           this.glow(p.x, p.y, 46, 0xffe066, 0.25 + dark * 0.3);
         } else {
@@ -2573,6 +2700,7 @@ export class DiveScene extends Phaser.Scene {
     }
     for (const e of this.enemies) {
       if (!vis(e.x, e.y, 200)) continue;
+      if (e.revealed && e.state !== 'dead' && vis(e.x, e.y, 0)) this.markSeen(`e:${e.def.kind}`);
       const shake = e.state === 'windup' ? Math.sin(t * 60) * 2 : 0;
       const pose = { x: e.x + shake, y: e.y, angle: e.angle, phase: e.freeze > 0 ? e.phase : e.phase, mouth: e.mouth, flash: e.flash, extend: e.extend, dead: e.state === 'dead' };
       let c = this.enemy3d.get(e);
@@ -2949,6 +3077,9 @@ export class DiveScene extends Phaser.Scene {
       goalCoins: reachedGoal ? this.level.reward : 0,
       reachedGoal,
       reason,
+      relics: this.relicsFound,
+      noHit: !this.tookHit,
+      newSeen: this.newSeen,
     };
     const msg = reachedGoal ? '¡META ALCANZADA!' : '¡Sin oxígeno!';
     const t = text(this, GAME_W / 2, GAME_H * 0.42, msg, 44, reachedGoal ? '#ffe066' : '#ff8a8a').setScrollFactor(0).setDepth(101);

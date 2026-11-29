@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { audio } from '../audio';
 import { ENDLESS_BAND_M, ENDLESS_DARK_M, ENDLESS_LEVEL, FishDef, FISH_POOLS, GAME_H, GAME_W, LEVELS, LEVELS_PER_OCEAN, OCEANS, UPGRADES } from '../config';
 import { drawFish } from '../draw';
-import { GameMode, getMode, getQuality, getSave, persist, resetSave, setMode, setQuality } from '../save';
+import { GameMode, getMode, getQuality, getSave, persist, resetSave, setMode, setQuality, getMeta } from '../save';
+import { fishGoal, starText } from '../meta';
 import { button, setupCamera, text } from '../ui';
 
 /** Menú principal: elegir océano y nivel. */
@@ -105,6 +106,7 @@ export class ShopScene extends Phaser.Scene {
     card.fillRoundedRect(24, 150, GAME_W - 48, 116, 22);
     card.lineStyle(2, 0xffffff, 0.25);
     card.strokeRoundedRect(24, 150, GAME_W - 48, 116, 22);
+    const meta = getMeta();
     const done = OCEANS.map((_, o) => LEVELS.filter((l) => l.ocean === o && (save.best[l.index] ?? 0) >= l.goalM).length);
     text(this, GAME_W / 2, 182, `${oc.icon} ${oc.name}`, 28);
     text(this, GAME_W / 2, 214, oc.desc, 15, '#cfefff', false);
@@ -158,7 +160,8 @@ export class ShopScene extends Phaser.Scene {
         text(this, cx, cy - 4, '🔒', 28, '#ffffff', false);
       } else {
         text(this, cx, cy - 14, `${i + 1}`, 30);
-        text(this, cx, cy + 20, lv.boss ? '👑 Jefe' : cleared ? '✔' : `${lv.goalM} m`, 15, cleared ? '#c8ffd8' : '#dff3ff', false);
+        if (cleared) text(this, cx, cy + 20, `${lv.boss ? '👑' : ''}${starText(meta.stars[lv.index])}`, 16, '#ffd23f', false);
+        else text(this, cx, cy + 20, lv.boss ? '👑 Jefe' : `${lv.goalM} m`, 15, '#dff3ff', false);
       }
       const zone = this.add.zone(cx, cy, 100, 84).setInteractive({ useHandCursor: true });
       zone.on('pointerdown', () => {
@@ -180,14 +183,25 @@ export class ShopScene extends Phaser.Scene {
     const best = save.best[lv.index] ?? 0;
     const info = this.add.graphics();
     info.fillStyle(0x000000, 0.35);
-    info.fillRoundedRect(24, 676, GAME_W - 48, 92, 20);
-    text(this, GAME_W / 2, 704, lv.name, 22);
-    text(this, GAME_W / 2, 738, `Meta ${lv.goalM} m · Récord ${best} m${lv.boss ? ' · ¡Jefe!' : ''}`, 16, '#cfefff', false);
+    info.fillRoundedRect(24, 670, GAME_W - 48, 108, 20);
+    text(this, GAME_W / 2, 694, lv.name, 21);
+    text(this, GAME_W / 2, 722, `Meta ${lv.goalM} m · Récord ${best} m${lv.boss ? ' · ¡Jefe!' : ''}`, 15, '#cfefff', false);
+    const m = meta.stars[lv.index] ?? 0;
+    const ck = (b: number) => (m & b ? '★' : '☆');
+    text(this, GAME_W / 2, 752, `${ck(1)} Meta   ${ck(2)} ${fishGoal(lv)} peces   ${ck(4)} Pieza escondida`, 15, '#ffd23f', false);
 
     button(this, GAME_W / 2 - 128, 840, 220, 76, '🔧 Taller', 0x2e9e5e, () => this.scene.start('Upgrades'), 26);
     const dive = button(this, GAME_W / 2 + 118, 840, 240, 76, '¡A BUCEAR!', 0xff7a2f, () => this.scene.start('Dive', { level: save.level }), 28);
     this.tweens.add({ targets: dive.container, scale: 1.04, yoyo: true, repeat: -1, duration: 700, ease: 'Sine.InOut' });
-    text(this, GAME_W / 2, 920, `${UPGRADES.length} mejoras · ${LEVELS.length} niveles`, 14, '#9fc8e0', false).setAlpha(0.7);
+    button(this, GAME_W / 2, 918, 300, 52, `📒 Álbum${this.albumBadge()}`, 0x7a4ab0, () => this.scene.start('Album'), 20);
+    void UPGRADES;
+  }
+
+  /** Aviso de recompensas de logros pendientes. */
+  private albumBadge(): string {
+    const meta = getMeta();
+    const n = meta.achDone.filter((a) => !meta.achClaimed.includes(a)).length;
+    return n ? `  (🏆 ${n})` : '';
   }
 
   /** Pantalla del modo infinito. */
@@ -217,7 +231,8 @@ export class ShopScene extends Phaser.Scene {
     button(this, GAME_W / 2 - 128, 760, 220, 76, '🔧 Taller', 0x2e9e5e, () => this.scene.start('Upgrades'), 26);
     const dive = button(this, GAME_W / 2 + 118, 760, 240, 76, '¡A BUCEAR!', 0xff7a2f, () => this.scene.start('Dive', { level: 0 }), 28);
     this.tweens.add({ targets: dive.container, scale: 1.04, yoyo: true, repeat: -1, duration: 700, ease: 'Sine.InOut' });
-    text(this, GAME_W / 2, 850, 'Las monedas y mejoras del modo infinito\nson independientes del modo niveles', 14, '#9fc8e0', false).setAlpha(0.8);
+    button(this, GAME_W / 2, 852, 300, 56, `📒 Álbum${this.albumBadge()}`, 0x7a4ab0, () => this.scene.start('Album'), 20);
+    text(this, GAME_W / 2, 920, 'Las monedas y mejoras del modo infinito\nson independientes del modo niveles', 14, '#9fc8e0', false).setAlpha(0.8);
   }
 
   update(_t: number, dms: number): void {

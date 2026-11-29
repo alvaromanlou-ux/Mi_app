@@ -571,7 +571,7 @@ export class Diver3D {
   private mats: THREE.MeshToonMaterial[] = [];
   private suitMat: THREE.MeshToonMaterial;
 
-  constructor(suit: number) {
+  constructor(suit: number, helmetColor = 0xffd23f, finColor = 0xffc531) {
     const m = (c: number) => {
       const x = toon(c);
       this.mats.push(x);
@@ -581,8 +581,8 @@ export class Diver3D {
     const suitDark = m(new THREE.Color(suit).multiplyScalar(0.75).getHex());
     const black = m(0x24282e);
     const tank = m(0xc8d2dc);
-    const yellow = m(0xffc531);
-    const helmet = m(0xffd23f);
+    const yellow = m(finColor);
+    const helmet = m(helmetColor);
     const visor = new THREE.MeshToonMaterial({ color: 0x7fe3ff, gradientMap: toonGradient(), emissive: 0x0a3a50 });
     this.mats.push(visor);
     const stripe = m(new THREE.Color(suit).lerp(new THREE.Color(0xffffff), 0.6).getHex());
