@@ -26,6 +26,14 @@ Cada océano tiene su paleta, peces, enemigos, armas y peligros. El nivel 12 de 
 | 🌋 Océano Volcánico | Isópodo gigante, raya, tiburón duende, martillo, serpiente | Ballesta, tridente, hielo, torpedo | Fumarolas | Serpiente de magma |
 | 🦑 Abismo Eterno | Rape gigante, tiburón duende, calamar gigante, serpiente, plesiosaurio | Todas | Oscuridad | Kraken |
 
+## Modos de juego
+En el menú principal se elige **🗺️ Niveles** o **♾️ Infinito**. Cada modo tiene **sus propias monedas, mejoras y progreso**.
+
+- **Niveles:** 5 océanos × 12 niveles con jefes.
+- **Infinito:** una inmersión sin fin (hasta 4000 m) que cambia de océano cada 300 m: bioma, peces,
+  enemigos, armas y peligros de cada océano, con dificultad, oscuridad y recompensas crecientes.
+  Se guarda el récord de profundidad. La linterna se desbloquea al llegar a 1200 m.
+
 ## Dificultad
 La curva es continua: el nivel 1 de cada océano equivale aproximadamente al nivel 10 del anterior
 (un pequeño respiro tras el jefe, nunca volver al principio). Las metas van de 70 m a 1150 m,
@@ -56,7 +64,12 @@ red (40), linterna (30), **armadura** (30, reduce el daño) y **cargador** (30, 
 En la tienda, **🛠 Creador**: desbloquear todo, mejoras al máximo o a cero, +100.000 monedas o borrar el progreso.
 
 ## Técnica
-- Phaser 3 + TypeScript + Vite. Todo se dibuja por código: no hay imágenes ni archivos de audio.
+- Phaser 3 + Three.js + TypeScript + Vite. Todo se genera por código: no hay imágenes, modelos ni archivos de audio.
+- **3D híbrido:** el buceador, los peces y la familia de los tiburones (tiburones, barracuda, orca, foca, narval,
+  serpiente marina) son modelos 3D estilizados generados por código, con sombreado tipo dibujo animado.
+  Se dibujan con Three.js en el mismo lienzo que Phaser (objeto Extern), dentro de su capa.
+  Los cuerpos ondulan en la GPU, las mandíbulas se abren y los giros son rotaciones 3D reales.
+  El resto de criaturas aún es 2D (siguiente fase).
 - Criaturas animadas de forma procedural: el cuerpo ondula sobre una "columna vertebral", con aletas, mandíbulas y patadas.
 - Se dibuja al doble de resolución en pantallas de alta densidad.
 - Balance, océanos y niveles en `src/config.ts`; cuevas y roca en `src/cave.ts`; decoración en `src/decor.ts`; criaturas en `src/draw.ts`.

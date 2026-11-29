@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { audio } from '../audio';
-import { GAME_H, GAME_W, LEVELS, LIGHT_UNLOCK_LEVEL, OCEANS, UPGRADES, upgradeCost } from '../config';
-import { getSave, persist } from '../save';
+import { ENDLESS_DARK_M, GAME_H, GAME_W, LEVELS, OCEANS, UPGRADES, upgradeCost } from '../config';
+import { getMode, getSave, lightUnlocked, persist } from '../save';
 import { button, Button, setupCamera, text } from '../ui';
 
 /** Taller de mejoras del equipo. */
@@ -26,7 +26,7 @@ export class UpgradeScene extends Phaser.Scene {
     this.add.tileSprite(0, 0, GAME_W, GAME_H, `bg-mid-${biome.decor}`).setOrigin(0).setTint(biome.rockDark).setAlpha(0.6);
     this.add.tileSprite(0, 0, GAME_W, GAME_H, 'caustics').setOrigin(0).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.08).setTileScale(1.8);
 
-    text(this, GAME_W / 2, 56, '🔧 TALLER', 40, '#ffe066');
+    text(this, GAME_W / 2, 56, getMode() === 'endless' ? '🔧 TALLER · ♾️' : '🔧 TALLER', 40, '#ffe066');
     this.add.image(GAME_W / 2 - 60, 108, 'coin').setScale(1.4);
     this.coinsText = text(this, GAME_W / 2 - 36, 108, '', 30, '#ffe066').setOrigin(0, 0.5);
 
@@ -49,7 +49,7 @@ export class UpgradeScene extends Phaser.Scene {
       const btn: Button = button(this, GAME_W - 98, y - 4, 124, 54, '', 0x2ecc71, () => {
         const lvl = save.upgrades[def.id];
         const cost = upgradeCost(def, lvl);
-        if (def.id === 'light' && save.unlocked < LIGHT_UNLOCK_LEVEL) {
+        if (def.id === 'light' && !lightUnlocked()) {
           audio.denied();
           return;
         }
@@ -69,9 +69,9 @@ export class UpgradeScene extends Phaser.Scene {
       this.refreshers.push(() => {
         const lvl = save.upgrades[def.id];
         const maxed = lvl >= def.maxLevel;
-        if (def.id === 'light' && save.unlocked < LIGHT_UNLOCK_LEVEL) {
+        if (def.id === 'light' && !lightUnlocked()) {
           name.setText(`${def.name}  🔒`);
-          effect.setText('Se desbloquea en el Mar de Hielo,');
+          effect.setText(getMode() === 'endless' ? `Se desbloquea al llegar a ${ENDLESS_DARK_M} m,` : 'Se desbloquea en el Mar de Hielo,');
           next.setText('donde empieza la oscuridad');
           pips.clear();
           btn.label.setText('🔒');

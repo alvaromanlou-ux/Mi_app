@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../audio';
-import { GAME_H, GAME_W, LEVELS, LEVELS_PER_OCEAN, OCEANS } from '../config';
+import { ENDLESS_DARK_M, ENDLESS_LEVEL, GAME_H, GAME_W, LEVELS, LEVELS_PER_OCEAN, LIGHT_UNLOCK_LEVEL, OCEANS } from '../config';
 import { getSave, persist } from '../save';
 import { button, setupCamera, text } from '../ui';
 import type { DiveResult } from './DiveScene';
@@ -13,7 +13,7 @@ export class ResultScene extends Phaser.Scene {
   create(r: DiveResult): void {
     const save = getSave();
     setupCamera(this);
-    const level = LEVELS[r.level];
+    const level = r.endless ? ENDLESS_LEVEL : LEVELS[r.level];
     const prevBest = save.best[r.level] ?? 0;
     const newRecord = r.depth > prevBest;
     if (newRecord) save.best[r.level] = r.depth;
@@ -25,7 +25,7 @@ export class ResultScene extends Phaser.Scene {
     save.coins += total;
 
     let unlockedNew = false;
-    if (r.reachedGoal && r.level === save.unlocked && save.unlocked < LEVELS.length - 1) {
+    if (!r.endless && r.reachedGoal && r.level === save.unlocked && save.unlocked < LEVELS.length - 1) {
       save.unlocked++;
       save.level = save.unlocked;
       unlockedNew = true;
@@ -37,7 +37,7 @@ export class ResultScene extends Phaser.Scene {
     bg.fillGradientStyle(0x0b4f8a, 0x0b4f8a, 0x04122b, 0x04122b, 1);
     bg.fillRect(0, 0, GAME_W, GAME_H);
 
-    text(this, GAME_W / 2, 110, r.reachedGoal ? '¡LO LOGRASTE!' : 'FIN DE LA INMERSIÓN', 38, '#ffe066');
+    text(this, GAME_W / 2, 110, r.reachedGoal ? '¡LO LOGRASTE!' : r.endless ? '♾️ FIN DE LA INMERSIÓN' : 'FIN DE LA INMERSIÓN', 38, '#ffe066');
     text(this, GAME_W / 2, 160, level.name, 22, '#bfe9ff', false);
 
     const big = text(this, GAME_W / 2, 270, `${r.depth} m`, 90);
@@ -77,6 +77,8 @@ export class ResultScene extends Phaser.Scene {
       },
     });
 
+    const lightNow = r.endless ? prevBest < ENDLESS_DARK_M && r.depth >= ENDLESS_DARK_M : unlockedNew && save.unlocked === LIGHT_UNLOCK_LEVEL;
+    if (lightNow) text(this, GAME_W / 2, 732, '🔦 ¡Linterna desbloqueada en el taller!', 19, '#ffe066');
     if (unlockedNew) {
       const nl = LEVELS[save.unlocked];
       const newOcean = nl.local === 0;

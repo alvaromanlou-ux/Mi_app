@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
 import { audio } from '../audio';
-import { FishDef, FISH_POOLS, GAME_H, GAME_W, LEVELS, LEVELS_PER_OCEAN, OCEANS, UPGRADES } from '../config';
+import { ENDLESS_BAND_M, ENDLESS_DARK_M, ENDLESS_LEVEL, FishDef, FISH_POOLS, GAME_H, GAME_W, LEVELS, LEVELS_PER_OCEAN, OCEANS, UPGRADES } from '../config';
 import { drawFish } from '../draw';
-import { getSave, persist, resetSave } from '../save';
+import { GameMode, getMode, getSave, persist, resetSave, setMode } from '../save';
 import { button, setupCamera, text } from '../ui';
 
 /** Menú principal: elegir océano y nivel. */
@@ -20,7 +20,8 @@ export class ShopScene extends Phaser.Scene {
     setupCamera(this);
     audio.setMusic('menu');
     const save = getSave();
-    this.ocean = Math.floor(save.level / LEVELS_PER_OCEAN);
+    const mode = getMode();
+    this.ocean = mode === 'endless' ? 0 : Math.floor(save.level / LEVELS_PER_OCEAN);
     this.swimmers = [];
     const oc = OCEANS[this.ocean];
     const biome = oc.biomes[0];
@@ -58,24 +59,51 @@ export class ShopScene extends Phaser.Scene {
       persist();
       mute.setText(save.muted ? '🔇' : '🔊');
     });
-    text(this, GAME_W / 2, 68, 'HASTA EL FONDO', 42, '#ffe066');
-    this.add.image(GAME_W / 2 - 60, 112, 'coin').setScale(1.3);
-    text(this, GAME_W / 2 - 38, 112, `${save.coins}`, 26, '#ffe066').setOrigin(0, 0.5);
+    text(this, GAME_W / 2, 64, 'HASTA EL FONDO', 40, '#ffe066');
+    this.add.image(GAME_W / 2 - 52, 24, 'coin').setScale(1.1);
+    text(this, GAME_W / 2 - 34, 24, `${save.coins}`, 22, '#ffe066').setOrigin(0, 0.5);
+
+    // Selector de modo: cada modo tiene sus propias monedas y mejoras
+    const tab = (x: number, m: GameMode, label: string) => {
+      const on = mode === m;
+      const g = this.add.graphics();
+      g.fillStyle(on ? 0xff7a2f : 0x000000, on ? 1 : 0.35);
+      g.fillRoundedRect(x - 112, 92, 224, 42, 21);
+      if (on) {
+        g.fillStyle(0xffffff, 0.18);
+        g.fillRoundedRect(x - 106, 95, 212, 16, 8);
+      }
+      text(this, x, 113, label, 19, on ? '#ffffff' : '#cfefff');
+      const z = this.add.zone(x, 113, 224, 42).setInteractive({ useHandCursor: true });
+      z.on('pointerdown', () => {
+        audio.unlock();
+        if (on) return;
+        audio.click();
+        setMode(m);
+        this.scene.restart();
+      });
+    };
+    tab(GAME_W / 2 - 116, 'levels', '🗺️ Niveles');
+    tab(GAME_W / 2 + 116, 'endless', '♾️ Infinito');
+    if (mode === 'endless') {
+      this.buildEndlessMenu();
+      return;
+    }
 
     // Tarjeta del océano
     const card = this.add.graphics();
     card.fillStyle(0x000000, 0.35);
-    card.fillRoundedRect(24, 145, GAME_W - 48, 120, 22);
+    card.fillRoundedRect(24, 150, GAME_W - 48, 116, 22);
     card.lineStyle(2, 0xffffff, 0.25);
-    card.strokeRoundedRect(24, 145, GAME_W - 48, 120, 22);
+    card.strokeRoundedRect(24, 150, GAME_W - 48, 116, 22);
     const done = OCEANS.map((_, o) => LEVELS.filter((l) => l.ocean === o && (save.best[l.index] ?? 0) >= l.goalM).length);
-    text(this, GAME_W / 2, 178, `${oc.icon} ${oc.name}`, 30);
-    text(this, GAME_W / 2, 212, oc.desc, 16, '#cfefff', false);
+    text(this, GAME_W / 2, 182, `${oc.icon} ${oc.name}`, 28);
+    text(this, GAME_W / 2, 214, oc.desc, 15, '#cfefff', false);
     text(this, GAME_W / 2, 240, `Océano ${this.ocean + 1}/${OCEANS.length} · ${done[this.ocean]}/${LEVELS_PER_OCEAN} completados`, 15, '#ffe066', false);
     const arrow = (x: number, d: number) => {
       const o = this.ocean + d;
       const ok = o >= 0 && o < OCEANS.length && unlockedOcean(o);
-      const a = text(this, x, 205, d < 0 ? '◀' : '▶', 38).setAlpha(ok ? 1 : 0.25).setInteractive({ useHandCursor: true });
+      const a = text(this, x, 208, d < 0 ? '◀' : '▶', 38).setAlpha(ok ? 1 : 0.25).setInteractive({ useHandCursor: true });
       a.on('pointerdown', () => {
         audio.unlock();
         if (!ok) {
@@ -153,6 +181,36 @@ export class ShopScene extends Phaser.Scene {
     text(this, GAME_W / 2, 920, `${UPGRADES.length} mejoras · ${LEVELS.length} niveles`, 14, '#9fc8e0', false).setAlpha(0.7);
   }
 
+  /** Pantalla del modo infinito. */
+  private buildEndlessMenu(): void {
+    const save = getSave();
+    const best = save.best[0] ?? 0;
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.35);
+    g.fillRoundedRect(24, 150, GAME_W - 48, 520, 24);
+    text(this, GAME_W / 2, 196, '♾️ MODO INFINITO', 32);
+    text(this, GAME_W / 2, 240, 'Baja todo lo que puedas: cada 300 m\ncambias de océano y todo se complica', 17, '#cfefff', false);
+    text(this, GAME_W / 2, 306, `Récord: ${best} m`, 30, '#ffe066');
+    // Franjas de profundidad
+    const bands = ENDLESS_LEVEL.bands!;
+    for (let k = 0; k < 10; k++) {
+      const b = bands[k];
+      const y = 360 + k * 28;
+      const reached = best >= b.fromM;
+      const oc = OCEANS[b.ocean];
+      g.fillStyle(b.biome.surface, reached ? 0.9 : 0.25);
+      g.fillRoundedRect(60, y - 11, GAME_W - 120, 22, 8);
+      text(this, 80, y, `${oc.icon} ${b.biome.name}`, 15, reached ? '#ffffff' : '#8aa0b0', false).setOrigin(0, 0.5);
+      text(this, GAME_W - 80, y, `${b.fromM}–${b.toM} m`, 14, reached ? '#ffffff' : '#8aa0b0', false).setOrigin(1, 0.5);
+    }
+    text(this, GAME_W / 2, 650, `Desde ${ENDLESS_DARK_M} m hay oscuridad: la linterna se desbloquea al llegar`, 13, '#9fc8e0', false);
+    void ENDLESS_BAND_M;
+    button(this, GAME_W / 2 - 128, 760, 220, 76, '🔧 Taller', 0x2e9e5e, () => this.scene.start('Upgrades'), 26);
+    const dive = button(this, GAME_W / 2 + 118, 760, 240, 76, '¡A BUCEAR!', 0xff7a2f, () => this.scene.start('Dive', { level: 0 }), 28);
+    this.tweens.add({ targets: dive.container, scale: 1.04, yoyo: true, repeat: -1, duration: 700, ease: 'Sine.InOut' });
+    text(this, GAME_W / 2, 850, 'Las monedas y mejoras del modo infinito\nson independientes del modo niveles', 14, '#9fc8e0', false).setAlpha(0.8);
+  }
+
   update(_t: number, dms: number): void {
     const dt = dms / 1000;
     this.t += dt;
@@ -196,6 +254,7 @@ export class ShopScene extends Phaser.Scene {
       ['Todo desbloqueado y al máximo', 0x2ecc71, () => {
         save.unlocked = LEVELS.length - 1;
         for (const u of UPGRADES) save.upgrades[u.id] = u.maxLevel;
+        if (getMode() === 'endless') save.best[0] = Math.max(save.best[0] ?? 0, ENDLESS_DARK_M);
         finish('Todo desbloqueado');
       }],
       ['Desbloquear todos los niveles', 0x3498db, () => {

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { LevelDef, PX_PER_M } from './config';
+import { Biome, LevelDef, PX_PER_M, bandAt } from './config';
 import { Noise2D, Rng, clamp, smoothstep } from './rng';
 import { paintDecorItem } from './decor';
 
@@ -333,6 +333,11 @@ export class Cave {
 
   // ----------------------------------------------------------------- dibujo
 
+  /** Bioma en una profundidad (en el modo infinito cambia por franjas). */
+  biomeAt(y: number): Biome {
+    return bandAt(this.level, y)?.biome ?? this.level.biome;
+  }
+
   /** Busca los bordes de la roca: sirven para decorar y colocar morenas, carámbanos, fumarolas... */
   private computeAnchors(): void {
     const cols = this.cols;
@@ -373,8 +378,8 @@ export class Cave {
   /** Decide qué decoración va en cada borde (siempre igual para el mismo nivel). */
   private planDecor(): void {
     const rng = new Rng(`deco-${this.level.index}`);
-    const decor = this.level.biome.decor;
     for (const a of this.anchors) {
+      const decor = this.biomeAt(a.y).decor;
       const floor = a.ny < -0.55;
       const ceil = a.ny > 0.55;
       if (!rng.chance(floor ? 0.3 : 0.1)) continue;
@@ -421,14 +426,20 @@ export class Cave {
     const w = buf.width;
     const h = buf.height;
     const out = buf.data;
-    const bm = this.level.biome;
-    const col = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
-    const [dr, dg, db] = col(bm.rockDark);
-    const [mr, mg, mb] = col(bm.rock);
-    const [lr, lg, lb] = col(bm.rockLight);
-    const [tr, tg, tb] = col(bm.top);
-    const [gr, gg, gb] = col(bm.glowCracks || 0);
-    const glow = bm.glowCracks !== 0;
+    let bm = this.biomeAt(y0);
+    let dr = 0, dg = 0, db = 0, mr = 0, mg = 0, mb = 0, lr = 0, lg = 0, lb = 0, tr = 0, tg = 0, tb = 0, gr = 0, gg = 0, gb = 0;
+    let glow = false;
+    const setBiome = (b: Biome) => {
+      bm = b;
+      [dr, dg, db] = [(b.rockDark >> 16) & 255, (b.rockDark >> 8) & 255, b.rockDark & 255];
+      [mr, mg, mb] = [(b.rock >> 16) & 255, (b.rock >> 8) & 255, b.rock & 255];
+      [lr, lg, lb] = [(b.rockLight >> 16) & 255, (b.rockLight >> 8) & 255, b.rockLight & 255];
+      [tr, tg, tb] = [(b.top >> 16) & 255, (b.top >> 8) & 255, b.top & 255];
+      const gc = b.glowCracks || 0;
+      [gr, gg, gb] = [(gc >> 16) & 255, (gc >> 8) & 255, gc & 255];
+      glow = gc !== 0;
+    };
+    setBiome(bm);
     const tex = Cave.texture();
     const cols = this.cols;
     const data = this.data;
@@ -458,6 +469,10 @@ export class Cave {
     let o = 0;
     for (let py = 0; py < h; py++) {
       const y = y0 + py;
+      if (this.level.bands) {
+        const b = this.biomeAt(y);
+        if (b !== bm) setBiome(b);
+      }
       for (let px = 0; px < w; px++, o += 4) {
         const x = x0 + px;
         const t1 = tex[((y & 255) << 8) | (x & 255)];
@@ -596,7 +611,7 @@ export class Cave {
   paintDecor(ctx: CanvasRenderingContext2D, x0: number, y0: number, w: number, h: number): void {
     for (const d of this.decor) {
       if (d.x < x0 - 60 || d.x > x0 + w + 60 || d.y < y0 - 60 || d.y > y0 + h + 60) continue;
-      paintDecorItem(ctx, d, this.level.biome);
+      paintDecorItem(ctx, d, this.biomeAt(d.y));
     }
   }
 

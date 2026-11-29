@@ -1,52 +1,114 @@
-import { UpgradeId } from './config';
+import { ENDLESS_DARK_M, LIGHT_UNLOCK_LEVEL, UpgradeId } from './config';
 
+export type GameMode = 'levels' | 'endless';
+
+/** Progreso de un modo de juego. Cada modo tiene sus propias monedas y mejoras. */
 export interface SaveData {
   coins: number;
   upgrades: Record<UpgradeId, number>;
-  unlocked: number; // índice del último nivel desbloqueado
-  level: number; // nivel seleccionado
-  best: number[]; // récord de profundidad (m) por nivel
-  muted: boolean;
+  unlocked: number; // índice del último nivel desbloqueado (modo niveles)
+  level: number; // nivel seleccionado (modo niveles)
+  best: number[]; // récord de profundidad por nivel; en el modo infinito, best[0]
+  muted: boolean; // compartido entre modos
 }
 
-const KEY = 'hasta-el-fondo-save-v3';
+interface Root {
+  mode: GameMode;
+  muted: boolean;
+  levels: Omit<SaveData, 'muted'>;
+  endless: Omit<SaveData, 'muted'>;
+}
 
-function fresh(): SaveData {
+const KEY = 'hasta-el-fondo-save-v4';
+const OLD_KEY = 'hasta-el-fondo-save-v3';
+
+function freshProfile(): Omit<SaveData, 'muted'> {
   return {
     coins: 0,
     upgrades: { suit: 0, oxygen: 0, launcher: 0, net: 0, light: 0, armor: 0, ammo: 0 },
     unlocked: 0,
     level: 0,
     best: [],
-    muted: false,
   };
 }
 
-let cache: SaveData | null = null;
+function normalize(p: Partial<Omit<SaveData, 'muted'>> | undefined): Omit<SaveData, 'muted'> {
+  const f = freshProfile();
+  if (!p) return f;
+  return { ...f, ...p, upgrades: { ...f.upgrades, ...(p.upgrades ?? {}) }, best: p.best ?? [] };
+}
 
-export function getSave(): SaveData {
-  if (cache) return cache;
-  cache = fresh();
+let root: Root | null = null;
+const views = new Map<GameMode, SaveData>();
+
+function getRoot(): Root {
+  if (root) return root;
+  root = { mode: 'levels', muted: false, levels: freshProfile(), endless: freshProfile() };
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<SaveData>;
-      cache = { ...cache, ...parsed, upgrades: { ...cache.upgrades, ...(parsed.upgrades ?? {}) } };
+      const p = JSON.parse(raw) as Partial<Root>;
+      root = { mode: p.mode ?? 'levels', muted: !!p.muted, levels: normalize(p.levels), endless: normalize(p.endless) };
+    } else {
+      // Conserva el progreso de la versión anterior en el modo niveles
+      const old = localStorage.getItem(OLD_KEY);
+      if (old) {
+        const p = JSON.parse(old) as Partial<SaveData>;
+        root.levels = normalize(p);
+        root.muted = !!p.muted;
+      }
     }
   } catch {
     // Sin almacenamiento disponible: se juega sin guardar.
   }
-  return cache;
+  return root;
 }
 
-export function resetSave(): void {
-  cache = fresh();
+/** Vista del modo indicado (por defecto, el activo). `muted` se comparte entre modos. */
+export function getSave(mode?: GameMode): SaveData {
+  const r = getRoot();
+  const m = mode ?? r.mode;
+  let v = views.get(m);
+  if (!v) {
+    v = r[m] as SaveData;
+    Object.defineProperty(v, 'muted', {
+      get: () => getRoot().muted,
+      set: (x: boolean) => {
+        getRoot().muted = x;
+      },
+      enumerable: false,
+      configurable: true,
+    });
+    views.set(m, v);
+  }
+  return v;
+}
+
+export function getMode(): GameMode {
+  return getRoot().mode;
+}
+
+export function setMode(m: GameMode): void {
+  getRoot().mode = m;
   persist();
+}
+
+/** Borra el progreso del modo activo. */
+export function resetSave(): void {
+  const r = getRoot();
+  r[r.mode] = freshProfile();
+  views.delete(r.mode);
+  persist();
+}
+
+export function lightUnlocked(): boolean {
+  const s = getSave();
+  return getMode() === 'endless' ? (s.best[0] ?? 0) >= ENDLESS_DARK_M : s.unlocked >= LIGHT_UNLOCK_LEVEL;
 }
 
 export function persist(): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(getSave()));
+    localStorage.setItem(KEY, JSON.stringify(getRoot()));
   } catch {
     // ignorar
   }

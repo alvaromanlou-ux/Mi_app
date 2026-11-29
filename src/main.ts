@@ -8,8 +8,23 @@ import { ResultScene } from './scenes/ResultScene';
 import { ShopScene } from './scenes/ShopScene';
 import { UpgradeScene } from './scenes/UpgradeScene';
 
+// Lienzo y contexto propios: WebGL2 con búfer de profundidad, para que Three.js
+// (criaturas 3D) y Phaser compartan el mismo lienzo.
+const canvas = document.createElement('canvas');
+const context = canvas.getContext('webgl2', {
+  alpha: false,
+  depth: true,
+  stencil: true,
+  antialias: true,
+  premultipliedAlpha: true,
+  preserveDrawingBuffer: false,
+  powerPreference: 'high-performance',
+});
+
 const game = new Phaser.Game({
   type: Phaser.WEBGL,
+  canvas,
+  context: context as unknown as CanvasRenderingContext2D,
   render: { antialias: true },
   parent: 'game',
   width: GAME_W * RES,

@@ -413,6 +413,7 @@ export interface LevelDef {
   darkness: number;
   fish: FishDef[];
   hazards: { vents: number; icicles: number }; // por cada 100 m
+  bands?: Band[]; // solo en el modo infinito
 }
 
 /** Niveles "virtuales" que avanza cada océano: 9,5 → el nivel 1 equivale al ~10 del anterior. */
@@ -485,3 +486,92 @@ function buildLevels(): LevelDef[] {
 }
 
 export const LEVELS: LevelDef[] = buildLevels();
+
+// -------------------------------------------------------------- modo infinito
+
+/** Franja de profundidad del modo infinito: cada una toma el bioma, peces y enemigos de un océano. */
+export interface Band {
+  fromM: number;
+  toM: number;
+  ocean: number;
+  biome: Biome;
+  darkness: number;
+  coinMult: number;
+  enemyHp: number;
+  enemyDmg: number;
+  upMs: Range;
+  enemies: { kind: EnemyKind; per100m: number }[];
+  weapons: WeaponKind[];
+  fish: FishDef[];
+  jellyColors: number[];
+  hazards: { vents: number; icicles: number };
+}
+
+export const ENDLESS_BAND_M = 300;
+export const ENDLESS_DEPTH_M = 4000;
+/** En el modo infinito la linterna se desbloquea al llegar a la primera franja oscura. */
+export const ENDLESS_DARK_M = 1200;
+
+function buildEndless(): LevelDef {
+  const bands: Band[] = [];
+  const nb = Math.ceil(ENDLESS_DEPTH_M / ENDLESS_BAND_M);
+  for (let k = 0; k < nb; k++) {
+    const stage = Math.min(k, OCEANS.length * 2 - 1); // 10 biomas y luego la fosa sigue
+    const o = Math.floor(stage / 2);
+    const oc = OCEANS[o];
+    const v = k * 4.9; // equivale al "nivel virtual" del modo niveles
+    const d = Math.min(1, v / 49);
+    bands.push({
+      fromM: k * ENDLESS_BAND_M,
+      toM: (k + 1) * ENDLESS_BAND_M,
+      ocean: o,
+      biome: oc.biomes[stage % 2],
+      darkness: stage % 2 === 0 ? oc.dark[0] : oc.dark[1],
+      coinMult: +(1 + v * 0.25 + v * v * 0.008).toFixed(2),
+      enemyHp: +(1 + o * 0.3 + Math.max(0, k - 9) * 0.15).toFixed(2),
+      enemyDmg: +(1 + o * 0.18 + Math.max(0, k - 9) * 0.08).toFixed(2),
+      upMs: { min: 1.5 + d * 10, max: 3 + d * 13 },
+      enemies: k === 0 ? [] : oc.enemies.map((e) => ({ kind: e.kind, per100m: e.per100m * (0.7 + d * 0.9) })),
+      weapons: oc.weapons.map((w) => w.kind),
+      fish: FISH_POOLS[o],
+      jellyColors: oc.jellyColors,
+      hazards: { vents: oc.hazards.vents ? 2 : 0, icicles: oc.hazards.icicles ? 3 : 0 },
+    });
+  }
+  const first = bands[0];
+  return {
+    index: 900, // semilla propia
+    ocean: 0,
+    local: 0,
+    name: 'Modo infinito',
+    biome: first.biome,
+    goalM: ENDLESS_DEPTH_M,
+    worldW: 1300,
+    coinMult: 1,
+    reward: 0,
+    boss: null,
+    enemyHp: 1,
+    enemyDmg: 1,
+    cave: { openness: 0.16, noiseScale: 280, pathR: { min: 80, max: 135 }, wiggle: 380, shaftM: 40, branches: 30, cracks: 18, chambers: 14 },
+    currents: { per100m: 1.3, upMs: first.upMs, lateralMs: { min: 8, max: 20 }, lateralChance: 0.3, downChance: 0.2 },
+    jellyPer100m: 2,
+    jellyColors: first.jellyColors,
+    enemies: [],
+    weapons: [],
+    weaponsPer100m: 1.3,
+    airPer100m: 1.6,
+    goldChance: 0.04,
+    darkness: 0,
+    fish: first.fish,
+    hazards: { vents: 0, icicles: 0 },
+    bands,
+  };
+}
+
+export const ENDLESS_LEVEL: LevelDef = buildEndless();
+
+export function bandAt(level: LevelDef, y: number): Band | null {
+  if (!level.bands) return null;
+  const k = Math.max(0, Math.min(level.bands.length - 1, Math.floor(y / (ENDLESS_BAND_M * PX_PER_M))));
+  return level.bands[k];
+}
