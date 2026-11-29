@@ -3,6 +3,7 @@ import { audio } from '../audio';
 import { ENDLESS_DARK_M, GAME_H, GAME_W, LEVELS, OCEANS, UPGRADES, upgradeCost } from '../config';
 import { getMode, getSave, lightUnlocked, persist } from '../save';
 import { button, Button, setupCamera, text } from '../ui';
+import { tabsBar } from './ArmoryScene';
 
 /** Taller de mejoras del equipo. */
 export class UpgradeScene extends Phaser.Scene {
@@ -26,12 +27,13 @@ export class UpgradeScene extends Phaser.Scene {
     this.add.tileSprite(0, 0, GAME_W, GAME_H, `bg-mid-${biome.decor}`).setOrigin(0).setTint(biome.rockDark).setAlpha(0.6);
     this.add.tileSprite(0, 0, GAME_W, GAME_H, 'caustics').setOrigin(0).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.08).setTileScale(1.8);
 
-    text(this, GAME_W / 2, 56, getMode() === 'endless' ? '🔧 TALLER · ♾️' : '🔧 TALLER', 40, '#ffe066');
-    this.add.image(GAME_W / 2 - 60, 108, 'coin').setScale(1.4);
-    this.coinsText = text(this, GAME_W / 2 - 36, 108, '', 30, '#ffe066').setOrigin(0, 0.5);
+    tabsBar(this, 'workshop');
+    this.add.image(GAME_W / 2 - 60, 132, 'coin').setScale(1.3);
+    this.coinsText = text(this, GAME_W / 2 - 36, 132, '', 26, '#ffe066').setOrigin(0, 0.5);
+    void getMode;
 
     UPGRADES.forEach((def, i) => {
-      const y = 190 + i * 100;
+      const y = 220 + i * 104;
       const card = this.add.graphics();
       card.fillStyle(0x0c2c52, 0.92);
       card.fillRoundedRect(24, y - 45, GAME_W - 48, 90, 18);
@@ -99,7 +101,7 @@ export class UpgradeScene extends Phaser.Scene {
       });
     });
 
-    button(this, GAME_W / 2 - 128, 905, 220, 72, '◀ Volver', 0x3a6a9a, () => this.scene.start('Shop'), 24);
+    button(this, GAME_W / 2 - 128, 905, 220, 72, '◀ Menú', 0x3a6a9a, () => this.scene.start('Shop'), 24);
     button(this, GAME_W / 2 + 118, 905, 240, 72, '¡A BUCEAR!', 0xff7a2f, () => this.scene.start('Dive', { level: save.level }), 26);
     this.refresh();
   }

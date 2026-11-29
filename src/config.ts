@@ -56,7 +56,7 @@ export const UPGRADES: UpgradeDef[] = [
     describe: (l) => `${(25 + 2.5 * l).toFixed(1)} s`,
   },
   {
-    id: 'launcher', name: 'Lanzador', icon: '🚀', desc: 'Impulso inicial al zambullirte', maxLevel: 40, baseCost: 25, growth: 1.12,
+    id: 'launcher', name: 'Lanzador', icon: '🚀', desc: 'Impulso', maxLevel: 40, baseCost: 25, growth: 1.12,
     value: (l) => 20 + 2.2 * l,
     describe: (l) => `${launcherName(l)} · ${Math.round(20 + 2.2 * l)} m/s`,
   },
@@ -74,11 +74,6 @@ export const UPGRADES: UpgradeDef[] = [
     id: 'armor', name: 'Armadura', icon: '🛡️', desc: 'Reduce el daño recibido', maxLevel: 30, baseCost: 50, growth: 1.13,
     value: (l) => 1 - 0.015 * l,
     describe: (l) => `−${Math.round(1.5 * l)}% daño`,
-  },
-  {
-    id: 'ammo', name: 'Cargador', icon: '🎯', desc: 'Más munición en las armas', maxLevel: 30, baseCost: 50, growth: 1.13,
-    value: (l) => 1 + 0.05 * l,
-    describe: (l) => `munición ×${(1 + 0.05 * l).toFixed(2)}`,
   },
 ];
 
@@ -590,4 +585,48 @@ export function bandAt(level: LevelDef, y: number): Band | null {
   if (!level.bands) return null;
   const k = Math.max(0, Math.min(level.bands.length - 1, Math.floor(y / (ENDLESS_BAND_M * PX_PER_M))));
   return level.bands[k];
+}
+
+// ---------------------------------------------------------------- armería
+
+export interface ShopWeapon {
+  kind: WeaponKind;
+  price: number;
+  unlockLevel: number; // modo niveles: índice de nivel desbloqueado necesario
+  unlockDepth: number; // modo infinito: récord de profundidad necesario
+  desc: string;
+}
+
+export const WEAPON_SHOP: ShopWeapon[] = [
+  { kind: 'speargun', price: 120, unlockLevel: 0, unlockDepth: 0, desc: 'Fiable y precisa. Un arpón por disparo.' },
+  { kind: 'bubble', price: 350, unlockLevel: 4, unlockDepth: 150, desc: 'Ráfagas rápidas que aturden y empujan.' },
+  { kind: 'triple', price: 700, unlockLevel: 8, unlockDepth: 300, desc: 'Tres arpones en abanico.' },
+  { kind: 'crossbow', price: 1600, unlockLevel: 12, unlockDepth: 600, desc: 'Virotes que atraviesan a varios enemigos.' },
+  { kind: 'ice', price: 3000, unlockLevel: 24, unlockDepth: 1200, desc: 'Congela a los enemigos un rato.' },
+  { kind: 'trident', price: 6500, unlockLevel: 36, unlockDepth: 1800, desc: 'Rayo que salta de un enemigo a otro.' },
+  { kind: 'torpedo', price: 12000, unlockLevel: 48, unlockDepth: 2400, desc: 'Teledirigido. Explota en área.' },
+];
+
+export type WeaponStat = 'dmg' | 'rate' | 'mag';
+
+export const WEAPON_UPGRADES: { id: WeaponStat; name: string; icon: string; max: number }[] = [
+  { id: 'dmg', name: 'Daño', icon: '💥', max: 10 },
+  { id: 'rate', name: 'Cadencia', icon: '⚡', max: 10 },
+  { id: 'mag', name: 'Cargador', icon: '📦', max: 10 },
+];
+
+export function weaponUpgradeCost(kind: WeaponKind, stat: WeaponStat, lvl: number): number {
+  const base = WEAPON_SHOP.find((w) => w.kind === kind)?.price ?? 100;
+  return Math.round(base * (stat === 'mag' ? 0.3 : 0.4) * Math.pow(1.35, lvl));
+}
+
+/** Estadísticas efectivas de un arma con sus mejoras. */
+export function weaponStats(kind: WeaponKind, upg?: Partial<Record<WeaponStat, number>>): { damage: number; cooldown: number; mag: number } {
+  const d = WEAPONS[kind];
+  const u = { dmg: 0, rate: 0, mag: 0, ...(upg ?? {}) };
+  return {
+    damage: +(d.damage * (1 + 0.15 * u.dmg)).toFixed(2),
+    cooldown: +(d.cooldown * Math.pow(0.94, u.rate)).toFixed(3),
+    mag: kind === 'knife' ? Infinity : Math.round(d.ammo * 1.5 * (1 + 0.2 * u.mag)),
+  };
 }

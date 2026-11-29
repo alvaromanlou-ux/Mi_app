@@ -7,6 +7,7 @@ import { DiveScene } from './scenes/DiveScene';
 import { ResultScene } from './scenes/ResultScene';
 import { ShopScene } from './scenes/ShopScene';
 import { UpgradeScene } from './scenes/UpgradeScene';
+import { ArmoryScene } from './scenes/ArmoryScene';
 
 // Lienzo y contexto propios: WebGL2 con búfer de profundidad, para que Three.js
 // (criaturas 3D) y Phaser compartan el mismo lienzo.
@@ -35,7 +36,7 @@ const game = new Phaser.Game({
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
   input: { activePointers: 2 },
-  scene: [BootScene, ShopScene, UpgradeScene, DiveScene, ResultScene],
+  scene: [BootScene, ShopScene, UpgradeScene, ArmoryScene, DiveScene, ResultScene],
 });
 
 // El navegador solo deja sonar el audio tras un gesto del usuario.

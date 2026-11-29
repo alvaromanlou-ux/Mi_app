@@ -1,4 +1,4 @@
-import { ENDLESS_DARK_M, LIGHT_UNLOCK_LEVEL, Quality, UpgradeId } from './config';
+import { ENDLESS_DARK_M, LIGHT_UNLOCK_LEVEL, Quality, UpgradeId, WeaponKind, WeaponStat } from './config';
 
 export type GameMode = 'levels' | 'endless';
 
@@ -9,6 +9,7 @@ export interface SaveData {
   unlocked: number; // índice del último nivel desbloqueado (modo niveles)
   level: number; // nivel seleccionado (modo niveles)
   best: number[]; // récord de profundidad por nivel; en el modo infinito, best[0]
+  weapons: { owned: WeaponKind[]; equipped: WeaponKind; upg: Partial<Record<WeaponKind, Partial<Record<WeaponStat, number>>>> };
   muted: boolean; // compartido entre modos
 }
 
@@ -30,13 +31,14 @@ function freshProfile(): Omit<SaveData, 'muted'> {
     unlocked: 0,
     level: 0,
     best: [],
+    weapons: { owned: ['knife'], equipped: 'knife', upg: {} },
   };
 }
 
 function normalize(p: Partial<Omit<SaveData, 'muted'>> | undefined): Omit<SaveData, 'muted'> {
   const f = freshProfile();
   if (!p) return f;
-  return { ...f, ...p, upgrades: { ...f.upgrades, ...(p.upgrades ?? {}) }, best: p.best ?? [] };
+  return { ...f, ...p, upgrades: { ...f.upgrades, ...(p.upgrades ?? {}) }, best: p.best ?? [], weapons: { ...f.weapons, ...(p.weapons ?? {}) } };
 }
 
 let root: Root | null = null;

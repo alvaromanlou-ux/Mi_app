@@ -20,6 +20,7 @@ import {
   UPGRADES,
   UpgradeId,
   WEAPONS,
+  weaponStats,
   WeaponKind,
   boostTau,
   launcherKind,
@@ -225,6 +226,10 @@ export class DiveScene extends Phaser.Scene {
   private chestCoins = 0;
 
   private weapon: WeaponKind = 'knife';
+  private equipped: WeaponKind = 'knife';
+  private wDmg = 1;
+  private wCd = 0.5;
+  private wMag = 0;
   private ammo = 0;
   private weaponCd = 0;
   private slash = 0;
@@ -314,9 +319,18 @@ export class DiveScene extends Phaser.Scene {
       phase: 'aim', vx: 0, vy: 0, boostV: 0, facing: 0, kick: 0, kickAmp: 0, flash: 0,
       oxygen: this.stats.oxygen, hurtT: 0, maxDepthPx: 0, time0: 0, breathT: 0, lowO2Beep: 0, inCurrent: false,
       fishCount: 0, fishCoins: 0, enemyCount: 0, enemyCoins: 0, chestCoins: 0,
-      weapon: 'knife', ammo: 0, weaponCd: 0, slash: 0, aim: 0, meterT: 0,
+      weaponCd: 0, slash: 0, aim: 0, meterT: 0,
       joyActive: false, joyX: 0, joyY: 0,
     });
+    // Arma equipada desde la armería, con el cargador lleno
+    const wsv = save.weapons;
+    this.equipped = wsv.owned.includes(wsv.equipped) ? wsv.equipped : 'knife';
+    const st = weaponStats(this.equipped, wsv.upg[this.equipped]);
+    this.wDmg = st.damage;
+    this.wCd = st.cooldown;
+    this.wMag = st.mag;
+    this.weapon = this.equipped;
+    this.ammo = this.equipped === 'knife' ? 0 : st.mag;
     this.fishes = [];
     this.jellies = [];
     this.enemies = [];
@@ -679,7 +693,7 @@ export class DiveScene extends Phaser.Scene {
       // Armas de sobra cerca del jefe
       for (let k = 0; k < 3; k++) {
         const p = cave.randomOpen(rng, goal - 600, goal - 200, 30);
-        if (p && lv.weapons.length) this.addPickup('weapon', p.x, p.y, rng.pick(lv.weapons), 0);
+        if (p && this.equipped !== 'knife') this.addPickup('weapon', p.x, p.y, this.equipped, 0);
       }
     }
 
@@ -704,17 +718,16 @@ export class DiveScene extends Phaser.Scene {
 
     // Callejones: cofres o armas
     cave.tips.forEach((tip, i) => {
-      const ws = bandAt(lv, tip.y)?.weapons ?? lv.weapons;
-      if (ws.length > 0 && i % 2 === 1) this.addPickup('weapon', tip.x, tip.y, rng.pick(ws), 0);
+      if (this.equipped !== 'knife' && i % 2 === 1) this.addPickup('weapon', tip.x, tip.y, this.equipped, 0);
       else this.addPickup('chest', tip.x, tip.y + 6, 'knife', Math.round(rng.range(20, 40) * this.coinAt(tip.y)));
     });
     // Armas por el camino
-    if (lv.weapons.length > 0 || lv.bands) {
+    // Munición por el camino (solo si el arma equipada la usa)
+    if (this.equipped !== 'knife') {
       const n = Math.round((lv.weaponsPer100m * lv.goalM) / 100);
       for (let k = 0; k < n; k++) {
         const p = cave.randomOpen(rng, 300, goal - 100, 30);
-        const ws = p ? bandAt(lv, p.y)?.weapons ?? lv.weapons : [];
-        if (p && ws.length) this.addPickup('weapon', p.x, p.y, rng.pick(ws), 0);
+        if (p) this.addPickup('weapon', p.x, p.y, this.equipped, 0);
       }
     }
     // Burbujas de oxígeno
@@ -1260,15 +1273,13 @@ export class DiveScene extends Phaser.Scene {
     }
     pk.taken = true;
     if (pk.kind === 'weapon') {
-      const def = WEAPONS[pk.weapon];
-      const gained = Math.round(def.ammo * this.stats.ammo);
-      if (this.weapon === pk.weapon) this.ammo += gained;
-      else {
-        this.weapon = pk.weapon;
-        this.ammo = gained;
-      }
+      // Munición del arma equipada (hasta el doble del cargador)
+      const def = WEAPONS[this.equipped];
+      const gained = Math.max(1, Math.ceil(this.wMag * 0.5));
+      this.ammo = Math.min(this.wMag * 2, this.ammo + gained);
+      this.weapon = this.equipped;
       audio.pickup();
-      this.floatText(this.px, this.py - 50, `${def.icon} ${def.name}\n×${this.ammo}`, '#7dffb0', 20, 1400);
+      this.floatText(this.px, this.py - 50, `${def.icon} +${gained} munición\n×${this.ammo}`, '#7dffb0', 20, 1400);
     } else {
       this.oxygen = Math.min(this.stats.oxygen, this.oxygen + 6);
       audio.air();
@@ -1658,7 +1669,7 @@ export class DiveScene extends Phaser.Scene {
     const shoot = (a: number, kind: WeaponKind) =>
       this.shots.push({
         kind, x: gx, y: gy, vx: Math.cos(a) * def.speed, vy: Math.sin(a) * def.speed, life: (def.range / def.speed) * (kind === 'torpedo' ? 1.8 : 1),
-        stuck: 0, dmg: def.damage, hit: new Set(), target: kind === 'torpedo' ? target : null,
+        stuck: 0, dmg: this.wDmg, hit: new Set(), target: kind === 'torpedo' ? target : null,
       });
     if (this.weapon === 'trident') {
       // Rayo en cadena
@@ -1684,7 +1695,7 @@ export class DiveScene extends Phaser.Scene {
         const to = this.headOf(e);
         this.bolts.push({ pts: this.jagged(from, to), life: 0.25 });
         from = to;
-        this.damage(e, def.damage);
+        this.damage(e, this.wDmg);
         e.stun = Math.max(e.stun, 0.5);
       }
       audio.zap();
@@ -1698,7 +1709,7 @@ export class DiveScene extends Phaser.Scene {
       else audio.shoot();
     }
     this.ammo--;
-    this.weaponCd = def.cooldown;
+    this.weaponCd = this.wCd;
     if (this.ammo <= 0) {
       this.weapon = 'knife';
       this.floatText(this.px, this.py - 50, 'Sin munición', '#ffffff', 18);
