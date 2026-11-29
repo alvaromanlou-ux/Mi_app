@@ -98,12 +98,12 @@ export class World3D {
   }
 
   /** Alinea la cámara 3D con la de Phaser (coordenadas de mundo en píxeles; en 3D el eje Y va hacia arriba). */
-  syncCamera(scrollX: number, scrollY: number): void {
+  syncCamera(scrollX: number, scrollY: number, zoom = 1): void {
     const c = this.camera;
     c.left = scrollX;
-    c.right = scrollX + GAME_W;
+    c.right = scrollX + GAME_W / zoom;
     c.top = -scrollY;
-    c.bottom = -(scrollY + GAME_H);
+    c.bottom = -(scrollY + GAME_H / zoom);
     c.updateProjectionMatrix();
   }
 

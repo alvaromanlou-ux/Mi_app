@@ -26,6 +26,14 @@ Cada océano tiene su paleta, peces, enemigos, armas y peligros. El nivel 12 de 
 | 🌋 Océano Volcánico | Isópodo gigante, raya, tiburón duende, martillo, serpiente | Ballesta, tridente, hielo, torpedo | Fumarolas | Serpiente de magma |
 | 🦑 Abismo Eterno | Rape gigante, tiburón duende, calamar gigante, serpiente, plesiosaurio | Todas | Oscuridad | Kraken |
 
+### Sensación de juego
+- **Vibración** al recibir golpes, disparar, abrir cofres, encontrar piezas, explotar minas y derrotar jefes.
+- **Pausa de impacto:** el mundo se congela un instante en los golpes fuertes y al derrotar enemigos.
+- **Presentación de jefes:** bandas de cine, la cámara se acerca al jefe y aparece su nombre épico
+  (*Colmillo, el tigre de los arrecifes*; *Abisario, el kraken de las profundidades*…). También los minijefes.
+- **Música por océano** (escala, ritmo y timbre propios; cantos de ballena en el abismo) y **música de jefe**
+  con batería mientras luchas contra él.
+
 ### Taller visual
 El taller muestra el barco con su lanzador y al buceador con su equipo: más botellas con el oxígeno,
 armadura, linterna, red más grande, dron… Cada mejora tiene **etapas cada 10 niveles** (p. ej. Neopreno básico →

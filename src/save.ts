@@ -2,6 +2,17 @@ import { AbilityDef, ENDLESS_DARK_M, LIGHT_UNLOCK_LEVEL, Quality, UpgradeId, Wea
 
 import { AchCtx, Meta, freshMeta } from './meta';
 
+export interface Settings {
+  music: number; // 0..1
+  sfx: number; // 0..1
+  vibration: boolean;
+  sensitivity: number; // 0.6..1.6
+  joystick: 'floating' | 'fixed';
+  tutorialDone: boolean;
+}
+
+const DEFAULT_SETTINGS: Settings = { music: 0.8, sfx: 0.9, vibration: true, sensitivity: 1, joystick: 'floating', tutorialDone: false };
+
 export type GameMode = 'levels' | 'endless';
 
 /** Progreso de un modo de juego. Cada modo tiene sus propias monedas y mejoras. */
@@ -20,6 +31,7 @@ interface Root {
   muted: boolean;
   quality?: Quality;
   meta?: Meta;
+  settings?: Settings;
   levels: Omit<SaveData, 'muted'>;
   endless: Omit<SaveData, 'muted'>;
 }
@@ -54,7 +66,7 @@ function getRoot(): Root {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const p = JSON.parse(raw) as Partial<Root>;
-      root = { mode: p.mode ?? 'levels', muted: !!p.muted, quality: p.quality, meta: { ...freshMeta(), ...(p.meta ?? {}) }, levels: normalize(p.levels), endless: normalize(p.endless) };
+      root = { mode: p.mode ?? 'levels', muted: !!p.muted, quality: p.quality, meta: { ...freshMeta(), ...(p.meta ?? {}) }, settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) }, levels: normalize(p.levels), endless: normalize(p.endless) };
     } else {
       // Conserva el progreso de la versión anterior en el modo niveles
       const old = localStorage.getItem(OLD_KEY);
@@ -147,4 +159,20 @@ export function getMeta(): Meta {
 export function achCtx(): AchCtx {
   const r = getRoot();
   return { levelsUnlocked: r.levels.unlocked, hasDrone: (r.levels.upgrades.drone ?? 0) > 0 || (r.endless.upgrades.drone ?? 0) > 0 };
+}
+
+export function getSettings(): Settings {
+  const r = getRoot();
+  if (!r.settings) r.settings = { ...DEFAULT_SETTINGS };
+  return r.settings;
+}
+
+/** Vibración del móvil (si el dispositivo la admite y está activada). */
+export function vibrate(pattern: number | number[]): void {
+  if (!getSettings().vibration) return;
+  try {
+    navigator.vibrate?.(pattern);
+  } catch {
+    // sin vibración
+  }
 }

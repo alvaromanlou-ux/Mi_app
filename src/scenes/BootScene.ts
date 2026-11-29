@@ -1,3 +1,5 @@
+import { getSettings } from '../save';
+import { audio } from '../audio';
 import Phaser from 'phaser';
 import { Rng } from '../rng';
 
@@ -8,6 +10,7 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
+    audio.setVolumes(getSettings().music, getSettings().sfx);
     this.makeSimple();
     this.makeCanvasTextures();
     this.scene.start('Shop');

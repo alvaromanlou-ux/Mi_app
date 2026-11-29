@@ -17,6 +17,33 @@ class AudioEngine {
   private depth = 0; // 0..1, oscurece la música al bajar
   private muted = false;
   private step = 0;
+  private theme = 0; // océano
+  private boss = false;
+  private musicVol = 0.8;
+  private sfxVol = 0.9;
+
+  /** Volúmenes de música y efectos (0..1). */
+  setVolumes(music: number, sfx: number): void {
+    this.musicVol = music;
+    this.sfxVol = sfx;
+    if (!this.ctx) return;
+    this.musicBus.gain.setTargetAtTime(0.35 * music * (this.boss ? 1.25 : 1), this.ctx.currentTime, 0.1);
+    this.sfxBus.gain.setTargetAtTime(0.9 * sfx, this.ctx.currentTime, 0.05);
+  }
+
+  /** Tema musical del océano en el que estás. */
+  setTheme(o: number): void {
+    if (o === this.theme) return;
+    this.theme = o;
+  }
+
+  /** Música de jefe (más rápida, con percusión). */
+  setBoss(on: boolean): void {
+    if (on === this.boss) return;
+    this.boss = on;
+    this.step = 0;
+    this.setVolumes(this.musicVol, this.sfxVol);
+  }
 
   setMuted(m: boolean): void {
     this.muted = m;
@@ -37,13 +64,13 @@ class AudioEngine {
       this.master.gain.value = this.muted ? 0 : 0.8;
       this.master.connect(this.ctx.destination);
       this.sfxBus = this.ctx.createGain();
-      this.sfxBus.gain.value = 0.9;
+      this.sfxBus.gain.value = 0.9 * this.sfxVol;
       this.sfxBus.connect(this.master);
       this.musicFilter = this.ctx.createBiquadFilter();
       this.musicFilter.type = 'lowpass';
       this.musicFilter.frequency.value = 2400;
       this.musicBus = this.ctx.createGain();
-      this.musicBus.gain.value = 0.35;
+      this.musicBus.gain.value = 0.35 * this.musicVol;
       this.musicFilter.connect(this.musicBus);
       this.musicBus.connect(this.master);
       // Eco suave para la música
@@ -318,29 +345,76 @@ class AudioEngine {
     }
   }
 
+  private drum(kind: 'kick' | 'snare' | 'hat' | 'tom', when: number, vol = 1): void {
+    if (!this.ctx) return;
+    if (kind === 'kick') this.tone(120, 0.25, 'sine', 0.35 * vol, when, 40, this.musicBus);
+    else if (kind === 'tom') this.tone(160, 0.3, 'sine', 0.22 * vol, when, 70, this.musicBus);
+    else if (kind === 'snare') this.noise(0.14, 0.22 * vol, 3000, 1200, 'bandpass', when);
+    else this.noise(0.04, 0.08 * vol, 9000, 7000, 'highpass', when);
+  }
+
   private scheduleMusic(): void {
     if (!this.ctx) return;
-    // Pentatónica menor de La: tranquila, "oceánica"
-    const scale = [220, 261.6, 293.7, 329.6, 392, 440, 523.3, 587.3, 659.3];
-    const beat = this.mode === 'menu' ? 0.42 : 0.5 + this.depth * 0.25;
+    // Cada océano tiene su escala, ritmo y timbre
+    const THEMES = [
+      { scale: [261.6, 293.7, 329.6, 392, 440, 523.3, 587.3, 659.3], roots: [130.8, 110, 87.3, 98], beat: 0.36, wave: 'triangle' as OscillatorType, chance: 0.6, perc: 'hat' },
+      { scale: [220, 246.9, 261.6, 293.7, 329.6, 370, 440, 493.9], roots: [110, 98, 123.5, 82.4], beat: 0.42, wave: 'sine' as OscillatorType, chance: 0.55, perc: 'tom' },
+      { scale: [523.3, 587.3, 659.3, 784, 880, 1046.5, 1174.7], roots: [130.8, 146.8, 110, 123.5], beat: 0.62, wave: 'sine' as OscillatorType, chance: 0.35, perc: '' },
+      { scale: [164.8, 174.6, 207.7, 220, 246.9, 261.6, 329.6], roots: [82.4, 87.3, 73.4, 82.4], beat: 0.4, wave: 'sawtooth' as OscillatorType, chance: 0.35, perc: 'tom' },
+      { scale: [110, 130.8, 146.8, 164.8, 196, 220], roots: [55, 58.3, 49, 55], beat: 0.8, wave: 'sine' as OscillatorType, chance: 0.25, perc: '' },
+    ];
+    if (this.mode === 'dive' && this.boss) {
+      // Jefe: menor armónica, rápido, bajo pulsante y batería
+      const scale = [220, 246.9, 261.6, 293.7, 329.6, 349.2, 415.3, 440];
+      const roots = [110, 87.3, 98, 82.4];
+      const beat = 0.2;
+      while (this.nextNoteAt < this.ctx.currentTime + 0.4) {
+        const when = this.nextNoteAt - this.ctx.currentTime;
+        const s = this.step++;
+        const root = roots[Math.floor(s / 16) % roots.length];
+        this.tone(root * (s % 2 ? 2 : 1), beat * 0.9, 'sawtooth', 0.09, when, undefined, this.musicFilter);
+        if (s % 4 === 0) this.drum('kick', when);
+        if (s % 8 === 4) this.drum('snare', when);
+        if (s % 2 === 1) this.drum('hat', when, 0.8);
+        if (s % 4 === 2 && Math.random() < 0.7) this.tone(scale[Math.floor(Math.random() * scale.length)] * 2, beat * 1.6, 'square', 0.035, when, undefined, this.musicFilter);
+        this.nextNoteAt += beat;
+      }
+      return;
+    }
+    const th = this.mode === 'menu' ? THEMES[0] : THEMES[this.theme % THEMES.length];
+    const beat = this.mode === 'menu' ? 0.42 : th.beat + this.depth * 0.15;
     while (this.nextNoteAt < this.ctx.currentTime + 0.4) {
       const when = this.nextNoteAt - this.ctx.currentTime;
       const s = this.step++;
       // Bajo cada 8 pasos
       if (s % 8 === 0) {
-        const roots = [110, 87.3, 98, 82.4];
-        const root = roots[Math.floor(s / 8) % roots.length];
+        const root = th.roots[Math.floor(s / 8) % th.roots.length];
         this.tone(root, beat * 7, 'sine', 0.22, when, undefined, this.musicFilter);
         this.tone(root * 1.5, beat * 7, 'sine', 0.08, when, undefined, this.musicFilter);
       }
-      // Melodía aleatoria pero suave
-      if (Math.random() < (this.mode === 'menu' ? 0.7 : 0.45)) {
-        const top = this.depth > 0.6 ? 5 : scale.length;
-        const f = scale[Math.floor(Math.random() * top)];
-        this.tone(f, beat * 1.8, 'triangle', 0.07, when, undefined, this.musicFilter);
+      // Percusión suave
+      if (this.mode === 'dive' && th.perc) {
+        if (th.perc === 'hat' && s % 2 === 1) this.drum('hat', when, 0.6);
+        if (th.perc === 'tom' && s % 4 === 0) this.drum('tom', when, 0.6);
       }
+      // Melodía aleatoria pero suave
+      if (Math.random() < (this.mode === 'menu' ? 0.7 : th.chance)) {
+        const top = this.depth > 0.6 ? Math.max(4, th.scale.length - 3) : th.scale.length;
+        const f = th.scale[Math.floor(Math.random() * top)];
+        this.tone(f, beat * (this.theme === 2 ? 3.5 : 1.8), th.wave, th.wave === 'sawtooth' ? 0.035 : 0.07, when, undefined, this.musicFilter);
+      }
+      // Abismo: cantos de ballena lejanos
+      if (this.mode === 'dive' && this.theme === 4 && s % 24 === 0) this.tone(180, 2.4, 'sine', 0.05, when, 120, this.musicFilter);
       this.nextNoteAt += beat;
     }
+  }
+
+  /** Golpe orquestal para la presentación de un jefe. */
+  bossIntro(): void {
+    this.tone(55, 1.6, 'sawtooth', 0.35, 0, 40);
+    this.tone(82.4, 1.6, 'sawtooth', 0.2, 0, 60);
+    this.noise(1.4, 0.5, 400, 80);
+    [220, 261.6, 329.6, 440].forEach((f, i) => this.tone(f, 0.6, 'square', 0.06, 0.5 + i * 0.12));
   }
 }
 

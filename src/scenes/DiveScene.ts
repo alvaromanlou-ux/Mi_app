@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { audio } from '../audio';
 import { Cave, Pt } from '../cave';
 import {
+  BOSS_TITLES, RES as RES_Z,
   ABILITIES, AbilityDef, AbilityId, droneNet, droneZapCd, droneZapDmg,
   ENEMIES,
   EnemyDef,
@@ -30,7 +31,7 @@ import {
 } from '../config';
 import { drawAirBubble, drawBoat, drawChest, drawCrate, drawEnemy, mix } from '../draw';
 import { Rng, clamp } from '../rng';
-import { abilityUnlocked, getMeta, getMode, getSave } from '../save';
+import { abilityUnlocked, getMeta, getMode, getSave, vibrate } from '../save';
 import { COLLECTIONS, cosmeticColor, endlessRelic, levelRelic, relicInfo } from '../meta';
 import { setupCamera, text } from '../ui';
 import * as THREE from 'three';
@@ -352,6 +353,15 @@ export class DiveScene extends Phaser.Scene {
   private drone: { x: number; y: number; vx: number; vy: number; zapT: number; zap: { x: number; y: number; t: number } | null; obj: THREE.Group; prop: THREE.Mesh } | null = null;
   private droneLight!: Phaser.GameObjects.Image;
   private relicsFound: string[] = [];
+  // Sensación: pausa de impacto y presentación de jefes
+  private hitStop = 0;
+  private introT = 0;
+  private introBoss: Enemy | null = null;
+  private introDone = new Set<Enemy>();
+  private camZoom = 1;
+  private letterbox: Phaser.GameObjects.Rectangle[] = [];
+  private introLayer: Phaser.GameObjects.Container | null = null;
+  private bossFight = false;
   private tookHit = false;
   private seenNow = new Set<string>();
   private newSeen = 0;
@@ -379,6 +389,12 @@ export class DiveScene extends Phaser.Scene {
     this.shieldT = 0;
     this.droneLvl = save.upgrades.drone ?? 0;
     this.relicsFound = [];
+    this.hitStop = 0;
+    this.introT = 0;
+    this.introBoss = null;
+    this.introDone = new Set();
+    this.camZoom = 1;
+    this.bossFight = false;
     this.tookHit = false;
     this.seenNow = new Set(getMeta().seen);
     this.newSeen = 0;
@@ -1033,6 +1049,16 @@ export class DiveScene extends Phaser.Scene {
   private drawHud(): void {
     const g = this.hudG;
     g.clear();
+    const hide = this.introT > 0;
+    this.depthText.setVisible(!hide);
+    this.coinText.setVisible(!hide);
+    this.weaponText.setVisible(!hide);
+    if (hide) for (const b of this.abilBtns) b.icon.setVisible(false);
+    if (hide) {
+      this.minimap.setVisible(false);
+      this.bossText.setVisible(false);
+      return;
+    }
     const depthM = Math.max(0, Math.floor(this.py / PX_PER_M));
     this.depthText.setText(this.endless ? `${depthM} m · récord ${getSave().best[0] ?? 0}` : `${depthM} / ${this.level.goalM} m`);
     this.coinText.setText(`🪙 ${this.fishCoins + this.enemyCoins + this.chestCoins}`);
@@ -1224,6 +1250,19 @@ export class DiveScene extends Phaser.Scene {
 
   update(_t: number, deltaMs: number): void {
     const dt = Math.min(deltaMs / 1000, 0.05);
+    // Pausa de impacto: congela un instante el mundo en los golpes fuertes
+    if (this.hitStop > 0) {
+      this.hitStop -= dt;
+      this.render(0);
+      return;
+    }
+    // Presentación del jefe: el mundo se detiene y la cámara se acerca a él
+    if (this.introT > 0) {
+      this.updateIntro(dt);
+      this.render(dt * 0.25);
+      this.drawHud();
+      return;
+    }
     this.time0 += dt;
 
     if (this.phase === 'aim') {
@@ -1252,6 +1291,7 @@ export class DiveScene extends Phaser.Scene {
     }
     this.updateFish(dt);
     this.updateEnemies(dt);
+    if (this.phase === 'water') this.checkBossFight();
     this.updateCamera(dt);
     this.render(dt);
     this.drawHud();
@@ -1606,6 +1646,83 @@ export class DiveScene extends Phaser.Scene {
     }
   }
 
+  // --------------------------------------------------------------- jefes
+
+  private checkBossFight(): void {
+    // Tema del océano por profundidad (el modo infinito cambia de océano)
+    audio.setTheme(bandAt(this.level, Math.max(0, this.py))?.ocean ?? this.level.ocean);
+    const bosses = [this.boss, ...this.miniBosses].filter((b): b is Enemy => !!b && b.state !== 'dead');
+    let near: Enemy | null = null;
+    for (const b of bosses) {
+      const d = Math.hypot(b.x - this.px, b.y - this.py);
+      if (d < b.def.aggro * 0.85 && this.cave.lineOfSight(this.px, this.py, b.x, b.y)) near = b;
+      else if (d < b.def.aggro * 1.2 && this.introDone.has(b)) near = near ?? b;
+    }
+    if (near && !this.introDone.has(near)) this.startIntro(near);
+    this.bossFight = !!near;
+    audio.setBoss(this.bossFight);
+  }
+
+  private startIntro(b: Enemy): void {
+    this.introDone.add(b);
+    this.introBoss = b;
+    this.introT = 2.8;
+    this.joyActive = false;
+    audio.bossIntro();
+    vibrate([60, 40, 120]);
+    const title = BOSS_TITLES[b.def.kind] ?? [b.def.name.toUpperCase(), ''];
+    const mini = this.miniBosses.includes(b);
+    // Bandas de cine
+    // Capa de pantalla que compensa el zoom de la cámara
+    const layer = this.add.container(0, 0).setScrollFactor(0).setDepth(120);
+    this.introLayer = layer;
+    this.letterbox = [this.add.rectangle(0, -90, GAME_W, 90, 0x000000).setOrigin(0), this.add.rectangle(0, GAME_H, GAME_W, 90, 0x000000).setOrigin(0)];
+    layer.add(this.letterbox);
+    this.tweens.add({ targets: this.letterbox[0], y: 0, duration: 300 });
+    this.tweens.add({ targets: this.letterbox[1], y: GAME_H - 90, duration: 300 });
+    const name = text(this, GAME_W / 2, GAME_H * 0.72, title[0], 54, '#ffb03a').setAlpha(0).setScale(1.6);
+    const sub = text(this, GAME_W / 2, GAME_H * 0.72 + 50, `${title[1]}${mini ? '\n· minijefe ·' : ''}`, 22, '#ffe8c0', false).setAlpha(0);
+    layer.add([name, sub]);
+    this.tweens.add({ targets: name, alpha: 1, scale: 1, delay: 450, duration: 350, ease: 'Back.Out', onStart: () => this.cameras.main.shake(300, 0.01) });
+    this.tweens.add({ targets: sub, alpha: 1, delay: 800, duration: 400 });
+    this.time.delayedCall(2500, () => {
+      this.tweens.add({ targets: [name, sub], alpha: 0, duration: 300, onComplete: () => { name.destroy(); sub.destroy(); } });
+      this.tweens.add({ targets: this.letterbox[0], y: -90, duration: 300 });
+      this.tweens.add({ targets: this.letterbox[1], y: GAME_H, duration: 300, onComplete: () => { layer.destroy(); if (this.introLayer === layer) this.introLayer = null; } });
+    });
+  }
+
+  private updateIntro(dt: number): void {
+    this.introT -= dt;
+    const b = this.introBoss!;
+    const total = 2.8;
+    const el = total - this.introT;
+    // Acercar (0–0.6 s), mantener, y volver al buceador (últimos 0.6 s)
+    const zIn = Math.min(1, el / 0.6);
+    const zOut = Math.min(1, Math.max(0, this.introT) / 0.6);
+    const f = Math.min(zIn, zOut);
+    const ease = f * f * (3 - 2 * f);
+    this.camZoom = 1 + 0.35 * ease;
+    const cam = this.cameras.main;
+    const vw = GAME_W / this.camZoom;
+    const vh = GAME_H / this.camZoom;
+    const dx = this.px - GAME_W / 2;
+    const dy = this.py - GAME_H * 0.45;
+    const bx = b.x - vw / 2;
+    const by = b.y - vh / 2;
+    cam.setZoom(RES_Z * this.camZoom);
+    this.introLayer?.setScale(1 / this.camZoom);
+    cam.setScroll(dx + (bx - dx) * ease, dy + (by - dy) * ease);
+    b.mouth = 0.5 + 0.4 * Math.sin(el * 8);
+    b.flash = el > 0.5 && el < 0.65 ? 0.3 : 0;
+    if (this.introT <= 0) {
+      this.camZoom = 1;
+      cam.setZoom(RES_Z);
+      this.introLayer?.setScale(1);
+      this.introBoss = null;
+    }
+  }
+
   private updateHazards(dt: number): void {
     for (const m of this.mines) {
       if (m.state === 'gone') continue;
@@ -1651,6 +1768,7 @@ export class DiveScene extends Phaser.Scene {
     m.m.visible = false;
     this.explode(m.x, m.y, 130, 4, 0xff8a2a);
     this.cameras.main.shake(300, 0.014);
+    if (Math.hypot(m.x - this.px, m.y - this.py) < 400) vibrate(90);
     if (this.hurtT <= 0 && Math.hypot(m.x - this.px, m.y - this.py) < 130) this.hurt(6, '¡Mina!', true);
   }
 
@@ -1665,6 +1783,8 @@ export class DiveScene extends Phaser.Scene {
       return;
     }
     this.tookHit = true;
+    vibrate(bite ? [40, 30, 70] : 35);
+    if (bite) this.hitStop = Math.max(this.hitStop, 0.08);
     // La armadura reduce el daño
     const seconds = Math.round(raw * this.stats.armor * 10) / 10;
     this.oxygen -= seconds;
@@ -1713,6 +1833,7 @@ export class DiveScene extends Phaser.Scene {
       pk.taken = true;
       this.chestCoins += pk.value;
       audio.chest();
+      vibrate([20, 40, 20, 40, 60]);
       const p = this.add.particles(pk.x, pk.y, 'coin', {
         speed: { min: 100, max: 260 }, angle: { min: 220, max: 320 }, gravityY: 300, scale: { start: 0.9, end: 0.3 }, lifespan: 900, emitting: false,
       });
@@ -1727,6 +1848,7 @@ export class DiveScene extends Phaser.Scene {
       const info = relicInfo(pk.relic);
       const had = getMeta().items.includes(pk.relic);
       this.relicsFound.push(pk.relic);
+      vibrate([30, 30, 30, 30, 80]);
       audio.gold();
       this.cameras.main.flash(200, 255, 250, 220);
       this.floatText(pk.x, pk.y - 50, `${info.col.icon} ${info.name}${had ? '\n(ya la tenías)' : '\n¡Nueva pieza!'}`, '#fff3b0', 22, 1800);
@@ -2184,10 +2306,12 @@ export class DiveScene extends Phaser.Scene {
     } else if (this.weapon === 'triple') {
       for (const s of [-0.16, 0, 0.16]) shoot(ang + s, 'triple');
       audio.shoot();
+      vibrate(12);
     } else {
       shoot(ang, this.weapon);
       if (this.weapon === 'bubble') audio.air();
       else audio.shoot();
+      vibrate(12);
     }
     this.ammo--;
     this.weaponCd = this.wCd;
@@ -2214,6 +2338,7 @@ export class DiveScene extends Phaser.Scene {
 
   private damage(e: Enemy, dmg: number): void {
     if (e.state === 'dead') return;
+    if (dmg >= 1.5 || e.def.boss) this.hitStop = Math.max(this.hitStop, e.def.boss ? 0.05 : 0.04);
     e.revealed = true;
     if (e.group >= 0) for (const o of this.enemies) if (o.group === e.group && o.state === 'patrol') o.state = 'chase';
     e.hp -= dmg;
@@ -2239,6 +2364,8 @@ export class DiveScene extends Phaser.Scene {
     e.freeze = 0;
     e.stun = 0;
     audio.kill();
+    this.hitStop = Math.max(this.hitStop, e.def.boss ? 0.3 : 0.07);
+    vibrate(e.def.boss ? [80, 40, 160] : 25);
     const meta = getMeta();
     meta.killTotal++;
     meta.kills[e.def.kind] = (meta.kills[e.def.kind] ?? 0) + 1;
@@ -2408,8 +2535,8 @@ export class DiveScene extends Phaser.Scene {
 
     this.updateTiles(left, top);
     this.glowG.clear();
-    this.world3d.syncCamera(left, top);
-    this.world3dBack.syncCamera(left, top);
+    this.world3d.syncCamera(left, top, this.camZoom);
+    this.world3dBack.syncCamera(left, top, this.camZoom);
     {
       // Luz del entorno: se apaga con la oscuridad; la lámpara del casco ilumina alrededor
       const w = this.world3d;
@@ -3003,6 +3130,7 @@ export class DiveScene extends Phaser.Scene {
   private finish(reason: 'oxygen' | 'goal'): void {
     if (this.phase === 'over') return;
     this.phase = 'over';
+    audio.setBoss(false);
     this.joyActive = false;
     const depth = Math.min(this.level.goalM, Math.floor(this.maxDepthPx / PX_PER_M));
     const reachedGoal = reason === 'goal';

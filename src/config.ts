@@ -681,6 +681,15 @@ export function bandAt(level: LevelDef, y: number): Band | null {
 }
 
 /** Jefes que aparecen como minijefes cada 1000 m del modo infinito. */
+/** Nombre épico de cada jefe para su presentación. */
+export const BOSS_TITLES: Partial<Record<EnemyKind, [string, string]>> = {
+  tiger: ['COLMILLO', 'el tigre de los arrecifes'],
+  octoBoss: ['OCHOBRAZOS', 'el señor del bosque de kelp'],
+  orcaBoss: ['TÉMPANO', 'la reina de los hielos'],
+  serpentBoss: ['MAGMORA', 'la serpiente de fuego'],
+  kraken: ['ABISARIO', 'el kraken de las profundidades'],
+};
+
 export const ENDLESS_BOSSES: EnemyKind[] = ['tiger', 'octoBoss', 'orcaBoss', 'serpentBoss', 'kraken'];
 
 // ---------------------------------------------------------------- armería
