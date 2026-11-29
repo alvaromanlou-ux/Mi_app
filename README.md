@@ -26,6 +26,17 @@ Cada océano tiene su paleta, peces, enemigos, armas y peligros. El nivel 12 de 
 | 🌋 Océano Volcánico | Isópodo gigante, raya, tiburón duende, martillo, serpiente | Ballesta, tridente, hielo, torpedo | Fumarolas | Serpiente de magma |
 | 🦑 Abismo Eterno | Rape gigante, tiburón duende, calamar gigante, serpiente, plesiosaurio | Todas | Oscuridad | Kraken |
 
+### Habilidades y dron compañero
+Durante la inmersión aparecen botones a la derecha (o teclas **Z**, **X**, **C**), cada uno con su recarga:
+- **💨 Acelerón:** empujón muy rápido en la dirección del joystick; durante él esquivas los golpes.
+- **📡 Sonar** (desde el nivel 5 / 200 m en infinito): una onda que muestra enemigos, minas y cofres en el
+  minimapa durante unos segundos y deja ver a los depredadores camuflados.
+- **🫧 Escudo de burbujas** (desde el nivel 10 / 500 m): absorbe el siguiente golpe.
+
+En el taller, **⚡ Habilidades** reduce la recarga y alarga los efectos, y **🛸 Dron compañero** compra y
+mejora un pequeño dron que te sigue: ilumina la oscuridad, pesca los peces cercanos y, desde el nivel 3,
+lanza rayos que aturden al enemigo más próximo.
+
 ### Peligros y enemigos especiales
 - **Remolinos:** arrastran en espiral hacia el centro; hay que nadar con fuerza para salir.
 - **Minas antiguas:** pitan y parpadean en rojo al acercarte y explotan al poco (también dañan a los enemigos).

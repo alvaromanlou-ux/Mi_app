@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { audio } from '../audio';
 import { Cave, Pt } from '../cave';
 import {
+  ABILITIES, AbilityDef, AbilityId, droneNet, droneZapCd, droneZapDmg,
   ENEMIES,
   EnemyDef,
   FishDef,
@@ -29,12 +30,12 @@ import {
 } from '../config';
 import { drawAirBubble, drawChest, drawCrate, drawEnemy, mix } from '../draw';
 import { Rng, clamp } from '../rng';
-import { getMode, getSave } from '../save';
+import { abilityUnlocked, getMode, getSave } from '../save';
 import { setupCamera, text } from '../ui';
 import * as THREE from 'three';
 import { World3D } from '../three3d';
 import { Creature3D, Diver3D, fishGeometry } from '../models3d';
-import { JellyModel, Model3D, makeBoulderModel, makeEnemyModel, makeFishSquid, makeMineModel, setModelAlpha } from '../creatures3d';
+import { JellyModel, Model3D, makeBoulderModel, makeDroneModel, makeEnemyModel, makeFishSquid, makeMineModel, setModelAlpha } from '../creatures3d';
 
 type Phase = 'aim' | 'air' | 'water' | 'over';
 
@@ -329,6 +330,22 @@ export class DiveScene extends Phaser.Scene {
 
   // Joystick
   private joyActive = false;
+  private joyPtr: Phaser.Input.Pointer | null = null;
+  private lastIx = 0;
+  private lastIy = 0;
+  // Habilidades
+  private abilities: AbilityDef[] = [];
+  private abilCd: Record<AbilityId, number> = { dash: 0, sonar: 0, shield: 0 };
+  private abilBtns: { def: AbilityDef; x: number; y: number; icon: Phaser.GameObjects.Text }[] = [];
+  private dashT = 0;
+  private dashDir = 0;
+  private sonarT = 0;
+  private sonarRing = -1;
+  private shieldT = 0;
+  // Dron compañero
+  private droneLvl = 0;
+  private drone: { x: number; y: number; vx: number; vy: number; zapT: number; zap: { x: number; y: number; t: number } | null; obj: THREE.Group; prop: THREE.Mesh } | null = null;
+  private droneLight!: Phaser.GameObjects.Image;
   private joyOx = 0;
   private joyOy = 0;
   private joyX = 0;
@@ -345,6 +362,15 @@ export class DiveScene extends Phaser.Scene {
     this.level = this.endless ? ENDLESS_LEVEL : LEVELS[this.levelIdx];
     this.rng = new Rng(this.endless ? 'infinito' : `nivel-${this.levelIdx}`);
     const save = getSave();
+    this.abilities = ABILITIES.filter((a) => abilityUnlocked(a));
+    this.abilCd = { dash: 0, sonar: 0, shield: 0 };
+    this.dashT = 0;
+    this.sonarT = 0;
+    this.sonarRing = -1;
+    this.shieldT = 0;
+    this.droneLvl = save.upgrades.drone ?? 0;
+    this.drone = null;
+    this.joyPtr = null;
     this.stats = {} as Record<UpgradeId, number>;
     for (const u of UPGRADES) this.stats[u.id] = u.value(save.upgrades[u.id]);
     this.launcherLvl = save.upgrades.launcher;
@@ -451,6 +477,11 @@ export class DiveScene extends Phaser.Scene {
     this.world3dBack = new World3D(this, 0.5);
     this.diver3d = new Diver3D(this.suitColor);
     this.world3d.scene.add(this.diver3d.root);
+    if (this.droneLvl > 0) {
+      const d = makeDroneModel();
+      this.world3d.scene.add(d.obj);
+      this.drone = { x: this.cave.boatX, y: -60, vx: 0, vy: 0, zapT: 2, zap: null, obj: d.obj, prop: d.prop };
+    }
     this.world3d.hemi.color.set(mix(this.level.biome.surface, 0xffffff, 0.55));
     this.world3d.hemi.groundColor.set(mix(this.level.biome.deep, 0x000000, 0.3));
     this.drawGoal();
@@ -501,7 +532,10 @@ export class DiveScene extends Phaser.Scene {
     // Oscuridad real: capa negra con un agujero con forma de haz de linterna (máscara invertida)
     this.dark = this.add.rectangle(0, 0, GAME_W, GAME_H, 0x000000).setOrigin(0).setScrollFactor(0).setDepth(90).setAlpha(0);
     this.lightMask = this.make.image({ x: 0, y: 0, key: 'lightbeam', add: false });
-    const mask = this.lightMask.createBitmapMask();
+    this.droneLight = this.make.image({ x: 0, y: 0, key: 'glow', add: false }).setVisible(false);
+    const lightRoot = this.make.container({ x: 0, y: 0, add: false });
+    lightRoot.add([this.lightMask, this.droneLight]);
+    const mask = lightRoot.createBitmapMask();
     mask.invertAlpha = true;
     this.dark.setMask(mask);
     this.beamFx = this.add.image(0, 0, 'lightbeam').setBlendMode(Phaser.BlendModes.ADD).setDepth(89).setTint(0xfff0c0).setAlpha(0);
@@ -511,13 +545,33 @@ export class DiveScene extends Phaser.Scene {
     this.buildHud();
     const kb = this.input.keyboard!;
     this.keys = kb.addKeys('LEFT,RIGHT,UP,DOWN,A,D,W,S,SPACE') as Record<string, Phaser.Input.Keyboard.Key>;
+    this.input.addPointer(2);
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      if (this.phase === 'aim') this.launch();
-      else if (this.phase === 'water' || this.phase === 'air') this.startJoy(p);
+      if (this.phase === 'aim') {
+        this.launch();
+        return;
+      }
+      if (this.phase !== 'water' && this.phase !== 'air') return;
+      // ¿Botón de habilidad?
+      const x = p.x / RES;
+      const y = p.y / RES;
+      if (this.phase === 'water') {
+        for (const b of this.abilBtns) {
+          if (Math.hypot(x - b.x, y - b.y) < 40) {
+            this.useAbility(b.def.id);
+            return;
+          }
+        }
+      }
+      if (!this.joyActive) this.startJoy(p);
     });
-    this.input.on('pointerup', () => {
-      this.joyActive = false;
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      if (p === this.joyPtr) {
+        this.joyActive = false;
+        this.joyPtr = null;
+      }
     });
+    for (const a of ABILITIES) kb.on(`keydown-${a.key}`, () => this.phase === 'water' && this.abilities.includes(a) && this.useAbility(a.id));
     kb.on('keydown-SPACE', () => {
       if (this.phase === 'aim') this.launch();
     });
@@ -929,6 +983,11 @@ export class DiveScene extends Phaser.Scene {
     this.meter = this.add.graphics().setScrollFactor(0).setDepth(101);
     this.minimap.setVisible(false);
     this.bossText = text(this, GAME_W / 2, GAME_H - 126, '', 20, '#ffb03a').setScrollFactor(0).setDepth(101).setVisible(false);
+    this.abilBtns = this.abilities.map((def, i) => {
+      const x = GAME_W - 56;
+      const y = GAME_H - 84 - i * 88;
+      return { def, x, y, icon: text(this, x, y, def.icon, 30, '#ffffff', false).setScrollFactor(0).setDepth(102).setVisible(false) };
+    });
   }
 
   private drawHud(): void {
@@ -994,6 +1053,45 @@ export class DiveScene extends Phaser.Scene {
         g.fillStyle(p.kind === 'chest' ? 0xffd23f : 0x7dffb0);
         g.fillRect(qx - 1.5, qy - 1.5, 3, 3);
       }
+    }
+
+    // Botones de habilidad con su recarga
+    for (const btn of this.abilBtns) {
+      const show = this.phase === 'water';
+      btn.icon.setVisible(show);
+      if (!show) continue;
+      const cd = this.abilCd[btn.def.id];
+      const full = btn.def.cd * this.abilMult();
+      const active = (btn.def.id === 'dash' && this.dashT > 0) || (btn.def.id === 'sonar' && this.sonarT > 0) || (btn.def.id === 'shield' && this.shieldT > 0);
+      g.fillStyle(0x000000, 0.45);
+      g.fillCircle(btn.x, btn.y, 36);
+      g.fillStyle(active ? 0x7dffb0 : cd > 0 ? 0x2a3a4a : 0x2e86c1, 0.9);
+      g.fillCircle(btn.x, btn.y, 32);
+      if (cd > 0) {
+        g.fillStyle(0x000000, 0.55);
+        g.slice(btn.x, btn.y, 32, -Math.PI / 2, -Math.PI / 2 + (cd / full) * Math.PI * 2, false);
+        g.fillPath();
+      }
+      g.lineStyle(3, cd > 0 ? 0x5a6a7a : 0xffffff, 0.8);
+      g.strokeCircle(btn.x, btn.y, 34);
+      btn.icon.setAlpha(cd > 0 ? 0.5 : 1);
+    }
+    // Sonar: enemigos y minas en el minimapa
+    if (this.sonarT > 0 && this.phase === 'water') {
+      const mx = GAME_W - MAP_W - 16;
+      const my = 96;
+      const cx = clamp(this.px / MAP_SCALE - MAP_W / 2, 0, Math.max(0, this.cave.W / MAP_SCALE - MAP_W));
+      const cy = clamp(this.py / MAP_SCALE - MAP_H / 2, 0, Math.max(0, this.cave.H / MAP_SCALE - MAP_H));
+      const dot = (x: number, y: number, c: number, r: number) => {
+        const qx = mx + x / MAP_SCALE - cx;
+        const qy = my + y / MAP_SCALE - cy;
+        if (qx < mx || qx > mx + MAP_W || qy < my || qy > my + MAP_H) return;
+        g.fillStyle(c, 0.6 + 0.4 * Math.sin(this.time0 * 8));
+        g.fillCircle(qx, qy, r);
+      };
+      for (const e of this.enemies) if (e.state !== 'dead') dot(e.x, e.y, 0xff4d4d, e.def.boss ? 4 : 2.5);
+      for (const m of this.mines) if (m.state !== 'gone') dot(m.x, m.y, 0xff9a2a, 2.5);
+      for (const p of this.pickups) if (!p.taken && p.kind === 'chest') dot(p.x, p.y, 0xffe066, 4);
     }
 
     // Vida del jefe
@@ -1075,6 +1173,7 @@ export class DiveScene extends Phaser.Scene {
 
   private startJoy(p: Phaser.Input.Pointer): void {
     this.joyActive = true;
+    this.joyPtr = p;
     this.joyOx = p.x / RES;
     this.joyOy = p.y / RES;
     this.joyX = 0;
@@ -1141,7 +1240,7 @@ export class DiveScene extends Phaser.Scene {
     // Entrada: joystick o teclado
     let ix = 0;
     let iy = 0;
-    const p = this.input.activePointer;
+    const p = this.joyPtr ?? this.input.activePointer;
     if (this.joyActive && p.isDown) {
       let dx = p.x / RES - this.joyOx;
       let dy = p.y / RES - this.joyOy;
@@ -1174,6 +1273,10 @@ export class DiveScene extends Phaser.Scene {
       iy /= l;
     }
 
+    if (im > 0.2) {
+      this.lastIx = ix;
+      this.lastIy = iy;
+    }
     const suit = this.stats.suit * PX_PER_M;
     const tx = ix * suit;
     const ty = im > 0.01 ? iy * suit : 8; // sin tocar nada se hunde despacio
@@ -1223,8 +1326,17 @@ export class DiveScene extends Phaser.Scene {
     this.inCurrent = nowIn;
     if (cy < 0 && this.vy + by + cy < 5 && iy > 0.3 && !this.hint.visible) this.flashHint('¡La corriente te frena!\nMejora el traje o el lanzador', 1600);
 
-    const mvx = this.vx + bx + cx;
-    const mvy = this.vy + by + cy;
+    // Acelerón: un empujón muy rápido en la dirección del joystick
+    let dvx = 0;
+    let dvy = 0;
+    if (this.dashT > 0) {
+      this.dashT -= dt;
+      dvx = Math.cos(this.dashDir) * 560;
+      dvy = Math.sin(this.dashDir) * 560;
+      if (Math.random() < 0.8) this.bubbles.explode(1, this.px - Math.cos(this.dashDir) * 20, this.py - Math.sin(this.dashDir) * 20);
+    }
+    const mvx = this.vx + bx + cx + dvx;
+    const mvy = this.vy + by + cy + dvy;
     // Subpasos para no atravesar paredes finas cuando vamos muy rápido (impulso)
     const pos = { x: this.px, y: this.py };
     const steps = Math.max(1, Math.ceil((Math.hypot(mvx, mvy) * dt) / 8));
@@ -1275,6 +1387,14 @@ export class DiveScene extends Phaser.Scene {
     this.maxDepthPx = Math.max(this.maxDepthPx, this.py);
     this.oxygen -= dt;
     this.hurtT = Math.max(0, this.hurtT - dt);
+    for (const a of ABILITIES) this.abilCd[a.id] = Math.max(0, this.abilCd[a.id] - dt);
+    this.sonarT = Math.max(0, this.sonarT - dt);
+    if (this.sonarRing >= 0) this.sonarRing = this.sonarRing + dt * 1.1 > 1 ? -1 : this.sonarRing + dt * 1.1;
+    if (this.shieldT > 0) {
+      this.shieldT -= dt;
+      if (this.shieldT <= 0) this.popShield();
+    }
+    this.updateDrone(dt);
     if (this.oxygen / this.stats.oxygen < 0.25) {
       this.lowO2Beep -= dt;
       if (this.lowO2Beep <= 0) {
@@ -1360,6 +1480,92 @@ export class DiveScene extends Phaser.Scene {
     }
   }
 
+  // ------------------------------------------------------------- habilidades
+
+  private abilMult(): number {
+    return this.stats.skills ?? 1;
+  }
+
+  private useAbility(id: AbilityId): void {
+    const def = ABILITIES.find((a) => a.id === id)!;
+    if (!this.abilities.includes(def)) return;
+    if (this.abilCd[id] > 0) {
+      audio.denied();
+      return;
+    }
+    this.abilCd[id] = def.cd * this.abilMult();
+    const dur = def.dur * (1 + ((1 - this.abilMult()) * 4) / 3); // +4 % por nivel
+    if (id === 'dash') {
+      this.dashT = def.dur;
+      this.dashDir = Math.hypot(this.lastIx, this.lastIy) > 0.2 ? Math.atan2(this.lastIy, this.lastIx) : this.facing;
+      this.boostV = Math.max(0, this.boostV * 0.5);
+      audio.dash();
+      this.cameras.main.shake(90, 0.004);
+    } else if (id === 'sonar') {
+      this.sonarT = dur;
+      this.sonarRing = 0;
+      audio.sonar();
+    } else {
+      this.shieldT = dur;
+      audio.shield();
+    }
+  }
+
+  private popShield(): void {
+    this.shieldT = 0;
+    audio.pop();
+    this.bubbles.explode(14, this.px, this.py);
+  }
+
+  private updateDrone(dt: number): void {
+    const d = this.drone;
+    if (!d) return;
+    // Sigue al buceador, un poco por detrás y por encima
+    const tx = this.px - Math.cos(this.facing) * 46;
+    const ty = this.py - 34 + Math.sin(this.time0 * 2) * 6;
+    d.vx += ((tx - d.x) * 6 - d.vx * 3.2) * dt;
+    d.vy += ((ty - d.y) * 6 - d.vy * 3.2) * dt;
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    if (Math.hypot(d.x - this.px, d.y - this.py) > 400) {
+      d.x = this.px;
+      d.y = this.py - 30;
+    }
+    // Pesca lo que tenga cerca
+    const r = droneNet(this.droneLvl);
+    for (const f of this.fishes) {
+      if (f.caught) continue;
+      if (Math.abs(f.x - d.x) < r && Math.abs(f.y - d.y) < r && Math.hypot(f.x - d.x, f.y - d.y) < r) this.catchFish(f);
+    }
+    // Aturde al enemigo más cercano
+    if (d.zap) {
+      d.zap.t -= dt;
+      if (d.zap.t <= 0) d.zap = null;
+    }
+    if (this.droneLvl >= 3) {
+      d.zapT -= dt;
+      if (d.zapT <= 0) {
+        let best: Enemy | null = null;
+        let bd = 230;
+        for (const e of this.enemies) {
+          if (e.state === 'dead' || e.state === 'hide') continue;
+          const dd = Math.hypot(e.x - d.x, e.y - d.y);
+          if (dd < bd && this.cave.lineOfSight(d.x, d.y, e.x, e.y)) {
+            bd = dd;
+            best = e;
+          }
+        }
+        if (best) {
+          d.zapT = droneZapCd(this.droneLvl);
+          d.zap = { x: best.x, y: best.y, t: 0.18 };
+          if (!best.def.boss) best.stun = Math.max(best.stun, 0.7);
+          this.damage(best, droneZapDmg(this.droneLvl));
+          audio.zap();
+        } else d.zapT = 0.4;
+      }
+    }
+  }
+
   private updateHazards(dt: number): void {
     for (const m of this.mines) {
       if (m.state === 'gone') continue;
@@ -1409,6 +1615,15 @@ export class DiveScene extends Phaser.Scene {
   }
 
   private hurt(raw: number, label: string, bite = false): void {
+    // Durante el acelerón se esquiva; el escudo absorbe un golpe
+    if (this.dashT > 0) return;
+    if (this.shieldT > 0) {
+      this.shieldT = 0;
+      this.hurtT = 0.8;
+      this.popShield();
+      this.floatText(this.px, this.py - 46, '¡Bloqueado!', '#9fe8ff', 22, 700);
+      return;
+    }
     // La armadura reduce el daño
     const seconds = Math.round(raw * this.stats.armor * 10) / 10;
     this.oxygen -= seconds;
@@ -2373,7 +2588,7 @@ export class DiveScene extends Phaser.Scene {
       if (c) {
         c.obj.visible = true;
         c.update({ ...pose, freeze: e.freeze }, dt);
-        if (e.def.ambush) setModelAlpha(c, e.revealed ? 1 : 0.16);
+        if (e.def.ambush) setModelAlpha(c, e.revealed ? 1 : this.sonarT > 0 ? 0.55 : 0.16);
       } else drawEnemy(e.def.move === 'anchored' ? this.eelG : eg, e.def, pose);
       if (e.freeze > 0) {
         // Bloque de hielo alrededor
@@ -2418,6 +2633,52 @@ export class DiveScene extends Phaser.Scene {
     if (this.phase === 'water') {
       dg.lineStyle(1.5, 0xffffff, 0.18);
       dg.strokeCircle(this.px, this.py, this.stats.net);
+    }
+    // Escudo de burbujas
+    if (this.shieldT > 0) {
+      const blink = this.shieldT < 1 && Math.floor(t * 10) % 2 === 0;
+      const rr = 34 + Math.sin(t * 6) * 2;
+      dg.fillStyle(0x9fe8ff, blink ? 0.05 : 0.14);
+      dg.fillCircle(this.px, this.py, rr);
+      dg.lineStyle(2.5, 0xdffcff, blink ? 0.3 : 0.75);
+      dg.strokeCircle(this.px, this.py, rr);
+      dg.fillStyle(0xffffff, 0.6);
+      dg.fillEllipse(this.px - rr * 0.4, this.py - rr * 0.5, 10, 6);
+    }
+    // Onda del sonar
+    if (this.sonarRing >= 0) {
+      const rr = this.sonarRing * 620;
+      dg.lineStyle(4, 0x7dffb0, 0.6 * (1 - this.sonarRing));
+      dg.strokeCircle(this.px, this.py, rr);
+      dg.lineStyle(2, 0x7dffb0, 0.3 * (1 - this.sonarRing));
+      dg.strokeCircle(this.px, this.py, rr * 0.8);
+    }
+    // Dron compañero
+    const dr = this.drone;
+    if (dr) {
+      const show = this.phase !== 'aim';
+      dr.obj.visible = show;
+      if (!show) {
+        dr.x = this.px;
+        dr.y = this.py - 40;
+      }
+      dr.obj.position.set(dr.x, -dr.y, 6);
+      const face = Math.cos(this.facing) >= 0 ? 0 : Math.PI;
+      dr.obj.rotation.set(0, face, clamp(dr.vy * -0.002, -0.4, 0.4) * (face ? -1 : 1));
+      dr.prop.rotation.x += dt * 40;
+      this.glow(dr.x + Math.cos(face) * 16, dr.y, 14, 0xfff0a0, 0.2 + dark * 0.4);
+      if (dark > 0.05 && show) this.droneLight.setVisible(true).setPosition(dr.x, dr.y).setScale(1.8 + this.droneLvl * 0.05);
+      else this.droneLight.setVisible(false);
+      if (dr.zap) {
+        dg.lineStyle(3, 0x9ff0ff, 0.9);
+        dg.beginPath();
+        dg.moveTo(dr.x, dr.y);
+        for (let k = 1; k <= 5; k++) {
+          const f = k / 5;
+          dg.lineTo(dr.x + (dr.zap.x - dr.x) * f + (k < 5 ? (Math.random() - 0.5) * 16 : 0), dr.y + (dr.zap.y - dr.y) * f + (k < 5 ? (Math.random() - 0.5) * 16 : 0));
+        }
+        dg.strokePath();
+      }
     }
 
     // Efectos: arpones y rayos

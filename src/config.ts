@@ -38,7 +38,7 @@ const OCEANS_COUNT = 5;
 
 // ------------------------------------------------------------------ mejoras
 
-export type UpgradeId = 'suit' | 'oxygen' | 'launcher' | 'net' | 'light' | 'armor' | 'ammo';
+export type UpgradeId = 'suit' | 'oxygen' | 'launcher' | 'net' | 'light' | 'armor' | 'skills' | 'drone' | 'ammo';
 
 export interface UpgradeDef {
   id: UpgradeId;
@@ -83,6 +83,48 @@ export const UPGRADES: UpgradeDef[] = [
     value: (l) => 1 - 0.015 * l,
     describe: (l) => `−${Math.round(1.5 * l)}% daño`,
   },
+  {
+    id: 'skills', name: 'Habilidades', icon: '⚡', desc: 'Recarga', maxLevel: 15, baseCost: 60, growth: 1.17,
+    value: (l) => 1 - 0.03 * l,
+    describe: (l) => `−${3 * l}% (duran +${4 * l}%)`,
+  },
+  {
+    id: 'drone', name: 'Dron compañero', icon: '🛸', desc: 'Ayudante', maxLevel: 20, baseCost: 120, growth: 1.14,
+    value: (l) => l,
+    describe: (l) => droneDesc(l),
+  },
+];
+
+export function droneDesc(l: number): string {
+  if (l <= 0) return 'sin dron';
+  const parts = [`red ${droneNet(l)}`];
+  if (l >= 3) parts.push(`rayo ${droneZapCd(l).toFixed(1)} s`);
+  else parts.push('rayo en Nv 3');
+  return parts.join(' · ');
+}
+export const droneNet = (l: number) => 34 + 4 * l;
+export const droneZapCd = (l: number) => Math.max(1.2, 4.6 - 0.17 * l);
+export const droneZapDmg = (l: number) => Math.round((0.3 + 0.06 * l) * 10) / 10;
+
+// ---------------------------------------------------------------- habilidades
+
+export type AbilityId = 'dash' | 'sonar' | 'shield';
+
+export interface AbilityDef {
+  id: AbilityId;
+  name: string;
+  icon: string;
+  cd: number; // recarga (s)
+  dur: number; // duración del efecto (s)
+  unlockLevel: number; // índice de nivel (modo niveles)
+  unlockDepth: number; // récord necesario (modo infinito)
+  key: string;
+}
+
+export const ABILITIES: AbilityDef[] = [
+  { id: 'dash', name: 'Acelerón', icon: '💨', cd: 5, dur: 0.35, unlockLevel: 0, unlockDepth: 0, key: 'Z' },
+  { id: 'sonar', name: 'Sonar', icon: '📡', cd: 14, dur: 6, unlockLevel: 4, unlockDepth: 200, key: 'X' },
+  { id: 'shield', name: 'Escudo de burbujas', icon: '🫧', cd: 18, dur: 5, unlockLevel: 9, unlockDepth: 500, key: 'C' },
 ];
 
 export function upgradeCost(def: UpgradeDef, lvl: number): number {

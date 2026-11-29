@@ -229,6 +229,25 @@ class AudioEngine {
     this.noise(0.8, 0.12, 300, 1200, 'bandpass');
   }
 
+  dash(): void {
+    this.noise(0.35, 0.35, 600, 4000, 'bandpass');
+    this.tone(260, 0.2, 'triangle', 0.12, 0, 700);
+  }
+
+  sonar(): void {
+    this.tone(1400, 0.6, 'sine', 0.18, 0, 1300);
+    this.tone(1400, 0.5, 'sine', 0.06, 0.45, 1300);
+  }
+
+  shield(): void {
+    for (let i = 0; i < 5; i++) this.tone(400 + i * 120, 0.12, 'sine', 0.12, i * 0.04, 600 + i * 150);
+  }
+
+  pop(): void {
+    this.noise(0.12, 0.3, 3000, 800, 'bandpass');
+    this.tone(700, 0.08, 'sine', 0.12, 0, 300);
+  }
+
   lowO2(): void {
     this.tone(880, 0.08, 'square', 0.07);
   }

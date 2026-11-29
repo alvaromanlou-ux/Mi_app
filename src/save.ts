@@ -1,4 +1,4 @@
-import { ENDLESS_DARK_M, LIGHT_UNLOCK_LEVEL, Quality, UpgradeId, WeaponKind, WeaponStat } from './config';
+import { AbilityDef, ENDLESS_DARK_M, LIGHT_UNLOCK_LEVEL, Quality, UpgradeId, WeaponKind, WeaponStat } from './config';
 
 export type GameMode = 'levels' | 'endless';
 
@@ -27,7 +27,7 @@ const OLD_KEY = 'hasta-el-fondo-save-v3';
 function freshProfile(): Omit<SaveData, 'muted'> {
   return {
     coins: 0,
-    upgrades: { suit: 0, oxygen: 0, launcher: 0, net: 0, light: 0, armor: 0, ammo: 0 },
+    upgrades: { suit: 0, oxygen: 0, launcher: 0, net: 0, light: 0, armor: 0, skills: 0, drone: 0, ammo: 0 },
     unlocked: 0,
     level: 0,
     best: [],
@@ -126,4 +126,9 @@ export function persist(): void {
   } catch {
     // ignorar
   }
+}
+
+export function abilityUnlocked(a: AbilityDef): boolean {
+  const s = getSave();
+  return getMode() === 'endless' ? (s.best[0] ?? 0) >= a.unlockDepth : s.unlocked >= a.unlockLevel;
 }

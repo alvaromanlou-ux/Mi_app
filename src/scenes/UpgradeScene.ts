@@ -33,22 +33,22 @@ export class UpgradeScene extends Phaser.Scene {
     void getMode;
 
     UPGRADES.forEach((def, i) => {
-      const y = 220 + i * 104;
+      const y = 196 + i * 86;
       const card = this.add.graphics();
       card.fillStyle(0x0c2c52, 0.92);
-      card.fillRoundedRect(24, y - 45, GAME_W - 48, 90, 18);
+      card.fillRoundedRect(24, y - 39, GAME_W - 48, 78, 16);
       card.fillStyle(0xffffff, 0.05);
-      card.fillRoundedRect(30, y - 40, GAME_W - 60, 34, 14);
+      card.fillRoundedRect(30, y - 35, GAME_W - 60, 28, 12);
       card.lineStyle(2, 0x5cc8ff, 0.35);
-      card.strokeRoundedRect(24, y - 45, GAME_W - 48, 90, 18);
+      card.strokeRoundedRect(24, y - 39, GAME_W - 48, 78, 16);
 
-      text(this, 64, y - 4, def.icon, 34, '#ffffff', false);
-      const name = text(this, 102, y - 26, '', 21).setOrigin(0, 0.5);
-      const effect = text(this, 102, y - 3, '', 15, '#bfe9ff', false).setOrigin(0, 0.5);
-      const next = text(this, 102, y + 17, '', 14, '#7dffb0', false).setOrigin(0, 0.5);
+      text(this, 62, y - 2, def.icon, 30, '#ffffff', false);
+      const name = text(this, 100, y - 21, '', 19).setOrigin(0, 0.5);
+      const effect = text(this, 100, y - 1, '', 14, '#bfe9ff', false).setOrigin(0, 0.5);
+      const next = text(this, 100, y + 17, '', 13, '#7dffb0', false).setOrigin(0, 0.5);
       const pips = this.add.graphics();
 
-      const btn: Button = button(this, GAME_W - 98, y - 4, 124, 54, '', 0x2ecc71, () => {
+      const btn: Button = button(this, GAME_W - 94, y - 4, 120, 48, '', 0x2ecc71, () => {
         const lvl = save.upgrades[def.id];
         const cost = upgradeCost(def, lvl);
         if (def.id === 'light' && !lightUnlocked()) {
@@ -85,10 +85,10 @@ export class UpgradeScene extends Phaser.Scene {
         next.setText(maxed ? '¡Al máximo!' : `→ ${def.describe(lvl + 1)}`);
         pips.clear();
         pips.fillStyle(0x000000, 0.35);
-        pips.fillRoundedRect(40, y + 33, GAME_W - 80, 4, 2);
+        pips.fillRoundedRect(40, y + 31, GAME_W - 80, 4, 2);
         if (lvl > 0) {
           pips.fillStyle(0x7dffb0);
-          pips.fillRoundedRect(40, y + 33, Math.max(4, ((GAME_W - 80) * lvl) / def.maxLevel), 4, 2);
+          pips.fillRoundedRect(40, y + 31, Math.max(4, ((GAME_W - 80) * lvl) / def.maxLevel), 4, 2);
         }
         if (maxed) {
           btn.label.setText('MAX');

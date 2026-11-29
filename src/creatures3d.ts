@@ -749,3 +749,31 @@ export function makeEnemyModel(def: EnemyDef): Model3D | null {
 export function makeFishSquid(def: FishDef): Model3D {
   return new CephalopodModel(def.len, def.h, def.top, def.belly, true);
 }
+
+/** Dron compañero: cuerpo redondo, cúpula, foco y hélice. */
+export function makeDroneModel(): { obj: THREE.Group; prop: THREE.Mesh; lamp: THREE.MeshToonMaterial } {
+  const obj = new THREE.Group();
+  const body = new THREE.Mesh(
+    merge([
+      sphereGeo(9, 0xffb03a, [0, 0, 0], 2),
+      sphereGeo(6, 0x9fe8ff, [0, 5, 0], 2),
+      cylGeo(2.2, 2.2, 8, 0x4a5058, [-10, 0, 0]),
+    ]),
+    vcMat(),
+  );
+  addRim(body.material as THREE.MeshToonMaterial, undefined, 'drone');
+  obj.add(body);
+  const lampMat = vcMat({ emissive: new THREE.Color(0xfff0a0), emissiveIntensity: 1 });
+  const lamp = new THREE.Mesh(sphereGeo(3, 0xffffff, [0, 0, 0], 1), lampMat);
+  lamp.position.set(9, -1, 0);
+  obj.add(lamp);
+  const blade = new THREE.BoxGeometry(1.2, 18, 3);
+  blade.deleteAttribute('uv');
+  paint(blade, () => col(0x2a2e34));
+  const prop = new THREE.Mesh(blade.toNonIndexed(), vcMat());
+  prop.position.set(-14, 0, 0);
+  obj.add(prop);
+  obj.traverse((o) => (o.frustumCulled = false));
+  obj.scale.setScalar(1.6);
+  return { obj, prop, lamp: lampMat };
+}
