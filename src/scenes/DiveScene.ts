@@ -65,6 +65,7 @@ interface Enemy {
   angle: number;
   phase: number;
   hp: number;
+  maxHp: number;
   state: EState;
   t: number;
   homeX: number;
@@ -230,6 +231,8 @@ export class DiveScene extends Phaser.Scene {
   private currentG!: Phaser.GameObjects.Graphics;
   private pickupG!: Phaser.GameObjects.Graphics;
   private fishG!: Phaser.GameObjects.Graphics;
+  private shadowG!: Phaser.GameObjects.Graphics;
+  private bokeh!: Phaser.GameObjects.Particles.ParticleEmitter;
   private enemyG!: Phaser.GameObjects.Graphics;
   private diverG!: Phaser.GameObjects.Graphics;
   private fxG!: Phaser.GameObjects.Graphics;
@@ -241,7 +244,9 @@ export class DiveScene extends Phaser.Scene {
   private caustics!: Phaser.GameObjects.TileSprite;
   private caustics2!: Phaser.GameObjects.TileSprite;
   private rays: Phaser.GameObjects.Image[] = [];
-  private dark!: Phaser.GameObjects.Image;
+  private dark!: Phaser.GameObjects.Rectangle;
+  private lightMask!: Phaser.GameObjects.Image;
+  private beamFx!: Phaser.GameObjects.Image;
   private bubbles!: Phaser.GameObjects.Particles.ParticleEmitter;
   private snow!: Phaser.GameObjects.Particles.ParticleEmitter;
   private boat!: Phaser.GameObjects.Container;
@@ -342,6 +347,7 @@ export class DiveScene extends Phaser.Scene {
     this.decorG = this.add.graphics().setDepth(2);
     this.currentG = this.add.graphics().setDepth(3);
     this.pickupG = this.add.graphics().setDepth(10);
+    this.shadowG = this.add.graphics().setDepth(9);
     this.fishG = this.add.graphics().setDepth(11);
     this.enemyG = this.add.graphics().setDepth(13);
     this.diverG = this.add.graphics().setDepth(20);
@@ -377,8 +383,30 @@ export class DiveScene extends Phaser.Scene {
       emitting: false,
     });
     this.snow.setDepth(15);
+    // Destellos desenfocados en primer plano (profundidad de campo)
+    this.bokeh = this.add.particles(0, 0, 'glow', {
+      x: { min: 0, max: GAME_W },
+      y: { min: 0, max: GAME_H },
+      speedY: { min: -14, max: -4 },
+      speedX: { min: -6, max: 6 },
+      scale: { min: 0.25, max: 0.9 },
+      alpha: { start: 0.1, end: 0 },
+      lifespan: 6000,
+      frequency: 280,
+      tint: mix(this.level.biome.surface, 0xffffff, 0.6),
+      blendMode: Phaser.BlendModes.ADD,
+      emitting: false,
+    });
+    this.bokeh.setDepth(30);
 
-    this.dark = this.add.image(0, 0, 'vignette').setDepth(90).setAlpha(0);
+    // Oscuridad real: capa negra con un agujero con forma de haz de linterna (máscara invertida)
+    this.dark = this.add.rectangle(0, 0, GAME_W, GAME_H, 0x000000).setOrigin(0).setScrollFactor(0).setDepth(90).setAlpha(0);
+    this.lightMask = this.make.image({ x: 0, y: 0, key: 'lightbeam', add: false });
+    const mask = this.lightMask.createBitmapMask();
+    mask.invertAlpha = true;
+    this.dark.setMask(mask);
+    this.beamFx = this.add.image(0, 0, 'lightbeam').setBlendMode(Phaser.BlendModes.ADD).setDepth(89).setTint(0xfff0c0).setAlpha(0);
+    this.add.image(0, 0, 'screenVig').setOrigin(0).setScrollFactor(0).setDisplaySize(GAME_W, GAME_H).setDepth(88);
     cam.setScroll(this.cave.boatX - GAME_W / 2, -GAME_H * 0.62);
 
     this.buildHud();
@@ -667,7 +695,7 @@ export class DiveScene extends Phaser.Scene {
 
   private spawnEnemy(def: EnemyDef, x: number, y: number, a: { x: number; y: number; nx: number; ny: number } | null): void {
     const e: Enemy = {
-      def, x, y, vx: 0, vy: 0, angle: this.rng.chance(0.5) ? 0 : Math.PI, phase: this.rng.range(0, 6), hp: def.hp,
+      def, x, y, vx: 0, vy: 0, angle: this.rng.chance(0.5) ? 0 : Math.PI, phase: this.rng.range(0, 6), hp: Math.round(def.hp * this.level.enemyHp * 10) / 10, maxHp: Math.round(def.hp * this.level.enemyHp * 10) / 10,
       state: def.kind === 'eel' ? 'hide' : 'patrol', t: 0, homeX: x, homeY: y, tx: x, ty: y, mouth: 0, flash: 0, extend: 0,
       ldx: 0, ldy: 0, ax: 0, ay: 0, anx: 0, any: 0, reach: 0, lostT: 0, stun: 0, freeze: 0,
     };
@@ -775,7 +803,7 @@ export class DiveScene extends Phaser.Scene {
       g.fillStyle(0x000000, 0.5);
       g.fillRoundedRect(40, GAME_H - 108, bw, 18, 9);
       g.fillStyle(0xff5a3a);
-      g.fillRoundedRect(42, GAME_H - 106, Math.max(10, (bw - 4) * clamp(b.hp / b.def.hp, 0, 1)), 14, 7);
+      g.fillRoundedRect(42, GAME_H - 106, Math.max(10, (bw - 4) * clamp(b.hp / b.maxHp, 0, 1)), 14, 7);
     } else {
       this.bossText.setVisible(false);
     }
@@ -824,6 +852,7 @@ export class DiveScene extends Phaser.Scene {
     audio.splash();
     audio.boost();
     this.snow.start();
+    this.bokeh.start();
     this.bubbles.explode(20, this.px, 10);
     if (this.levelIdx === 0) this.flashHint('Arrastra el dedo para nadar\nen cualquier dirección', 3000);
   }
@@ -1068,9 +1097,14 @@ export class DiveScene extends Phaser.Scene {
     const depthF = this.py / this.cave.goalPx;
     if (this.level.darkness > 0) {
       const f = clamp(depthF * 1.6, 0, 1);
-      const ox = Math.cos(this.facing) * 30;
-      const oy = Math.sin(this.facing) * 30;
-      this.dark.setPosition(this.px + ox, this.py + oy).setScale(1.55 * this.stats.light).setAlpha(this.level.darkness * f);
+      const a = this.level.darkness * f;
+      // El haz sale de la cabeza y se alarga con la mejora de linterna
+      const sc = 0.45 + (this.stats.light - 1) * 0.55;
+      const hx = this.px + Math.cos(this.facing) * 20;
+      const hy = this.py + Math.sin(this.facing) * 20;
+      this.dark.setAlpha(a);
+      this.lightMask.setPosition(hx, hy).setRotation(this.facing).setScale(sc);
+      this.beamFx.setPosition(hx, hy).setRotation(this.facing).setScale(sc).setAlpha(a * 0.12);
     }
     audio.setDepth(depthF);
 
@@ -1251,7 +1285,7 @@ export class DiveScene extends Phaser.Scene {
           tvx = Math.cos(e.phase * 0.1) * def.speed;
           tvy = Math.sin(e.phase * 0.13) * def.speed * 0.5;
         }
-        if (active && this.hurtT <= 0 && dist < def.r + DIVER_R) this.hurt(def.damage, `¡${def.name}!`);
+        if (active && this.hurtT <= 0 && dist < def.r + DIVER_R) this.hurt(def.damage * this.level.enemyDmg, `¡${def.name}!`);
       } else {
         switch (e.state) {
           case 'patrol': {
@@ -1302,7 +1336,7 @@ export class DiveScene extends Phaser.Scene {
                 // Descarga eléctrica alrededor de la raya
                 audio.zap();
                 this.blasts.push({ x: e.x, y: e.y, r: def.attackR * 1.15, life: 0.35, color: 0x9ff7ff });
-                if (dist < def.attackR * 1.15 && this.hurtT <= 0) this.hurt(def.damage, '¡Descarga!');
+                if (dist < def.attackR * 1.15 && this.hurtT <= 0) this.hurt(def.damage * this.level.enemyDmg, '¡Descarga!');
                 e.state = 'recover';
                 e.t = 1.4;
               } else {
@@ -1326,7 +1360,7 @@ export class DiveScene extends Phaser.Scene {
             const mx = e.x + Math.cos(e.angle) * reach;
             const my = e.y + Math.sin(e.angle) * reach;
             if (Math.hypot(mx - this.px, my - this.py) < 26 + DIVER_R + (def.boss ? 14 : 0) && this.hurtT <= 0) {
-              this.hurt(def.damage, `¡${def.name}!`, true);
+              this.hurt(def.damage * this.level.enemyDmg, `¡${def.name}!`, true);
               e.mouth = 0;
               e.state = 'recover';
               e.t = 1.3;
@@ -1428,7 +1462,7 @@ export class DiveScene extends Phaser.Scene {
       const hx = e.ax + Math.cos(ta) * e.reach;
       const hy = e.ay + Math.sin(ta) * e.reach;
       if (Math.hypot(hx - this.px, hy - this.py) < 22 + DIVER_R && this.hurtT <= 0) {
-        this.hurt(e.def.damage, '¡Morena!', true);
+        this.hurt(e.def.damage * this.level.enemyDmg, '¡Morena!', true);
         e.state = 'recover';
         e.t = 0.9;
       } else if (e.t <= 0) {
@@ -1831,6 +1865,19 @@ export class DiveScene extends Phaser.Scene {
       }
     }
 
+    // Sombras suaves bajo las criaturas
+    const sg = this.shadowG;
+    sg.clear();
+    const shadow = (x: number, y: number, w: number, h: number) => {
+      for (let k = 3; k >= 1; k--) {
+        sg.fillStyle(0x000000, 0.07);
+        sg.fillEllipse(x + 6, y + h * 0.9 + 10, (w * (0.6 + k * 0.2)), h * (0.45 + k * 0.15));
+      }
+    };
+    for (const f of this.fishes) if (!f.caught && vis(f.x, f.y, 40)) shadow(f.x, f.y, f.def.len, f.def.h);
+    for (const e of this.enemies) if (e.state !== 'dead' && e.def.move !== 'anchored' && vis(e.x, e.y, 120)) shadow(e.x, e.y, e.def.len * 0.9, e.def.h);
+    if (this.phase === 'water') shadow(this.px, this.py, 56, 22);
+
     // Peces y medusas
     const fg = this.fishG;
     fg.clear();
@@ -1888,6 +1935,12 @@ export class DiveScene extends Phaser.Scene {
         x: this.px, y: this.py, angle: this.facing, kick: this.kick, kickAmp: this.kickAmp, weapon: this.weapon, ammo: this.ammo,
         aim: this.aim, slash: this.slash, flash: this.flash, suit: this.suitColor, boost: clamp(this.boostV / 300, 0, 1),
       });
+    }
+    // Lámpara del casco en la oscuridad
+    if (dark > 0.2) {
+      const lx = this.px + Math.cos(this.facing) * 24;
+      const ly = this.py + Math.sin(this.facing) * 24;
+      this.glow(lx, ly, 26, 0xfff0c0, 0.35 + dark * 0.3);
     }
     // Red de pesca: un círculo sutil
     if (this.phase === 'water') {
@@ -1960,6 +2013,7 @@ export class DiveScene extends Phaser.Scene {
 
     // Nieve marina en la vista actual
     this.snow.setPosition(left, top);
+    this.bokeh.setPosition(left, top);
 
   }
 

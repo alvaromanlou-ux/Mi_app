@@ -26,6 +26,17 @@ Cada océano tiene su paleta, peces, enemigos, armas y peligros. El nivel 12 de 
 | 🌋 Océano Volcánico | Isópodo gigante, raya, tiburón duende, martillo, serpiente | Ballesta, tridente, hielo, torpedo | Fumarolas | Serpiente de magma |
 | 🦑 Abismo Eterno | Rape gigante, tiburón duende, calamar gigante, serpiente, plesiosaurio | Todas | Oscuridad | Kraken |
 
+## Dificultad
+La curva es continua: el nivel 1 de cada océano equivale aproximadamente al nivel 10 del anterior
+(un pequeño respiro tras el jefe, nunca volver al principio). Las metas van de 70 m a 1150 m,
+y en cada océano los enemigos tienen más vida (×1 → ×2,2) y hacen más daño (×1 → ×1,7).
+Las monedas se multiplican según la dificultad real del nivel.
+
+## Linterna
+Desde el Mar de Hielo los niveles profundos son oscuros de verdad: solo ves lo que ilumina el haz
+de la linterna (en la dirección en que nadas) y lo que brilla por sí mismo. La mejora alarga el haz.
+En el taller está bloqueada hasta llegar al Mar de Hielo.
+
 ## Armas
 Se ven en las manos del buceador y apuntan solas al enemigo más cercano. El cuchillo siempre está disponible.
 - **Fusil de arpones**, **arpón triple** (abanico), **ballesta perforante** (atraviesa enemigos),

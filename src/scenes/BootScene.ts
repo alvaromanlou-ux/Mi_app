@@ -232,6 +232,41 @@ export class BootScene extends Phaser.Scene {
     c.fillRect(0, 0, 1024, 1024);
     v.refresh();
 
+    // Haz de la linterna: halo alrededor del buceador + cono hacia delante (eje +X)
+    const lb = this.textures.createCanvas('lightbeam', 1024, 1024)!;
+    const lc = lb.getContext();
+    lc.globalCompositeOperation = 'lighter';
+    const halo = lc.createRadialGradient(512, 512, 0, 512, 512, 190);
+    halo.addColorStop(0, 'rgba(255,255,255,1)');
+    halo.addColorStop(0.45, 'rgba(255,255,255,0.85)');
+    halo.addColorStop(1, 'rgba(255,255,255,0)');
+    lc.fillStyle = halo;
+    lc.fillRect(0, 0, 1024, 1024);
+    for (let k = 0; k < 7; k++) {
+      const half = 0.16 + k * 0.05;
+      const cone = lc.createRadialGradient(512, 512, 20, 512, 512, 500);
+      cone.addColorStop(0, 'rgba(255,255,255,0.2)');
+      cone.addColorStop(0.7, 'rgba(255,255,255,0.12)');
+      cone.addColorStop(1, 'rgba(255,255,255,0)');
+      lc.fillStyle = cone;
+      lc.beginPath();
+      lc.moveTo(512, 512);
+      lc.arc(512, 512, 500, -half, half);
+      lc.closePath();
+      lc.fill();
+    }
+    lb.refresh();
+
+    // Viñeta suave de pantalla (aspecto más cinematográfico)
+    const sv = this.textures.createCanvas('screenVig', 270, 480)!;
+    const sc = sv.getContext();
+    const sg = sc.createRadialGradient(135, 240, 120, 135, 240, 300);
+    sg.addColorStop(0, 'rgba(0,0,0,0)');
+    sg.addColorStop(1, 'rgba(0,0,0,0.55)');
+    sc.fillStyle = sg;
+    sc.fillRect(0, 0, 270, 480);
+    sv.refresh();
+
     // Brillo suave
     const gl = this.textures.createCanvas('glow', 128, 128)!;
     const gc = gl.getContext();

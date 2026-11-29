@@ -10,6 +10,7 @@ export const RES = typeof window !== 'undefined' && window.devicePixelRatio >= 1
 export const PX_PER_M = 10;
 
 export const LEVELS_PER_OCEAN = 12;
+const OCEANS_COUNT = 5;
 
 // ------------------------------------------------------------------ mejoras
 
@@ -304,7 +305,7 @@ export const OCEANS: Ocean[] = [
       { kind: 'eel', from: 8, per100m: 1 },
     ],
     weapons: [{ kind: 'speargun', from: 4 }, { kind: 'bubble', from: 7 }],
-    boss: 'tiger', jellyColors: [0xe27bff, 0xff9ad5, 0x9ad0ff], hazards: {}, dark: [0, 0.2], depthMult: 1,
+    boss: 'tiger', jellyColors: [0xe27bff, 0xff9ad5, 0x9ad0ff], hazards: {}, dark: [0, 0], depthMult: 1,
   },
   {
     name: 'Océano Esmeralda', desc: 'Bosques de kelp gigante y rocas templadas', icon: '🌿',
@@ -314,13 +315,13 @@ export const OCEANS: Ocean[] = [
     ],
     enemies: [
       { kind: 'eel', from: 0, per100m: 1 },
-      { kind: 'crab', from: 2, per100m: 1 },
-      { kind: 'ray', from: 4, per100m: 0.7 },
-      { kind: 'hammer', from: 6, per100m: 0.7 },
-      { kind: 'swordfish', from: 8, per100m: 0.5 },
+      { kind: 'crab', from: 0, per100m: 1 },
+      { kind: 'ray', from: 2, per100m: 0.7 },
+      { kind: 'hammer', from: 4, per100m: 0.7 },
+      { kind: 'swordfish', from: 7, per100m: 0.5 },
     ],
     weapons: [{ kind: 'speargun', from: 0 }, { kind: 'triple', from: 3 }, { kind: 'crossbow', from: 7 }],
-    boss: 'octoBoss', jellyColors: [0xffc27a, 0xff9ad5, 0x9affd0], hazards: {}, dark: [0.15, 0.5], depthMult: 1.3,
+    boss: 'octoBoss', jellyColors: [0xffc27a, 0xff9ad5, 0x9affd0], hazards: {}, dark: [0, 0.25], depthMult: 1.3,
   },
   {
     name: 'Mar de Hielo', desc: 'Grietas de hielo bajo la banquisa polar', icon: '🧊',
@@ -330,12 +331,12 @@ export const OCEANS: Ocean[] = [
     ],
     enemies: [
       { kind: 'seal', from: 0, per100m: 1 },
-      { kind: 'narwhal', from: 3, per100m: 0.6 },
-      { kind: 'orca', from: 6, per100m: 0.5 },
-      { kind: 'white', from: 9, per100m: 0.4 },
+      { kind: 'narwhal', from: 1, per100m: 0.6 },
+      { kind: 'orca', from: 4, per100m: 0.5 },
+      { kind: 'white', from: 8, per100m: 0.4 },
     ],
     weapons: [{ kind: 'speargun', from: 0 }, { kind: 'ice', from: 2 }, { kind: 'crossbow', from: 5 }, { kind: 'triple', from: 8 }],
-    boss: 'orcaBoss', jellyColors: [0xbff4ff, 0xe0f0ff, 0x9ad0ff], hazards: { icicles: true }, dark: [0.15, 0.6], depthMult: 1.6,
+    boss: 'orcaBoss', jellyColors: [0xbff4ff, 0xe0f0ff, 0x9ad0ff], hazards: { icicles: true }, dark: [0.4, 0.72], depthMult: 1.6,
   },
   {
     name: 'Océano Volcánico', desc: 'Chimeneas ardientes y roca de lava', icon: '🌋',
@@ -345,13 +346,13 @@ export const OCEANS: Ocean[] = [
     ],
     enemies: [
       { kind: 'isopod', from: 0, per100m: 0.9 },
-      { kind: 'ray', from: 1, per100m: 0.6 },
-      { kind: 'goblin', from: 3, per100m: 0.6 },
-      { kind: 'hammer', from: 5, per100m: 0.5 },
-      { kind: 'serpent', from: 7, per100m: 0.5 },
+      { kind: 'ray', from: 0, per100m: 0.6 },
+      { kind: 'goblin', from: 2, per100m: 0.6 },
+      { kind: 'hammer', from: 4, per100m: 0.5 },
+      { kind: 'serpent', from: 6, per100m: 0.5 },
     ],
     weapons: [{ kind: 'crossbow', from: 0 }, { kind: 'trident', from: 2 }, { kind: 'ice', from: 4 }, { kind: 'torpedo', from: 7 }],
-    boss: 'serpentBoss', jellyColors: [0xff9a5a, 0xffd27a, 0xff6a8a], hazards: { vents: true }, dark: [0.45, 0.8], depthMult: 1.9,
+    boss: 'serpentBoss', jellyColors: [0xff9a5a, 0xffd27a, 0xff6a8a], hazards: { vents: true }, dark: [0.7, 0.86], depthMult: 1.9,
   },
   {
     name: 'Abismo Eterno', desc: 'La oscuridad absoluta y sus monstruos', icon: '🦑',
@@ -361,13 +362,13 @@ export const OCEANS: Ocean[] = [
     ],
     enemies: [
       { kind: 'angler', from: 0, per100m: 0.9 },
-      { kind: 'goblin', from: 2, per100m: 0.6 },
-      { kind: 'squid', from: 4, per100m: 0.5 },
-      { kind: 'serpent', from: 6, per100m: 0.4 },
-      { kind: 'plesio', from: 8, per100m: 0.25 },
+      { kind: 'goblin', from: 0, per100m: 0.6 },
+      { kind: 'squid', from: 2, per100m: 0.5 },
+      { kind: 'serpent', from: 4, per100m: 0.4 },
+      { kind: 'plesio', from: 7, per100m: 0.25 },
     ],
     weapons: [{ kind: 'crossbow', from: 0 }, { kind: 'trident', from: 0 }, { kind: 'torpedo', from: 3 }, { kind: 'ice', from: 5 }, { kind: 'bubble', from: 6 }],
-    boss: 'kraken', jellyColors: [0x7affd0, 0x9ff0ff, 0xd08aff], hazards: {}, dark: [0.8, 0.95], depthMult: 2.2,
+    boss: 'kraken', jellyColors: [0x7affd0, 0x9ff0ff, 0xd08aff], hazards: {}, dark: [0.86, 0.96], depthMult: 2.2,
   },
 ];
 
@@ -389,6 +390,8 @@ export interface LevelDef {
   coinMult: number;
   reward: number;
   boss: EnemyKind | null;
+  enemyHp: number; // multiplicador de vida de los enemigos
+  enemyDmg: number; // multiplicador del daño que hacen
   cave: {
     openness: number;
     noiseScale: number;
@@ -412,6 +415,13 @@ export interface LevelDef {
   hazards: { vents: number; icicles: number }; // por cada 100 m
 }
 
+/** Niveles "virtuales" que avanza cada océano: 9,5 → el nivel 1 equivale al ~10 del anterior. */
+export const OCEAN_STEP = 9.5;
+const V_MAX = (OCEANS_COUNT - 1) * OCEAN_STEP + LEVELS_PER_OCEAN - 1;
+
+/** La linterna se desbloquea al llegar al primer océano oscuro (Mar de Hielo). */
+export const LIGHT_UNLOCK_LEVEL = 2 * LEVELS_PER_OCEAN;
+
 const SUFFIX = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 
 function buildLevels(): LevelDef[] {
@@ -420,9 +430,12 @@ function buildLevels(): LevelDef[] {
     for (let i = 0; i < LEVELS_PER_OCEAN; i++) {
       const g = o * LEVELS_PER_OCEAN + i;
       const t = i / (LEVELS_PER_OCEAN - 1);
-      const d = g / (OCEANS.length * LEVELS_PER_OCEAN - 1); // dificultad global 0..1
+      // Dificultad continua: cada océano empieza a la altura del nivel ~10 del anterior,
+      // con un pequeño respiro tras el jefe, nunca volviendo al principio.
+      const v = o * OCEAN_STEP + i;
+      const d = v / V_MAX; // 0..1
       const biome = oc.biomes[Math.min(oc.biomes.length - 1, Math.floor(t * oc.biomes.length))];
-      const goalM = Math.round(((70 + i * 40) * oc.depthMult) / 10) * 10;
+      const goalM = Math.round((70 + v * 22) / 10) * 10;
       const boss = i === LEVELS_PER_OCEAN - 1 ? oc.boss : null;
       const icy = biome.decor === 'ice';
       out.push({
@@ -432,33 +445,35 @@ function buildLevels(): LevelDef[] {
         name: boss ? `${biome.name}: ${ENEMIES[boss].name}` : `${biome.name} ${SUFFIX[i]}`,
         biome,
         goalM,
-        worldW: Math.round(900 + t * 450 + o * 100),
-        coinMult: +(1 + g * 0.2 + g * g * 0.006).toFixed(2),
-        reward: Math.round(100 * Math.pow(1.12, g)),
+        worldW: Math.round(900 + d * 800),
+        coinMult: +(1 + v * 0.25 + v * v * 0.008).toFixed(2),
+        reward: Math.round(100 * Math.pow(1.13, v)),
+        enemyHp: +(1 + o * 0.3).toFixed(2),
+        enemyDmg: +(1 + o * 0.18).toFixed(2),
         boss,
         cave: {
-          openness: o === 0 && i < 3 ? 0.5 - i * 0.08 : 0.24 - t * 0.12 - o * 0.02,
+          openness: o === 0 && i < 3 ? 0.5 - i * 0.08 : 0.24 - d * 0.2,
           noiseScale: icy ? 260 : biome.decor === 'abyss' ? 230 : 300,
-          pathR: { min: 95 - t * 22, max: 150 - t * 35 },
-          wiggle: 140 + t * 300 + o * 30,
-          shaftM: Math.round(Math.min(goalM * 0.35, 25 + i * 4 + o * 8)),
-          branches: 1 + Math.round(t * 4) + o,
-          cracks: o === 0 && i < 2 ? 0 : 1 + Math.round(t * 3) + Math.floor(o / 2),
+          pathR: { min: 95 - d * 25, max: 150 - d * 40 },
+          wiggle: 140 + d * 420,
+          shaftM: Math.round(Math.min(goalM * 0.35, 25 + v * 2.5)),
+          branches: 1 + Math.round(d * 7),
+          cracks: v < 2 ? 0 : 1 + Math.round(d * 5),
           chambers: 1 + Math.round(t * 2) + (boss ? 1 : 0),
         },
         currents: {
           per100m: o === 0 && i < 1 ? 1 : 1.3,
           upMs: { min: 1.5 + d * 10, max: 3 + d * 13 },
           lateralMs: { min: 6 + d * 10, max: 10 + d * 16 },
-          lateralChance: o === 0 && i < 3 ? 0.15 : 0.35,
+          lateralChance: v < 3 ? 0.15 : 0.35,
           downChance: 0.18,
         },
-        jellyPer100m: o === 0 && i < 2 ? 0 : Math.min(4, 0.8 + t * 2 + o * 0.3),
+        jellyPer100m: v < 2 ? 0 : Math.min(4, 0.8 + d * 3),
         jellyColors: oc.jellyColors,
-        enemies: oc.enemies.filter((e) => i >= e.from).map((e) => ({ kind: e.kind, per100m: e.per100m * (0.7 + t * 0.6), fromM: 35 })),
+        enemies: oc.enemies.filter((e) => i >= e.from).map((e) => ({ kind: e.kind, per100m: e.per100m * (0.75 + d * 0.9), fromM: 35 })),
         weapons: oc.weapons.filter((w) => i >= w.from).map((w) => w.kind),
         weaponsPer100m: boss ? 2.5 : 1.1,
-        airPer100m: o === 0 && i < 3 ? 0 : 0.8 + t + o * 0.2,
+        airPer100m: v < 3 ? 0 : 0.8 + d * 1.8,
         goldChance: g === 0 ? 0 : 0.04,
         darkness: oc.dark[0] + (oc.dark[1] - oc.dark[0]) * t,
         fish: FISH_POOLS[o],

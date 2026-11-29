@@ -147,6 +147,25 @@ export function body(g: G, o: BodyOpts): BodyFrame {
     else g.lineTo(p.x, p.y);
   }
   g.strokePath();
+  // Contraluz: borde superior iluminado por la luz que viene de arriba
+  g.lineStyle(Math.max(1, o.h * 0.045), lighten(o.top, 0.6), 0.5);
+  g.beginPath();
+  for (let k = 0; k < N - 1; k++) {
+    const p = { x: spine[k].x - nrm[k].x * w[k] * 0.9, y: spine[k].y - nrm[k].y * w[k] * 0.9 };
+    if (k === 0) g.moveTo(p.x, p.y);
+    else g.lineTo(p.x, p.y);
+  }
+  g.strokePath();
+  // Escamas o textura de piel en los animales grandes
+  if (o.len > 70) {
+    g.fillStyle(darken(o.top, 0.72), 0.35);
+    for (let k = 2; k < N - 2; k++) {
+      for (const sd of [-0.65, -0.3]) {
+        const q = { x: spine[k].x + nrm[k].x * w[k] * (sd + ((k % 2) * 0.12)), y: spine[k].y + nrm[k].y * w[k] * (sd + ((k % 2) * 0.12)) };
+        g.fillCircle(q.x, q.y, Math.max(0.8, o.h * 0.028));
+      }
+    }
+  }
   if (o.flash && o.flash > 0) {
     g.fillStyle(0xffffff, o.flash * 0.85);
     for (let k = 0; k < N; k++) {
@@ -185,11 +204,33 @@ function tailFin(g: G, f: BodyFrame, size: number, col: number, shark = false): 
   g.fillTriangle(T.x, T.y, T.x + bx * size + n.x * size * dn, T.y + by * size + n.y * size * dn, T.x + bx * size * 0.5, T.y + by * size * 0.5);
   g.fillStyle(0x000000, 0.12);
   g.fillTriangle(T.x, T.y, T.x + bx * size * 0.5, T.y + by * size * 0.5, T.x + bx * size + n.x * size * dn, T.y + by * size + n.y * size * dn);
+  if (size > 8) {
+    g.lineStyle(Math.max(0.6, size * 0.035), darken(col, 0.5), 0.4);
+    for (let k = -2; k <= 2; k++) {
+      const f = k / 2;
+      const ex = T.x + bx * size * (0.85 - Math.abs(f) * 0.1) + n.x * size * f * (f < 0 ? up : dn) * 0.85;
+      const ey = T.y + by * size * (0.85 - Math.abs(f) * 0.1) + n.y * size * f * (f < 0 ? up : dn) * 0.85;
+      g.lineBetween(T.x, T.y, ex, ey);
+    }
+  }
 }
 
 function fin(g: G, base1: P, base2: P, tip: P, col: number, alpha = 1): void {
-  g.fillGradientStyle(darken(col, 0.8), darken(col, 0.8), lighten(col, 0.25), lighten(col, 0.25), alpha);
+  g.fillGradientStyle(darken(col, 0.8), darken(col, 0.8), lighten(col, 0.3), lighten(col, 0.3), alpha * 0.92);
   g.fillTriangle(base1.x, base1.y, base2.x, base2.y, tip.x, tip.y);
+  // Radios de la aleta
+  const len = Math.hypot(tip.x - base1.x, tip.y - base1.y);
+  if (len > 9) {
+    g.lineStyle(Math.max(0.6, len * 0.03), darken(col, 0.55), 0.45 * alpha);
+    for (let k = 1; k <= 3; k++) {
+      const t = k / 4;
+      const bx = base1.x + (base2.x - base1.x) * t;
+      const by = base1.y + (base2.y - base1.y) * t;
+      g.lineBetween(bx, by, bx + (tip.x - bx) * 0.85, by + (tip.y - by) * 0.85);
+    }
+    g.lineStyle(Math.max(0.6, len * 0.025), lighten(col, 0.6), 0.5 * alpha);
+    g.lineBetween(base1.x, base1.y, tip.x, tip.y);
+  }
 }
 
 function dorsal(g: G, f: BodyFrame, u0: number, u1: number, height: number, col: number, sweep = 0.4): void {
@@ -216,6 +257,8 @@ function pectoral(g: G, f: BodyFrame, u: number, len: number, col: number, flap:
 
 function eye(g: G, f: BodyFrame, u: number, r: number, white = true, pupil = 0x101820): void {
   const p = f.at(u, -0.3);
+  g.fillStyle(0x000000, 0.35);
+  g.fillCircle(p.x, p.y, r * 1.3);
   if (white) {
     g.fillStyle(0xffffff);
     g.fillCircle(p.x, p.y, r);
@@ -1046,6 +1089,9 @@ export function drawDiver(g: G, p: DiverPose): void {
     const finA = shin + Math.sin(p.kick + ph - 1.9) * 0.55 * amp;
     limb(g, W(hipL.x, hipL.y), W(kneeL.x, kneeL.y), 8.5, col);
     limb(g, W(kneeL.x, kneeL.y), W(footL.x, footL.y), 7, col);
+    const kp = W(kneeL.x, kneeL.y);
+    g.fillStyle(0x2a2a2a, 0.85);
+    g.fillCircle(kp.x, kp.y, 3.6);
     const fd = dir(finA);
     const s1 = W(footL.x - fd.y * 6, footL.y + fd.x * 6);
     const s2 = W(footL.x + fd.y * 6, footL.y - fd.x * 6);
@@ -1082,6 +1128,17 @@ export function drawDiver(g: G, p: DiverPose): void {
 
   // Torso y cinturón
   limb(g, W(-12, 0), W(10, 0), 17, suit);
+  // Franja clara del traje y bandas de la botella
+  g.lineStyle(2.2, lighten(suit, 0.55), 0.9);
+  const st1 = W(-11, 3.5);
+  const st2 = W(9, 3.5);
+  g.lineBetween(st1.x, st1.y, st2.x, st2.y);
+  g.lineStyle(1.5, 0x5a6470, 0.9);
+  for (const bx of [-9, 3]) {
+    const a1 = W(bx, -14);
+    const a2 = W(bx, -4);
+    g.lineBetween(a1.x, a1.y, a2.x, a2.y);
+  }
   const b1 = W(-6, -8.5);
   const b2 = W(-6, 8.5);
   g.lineStyle(3, 0x1e1e1e);

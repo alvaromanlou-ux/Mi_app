@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../audio';
-import { GAME_H, GAME_W, LEVELS, OCEANS, UPGRADES, upgradeCost } from '../config';
+import { GAME_H, GAME_W, LEVELS, LIGHT_UNLOCK_LEVEL, OCEANS, UPGRADES, upgradeCost } from '../config';
 import { getSave, persist } from '../save';
 import { button, Button, setupCamera, text } from '../ui';
 
@@ -49,6 +49,10 @@ export class UpgradeScene extends Phaser.Scene {
       const btn: Button = button(this, GAME_W - 98, y - 4, 124, 54, '', 0x2ecc71, () => {
         const lvl = save.upgrades[def.id];
         const cost = upgradeCost(def, lvl);
+        if (def.id === 'light' && save.unlocked < LIGHT_UNLOCK_LEVEL) {
+          audio.denied();
+          return;
+        }
         if (lvl >= def.maxLevel || save.coins < cost) {
           audio.denied();
           this.cameras.main.shake(120, 0.004);
@@ -65,6 +69,15 @@ export class UpgradeScene extends Phaser.Scene {
       this.refreshers.push(() => {
         const lvl = save.upgrades[def.id];
         const maxed = lvl >= def.maxLevel;
+        if (def.id === 'light' && save.unlocked < LIGHT_UNLOCK_LEVEL) {
+          name.setText(`${def.name}  🔒`);
+          effect.setText('Se desbloquea en el Mar de Hielo,');
+          next.setText('donde empieza la oscuridad');
+          pips.clear();
+          btn.label.setText('🔒');
+          btn.setEnabled(false);
+          return;
+        }
         name.setText(`${def.name}  Nv ${lvl}/${def.maxLevel}`);
         effect.setText(`${def.desc}: ${def.describe(lvl)}`);
         next.setText(maxed ? '¡Al máximo!' : `→ ${def.describe(lvl + 1)}`);

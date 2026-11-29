@@ -477,17 +477,26 @@ export class Cave {
         const t2 = q00 + (q10 - q00) * fx + (tex[r1 | c0] - q00 + (tex[r1 | c1] - tex[r1 | c0] - q10 + q00) * fx) * fy;
         // Densidad con un poco de rugosidad en el borde
         const d = sampleAt(x, y) + (t1 - 0.5) * 0.05 + (t2 - 0.5) * 0.06;
-        if (d < -0.35) {
-          out[o + 3] = 0;
-          continue;
-        }
         if (d < 0) {
-          // Sombra suave sobre el agua alrededor de la roca
-          const s = 1 + d / 0.35;
-          out[o] = dr * 0.3;
-          out[o + 1] = dg * 0.3;
-          out[o + 2] = db * 0.3;
-          out[o + 3] = s * s * 70;
+          // Agua: halo alrededor de la roca + sombra proyectada bajo los salientes (luz desde arriba)
+          let a = 0;
+          if (d > -0.35) {
+            const s = 1 + d / 0.35;
+            a = s * s * 60;
+          }
+          const above = sampleAt(x, y - 22);
+          if (above > -0.15) {
+            const sh = Math.min(1, (above + 0.15) * 2.5) * 95;
+            if (sh > a) a = sh;
+          }
+          if (a < 2) {
+            out[o + 3] = 0;
+            continue;
+          }
+          out[o] = dr * 0.25;
+          out[o + 1] = dg * 0.25;
+          out[o + 2] = db * 0.25;
+          out[o + 3] = a;
           continue;
         }
         const gx = sampleAt(x + 3, y) - sampleAt(x - 3, y);
@@ -521,6 +530,13 @@ export class Cave {
           r = mr * (1 - u) + lr * u;
           g = mg * (1 - u) + lg * u;
           b = mb * (1 - u) + lb * u;
+        }
+        // Brillo especular en los bordes que miran a la luz
+        if (bevel > 0.25 && diff > 0.78) {
+          const sp = Math.pow((diff - 0.78) / 0.22, 3) * 0.55 * bevel;
+          r += (255 - r) * sp;
+          g += (255 - g) * sp;
+          b += (255 - b) * sp;
         }
         // Capa superior en las caras que miran hacia arriba
         if (bm.topAmount > 0 && ny < -0.15 && d < 0.45) {
