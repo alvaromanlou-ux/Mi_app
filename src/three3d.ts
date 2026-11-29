@@ -20,12 +20,36 @@ function getRenderer(game: Phaser.Game): THREE.WebGLRenderer {
 let toonRamp: THREE.DataTexture | null = null;
 export function toonGradient(): THREE.DataTexture {
   if (toonRamp) return toonRamp;
-  const data = new Uint8Array([90, 90, 90, 255, 175, 175, 175, 255, 255, 255, 255, 255]);
-  toonRamp = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
+  // 4 tonos: más suave, menos aspecto de plástico
+  const data = new Uint8Array([70, 70, 70, 255, 135, 135, 135, 255, 195, 195, 195, 255, 250, 250, 250, 255]);
+  toonRamp = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
   toonRamp.minFilter = THREE.NearestFilter;
   toonRamp.magFilter = THREE.NearestFilter;
   toonRamp.needsUpdate = true;
   return toonRamp;
+}
+
+/** Uniformes compartidos: brillo de borde (luz del agua) para todos los modelos. */
+export const rimUniforms = {
+  uRimColor: { value: new THREE.Color(0x9fdcff) },
+  uRim: { value: 0.55 },
+};
+
+/** Añade a un material un brillo de borde que lo integra con la luz del agua. */
+export function addRim(m: THREE.Material, extra?: (shader: THREE.WebGLProgramParametersWithUniforms) => void, key = 'rim'): void {
+  m.customProgramCacheKey = () => key;
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, rimUniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uRimColor; uniform float uRim;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+float rimF = pow(1.0 - clamp(abs(normal.z), 0.0, 1.0), 2.2);
+totalEmissiveRadiance += uRimColor * rimF * uRim;`,
+      );
+    extra?.(shader);
+  };
 }
 
 export class World3D {
@@ -45,6 +69,8 @@ export class World3D {
     this.sun.position.set(-0.4, 1, 0.8);
     this.lamp = new THREE.PointLight(0xfff0c0, 0, 420, 1.2);
     this.scene.add(this.hemi, this.sun, this.sun.target, this.lamp);
+    // Niebla constante: tiñe los modelos con el color del agua para que no "floten" sobre el fondo
+    this.scene.fog = new THREE.Fog(0x1a6a9a, 600, 1900);
 
     this.extern = phaserScene.add.extern().setDepth(depth);
     const ext = this.extern as unknown as { render: (pr: Phaser.Renderer.WebGL.WebGLRenderer) => void };
@@ -63,6 +89,12 @@ export class World3D {
       pr.pipelines.rebind();
     };
     phaserScene.events.once('shutdown', () => this.dispose());
+  }
+
+  /** Color del agua alrededor (niebla) y de la luz de borde. */
+  setWater(water: number, light: number): void {
+    (this.scene.fog as THREE.Fog).color.set(water);
+    rimUniforms.uRimColor.value.set(light);
   }
 
   /** Alinea la cámara 3D con la de Phaser (coordenadas de mundo en píxeles; en 3D el eje Y va hacia arriba). */

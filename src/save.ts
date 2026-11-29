@@ -1,4 +1,4 @@
-import { ENDLESS_DARK_M, LIGHT_UNLOCK_LEVEL, UpgradeId } from './config';
+import { ENDLESS_DARK_M, LIGHT_UNLOCK_LEVEL, Quality, UpgradeId } from './config';
 
 export type GameMode = 'levels' | 'endless';
 
@@ -15,6 +15,7 @@ export interface SaveData {
 interface Root {
   mode: GameMode;
   muted: boolean;
+  quality?: Quality;
   levels: Omit<SaveData, 'muted'>;
   endless: Omit<SaveData, 'muted'>;
 }
@@ -48,7 +49,7 @@ function getRoot(): Root {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const p = JSON.parse(raw) as Partial<Root>;
-      root = { mode: p.mode ?? 'levels', muted: !!p.muted, levels: normalize(p.levels), endless: normalize(p.endless) };
+      root = { mode: p.mode ?? 'levels', muted: !!p.muted, quality: p.quality, levels: normalize(p.levels), endless: normalize(p.endless) };
     } else {
       // Conserva el progreso de la versión anterior en el modo niveles
       const old = localStorage.getItem(OLD_KEY);
@@ -82,6 +83,17 @@ export function getSave(mode?: GameMode): SaveData {
     views.set(m, v);
   }
   return v;
+}
+
+export function getQuality(): Quality {
+  return getRoot().quality ?? 'media';
+}
+
+/** Cambia la calidad y recarga (la resolución solo se puede fijar al arrancar). */
+export function setQuality(q: Quality): void {
+  getRoot().quality = q;
+  persist();
+  location.reload();
 }
 
 export function getMode(): GameMode {

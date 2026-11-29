@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { EnemyDef, FishDef, WeaponKind } from './config';
-import { toonGradient } from './three3d';
+import { addRim, toonGradient } from './three3d';
 
 type V3 = [number, number, number];
 
@@ -37,8 +37,7 @@ export function swimMaterial(len: number, amp: number, jawU = 0.18, jawY = 0): T
     userData: { u: SwimUniforms };
   };
   m.userData.u = u;
-  m.customProgramCacheKey = () => 'swim-v1';
-  m.onBeforeCompile = (shader) => {
+  addRim(m, (shader) => {
     Object.assign(shader.uniforms, u);
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -61,7 +60,7 @@ if (uMouth > 0.001 && su < uJawU && transformed.y < uJawY) {
 float sw = uAmp * uLen * pow(su, 1.7) * sin(uPhase - su * 3.4);
 transformed.z += sw;`,
       );
-  };
+  }, 'swim-rim-v2');
   return m;
 }
 
@@ -77,6 +76,7 @@ const eelP: Profile = (u) => (u < 0.08 ? 0.6 + 5 * u : 1 - u * 0.75);
 const roundP: Profile = (u) => Math.sqrt(Math.max(0, 1 - Math.pow((u - 0.45) / 0.55, 2))) * 0.95 + 0.06;
 
 interface BodySpec {
+  shark?: boolean;
   len: number;
   h: number;
   width: number; // ancho relativo al alto
@@ -98,7 +98,12 @@ function bodyGeometry(s: BodySpec, rings = 18, sides = 14): THREE.BufferGeometry
       const a = (k / sides) * Math.PI * 2;
       const yn = Math.sin(a);
       const zn = Math.cos(a);
-      pos.push(x, yn * hh, zn * hw);
+      if (s.shark) {
+        // Lomo algo más estrecho (cresta) y vientre más plano
+        const yy = yn < 0 ? yn * 0.82 : yn;
+        const zz = zn * (1 - 0.18 * Math.max(0, yn)) * (yn < 0 ? 1.06 : 1);
+        pos.push(x, yy * hh, zz * hw);
+      } else pos.push(x, yn * hh, zn * hw);
       const c = s.color(u, yn, zn);
       colr.push(c.r, c.g, c.b);
     }
@@ -154,6 +159,38 @@ function finGeometry(a: V3, b: V3, tip: V3, c0: number, c1: number, thick = 0.6)
   g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
   g.computeVertexNormals();
   return g;
+}
+
+/**
+ * Aleta con forma: contorno 2D suavizado, extruido con grosor y bisel, color degradado de la base a la punta.
+ * `pts` en el plano XY local; `place` la coloca (rotación/traslación).
+ */
+function shapeFin(pts: [number, number][], thick: number, c0: number, c1: number, place: (g: THREE.BufferGeometry) => void): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(pts[0][0], pts[0][1]);
+  shape.splineThru(pts.slice(1).map(([x, y]) => new THREE.Vector2(x, y)));
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: true, bevelThickness: thick * 0.45, bevelSize: thick * 0.45, bevelSegments: 1, curveSegments: 6 });
+  g.translate(0, 0, -thick / 2);
+  g.deleteAttribute('uv');
+  // Color según la distancia a la base (primer y último punto)
+  const bx = (pts[0][0] + pts[pts.length - 1][0]) / 2;
+  const by = (pts[0][1] + pts[pts.length - 1][1]) / 2;
+  let maxD = 1;
+  for (const [x, y] of pts) maxD = Math.max(maxD, Math.hypot(x - bx, y - by));
+  const pos = g.attributes.position;
+  const ca = col(c0);
+  const cb = col(c1);
+  const arr = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.min(1, Math.hypot(pos.getX(i) - bx, pos.getY(i) - by) / maxD);
+    const c = lerpC(ca, cb, t * t);
+    arr.set([c.r, c.g, c.b], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  place(g);
+  g.computeVertexNormals();
+  return g.toNonIndexed();
 }
 
 function sphereGeo(r: number, c: number, at: V3, detail = 1, sx = 1, sy = 1, sz = 1): THREE.BufferGeometry {
@@ -282,11 +319,11 @@ export function fishGeometry(def: FishDef): THREE.BufferGeometry {
   const finTip = new THREE.Color(fin).lerp(col(0xffffff), 0.35).getHex();
   const tx = -L / 2;
   const ts = H * 0.75;
-  // Cola
-  parts.push(finGeometry([tx + 2, 0, 0], [tx - ts, H * 0.55, 0], [tx - ts * 0.55, 0, 0], fin, finTip));
-  parts.push(finGeometry([tx + 2, 0, 0], [tx - ts * 0.55, 0, 0], [tx - ts, -H * 0.55, 0], fin, finTip));
+  const ft = Math.max(0.5, H * 0.05);
+  // Cola ahorquillada
+  parts.push(shapeFin([[2, H * 0.1], [-ts * 0.6, H * 0.45], [-ts, H * 0.62], [-ts * 0.6, 0], [-ts, -H * 0.62], [-ts * 0.6, -H * 0.45], [2, -H * 0.1]], ft, fin, finTip, (g) => g.translate(tx, 0, 0)));
   // Dorsal y anal
-  parts.push(finGeometry([L * 0.15, H * 0.42, 0], [-L * 0.15, H * 0.36, 0], [-L * 0.05, H * 0.75, 0], fin, finTip));
+  parts.push(shapeFin([[0, 0], [-L * 0.08, H * 0.32], [-L * 0.2, H * 0.36], [-L * 0.32, H * 0.12], [-L * 0.32, 0]], ft, fin, finTip, (g) => g.translate(L * 0.15, H * 0.36, 0)));
   parts.push(finGeometry([-L * 0.05, -H * 0.38, 0], [-L * 0.25, -H * 0.3, 0], [-L * 0.2, -H * 0.6, 0], fin, finTip));
   // Pectorales hacia fuera
   for (const s of [1, -1]) parts.push(finGeometry([L * 0.18, -H * 0.1, s * H * W * 0.45], [L * 0.1, -H * 0.15, s * H * W * 0.45], [L * 0.02, -H * 0.3, s * H * W * 0.95], fin, finTip, 0.3));
@@ -319,10 +356,16 @@ export function enemyGeometry(def: EnemyDef): THREE.BufferGeometry {
   const belly = col(def.belly);
   const dark = top.clone().multiplyScalar(0.62);
   const accent = col(def.accent ?? 0x333333);
+  const sharky = st === 'shark' || st === 'fish';
   const color: BodySpec['color'] = (u, yn, zn) => {
-    const t = THREE.MathUtils.smoothstep(yn, -0.5, 0.35);
+    // Contrasombreado: en los tiburones la línea entre lomo y vientre es nítida
+    const t = sharky ? THREE.MathUtils.smoothstep(yn + Math.sin(u * 9) * 0.04, -0.28, -0.12) : THREE.MathUtils.smoothstep(yn, -0.5, 0.35);
     let c = lerpC(belly, top, t);
-    if (yn > 0.8) c = lerpC(c, dark, (yn - 0.8) * 3);
+    if (yn > 0.6) c = lerpC(c, dark, Math.min(1, (yn - 0.6) * 1.6));
+    // Branquias
+    if (st === 'shark' && u > 0.19 && u < 0.29 && Math.abs(zn) > 0.45 && yn > -0.35 && yn < 0.45 && Math.sin(u * 110) > 0.55) c = lerpC(c, dark.clone().multiplyScalar(0.5), 0.75);
+    // Hocico algo más oscuro
+    if (u < 0.05 && yn > -0.1) c = lerpC(c, dark, 0.3);
     if (st === 'orca') {
       c = yn < -0.25 && u > 0.05 && u < 0.7 ? col(0xf5f7fa) : top.clone();
       // Mancha blanca detrás del ojo
@@ -335,30 +378,52 @@ export function enemyGeometry(def: EnemyDef): THREE.BufferGeometry {
     if (st === 'serpent' && yn > 0 && Math.sin(u * 60) > 0.3) c = lerpC(c, top.clone().multiplyScalar(1.3), 0.4);
     return c;
   };
-  const parts: THREE.BufferGeometry[] = [bodyGeometry({ len: L, h: H, width: W, profile: prof, color }, st === 'serpent' ? 30 : 20, 14)];
+  const parts: THREE.BufferGeometry[] = [bodyGeometry({ shark: sharky || st === 'orca', len: L, h: H, width: W, profile: prof, color }, st === 'serpent' ? 30 : 26, 16)];
   const fin = def.fin;
   const finTip = new THREE.Color(fin).lerp(col(0xffffff), 0.25).getHex();
   const tx = -L / 2;
   const hw = H * W * 0.5;
+  const fthick = Math.max(1.2, H * 0.045);
   if (st === 'orca' || st === 'narwhal' || st === 'seal') {
-    // Aleta caudal horizontal (como los cetáceos), se ve en 3D al girar
-    parts.push(finGeometry([tx + 3, 0, 0], [tx - H * 0.5, 0, H * 0.75], [tx - H * 0.25, 0, 0], fin, finTip, 1));
-    parts.push(finGeometry([tx + 3, 0, 0], [tx - H * 0.25, 0, 0], [tx - H * 0.5, 0, -H * 0.75], fin, finTip, 1));
+    // Aleta caudal horizontal (cetáceos y focas): forma de media luna, se ve en 3D al girar
+    for (const sgn of [1, -1]) {
+      parts.push(shapeFin([[0, 0], [-H * 0.25, H * 0.35], [-H * 0.55, H * 0.7], [-H * 0.45, H * 0.3], [-H * 0.15, 0.01]], fthick, fin, finTip, (g) => {
+        g.rotateX((sgn * Math.PI) / 2);
+        g.translate(tx + 4, 0, 0);
+      }));
+    }
   } else if (st !== 'serpent') {
-    const ts = H * 0.95;
-    parts.push(finGeometry([tx + 3, 0, 0], [tx - ts * 0.9, H * 0.85, 0], [tx - ts * 0.35, 0, 0], fin, finTip, 0.8));
-    parts.push(finGeometry([tx + 3, 0, 0], [tx - ts * 0.35, 0, 0], [tx - ts * 0.6, -H * 0.5, 0], fin, finTip, 0.8));
+    // Cola en media luna (lóbulo superior más largo en los tiburones)
+    const up = st === 'shark' ? 1.15 : 0.85;
+    const dn = st === 'shark' ? 0.6 : 0.85;
+    parts.push(shapeFin([
+      [4, H * 0.08], [-H * 0.35, H * 0.45 * up], [-H * 0.75, H * 0.95 * up], [-H * 0.62, H * 0.55 * up], [-H * 0.28, 0],
+      [-H * 0.5, -H * 0.5 * dn], [-H * 0.55, -H * 0.72 * dn], [-H * 0.22, -H * 0.3 * dn], [4, -H * 0.08],
+    ], fthick, fin, finTip, (g) => g.translate(tx, 0, 0)));
   }
   if (st === 'shark' || st === 'orca' || st === 'fish') {
-    const dh = st === 'orca' ? H * 1.25 : def.sword ? H * 1.5 : st === 'fish' ? H * 0.6 : H * 0.95;
-    const d0 = def.sword ? L * 0.3 : L * 0.12;
-    const d1 = def.sword ? -L * 0.12 : -L * 0.06;
-    parts.push(finGeometry([d0, H * 0.4, 0], [d1, H * 0.3, 0], [d1 - L * 0.05, H * 0.4 + dh, 0], fin, finTip, 1));
+    // Dorsal en forma de hoz
+    const dh = st === 'orca' ? H * 1.25 : def.sword ? H * 1.4 : st === 'fish' ? H * 0.6 : H * 0.95;
+    const dw = def.sword ? L * 0.4 : L * 0.2;
+    const x0 = def.sword ? L * 0.3 : L * 0.12;
+    const curve = st === 'orca' ? 0.15 : 0.45;
+    parts.push(shapeFin([[0, 0], [-dw * 0.25, dh * 0.55], [-dw * (0.35 + curve), dh], [-dw * (0.42 + curve * 0.6), dh * 0.92], [-dw * 0.6, dh * 0.35], [-dw * 0.75, 0]], fthick, fin, finTip,
+      (g) => g.translate(x0, H * 0.36, 0)));
+    if (st === 'shark') {
+      // Segunda dorsal y anal, pequeñas
+      parts.push(shapeFin([[0, 0], [-L * 0.03, H * 0.25], [-L * 0.06, H * 0.22], [-L * 0.07, 0]], fthick * 0.8, fin, finTip, (g) => g.translate(-L * 0.28, H * 0.18, 0)));
+      parts.push(shapeFin([[0, 0], [-L * 0.03, -H * 0.22], [-L * 0.06, -H * 0.2], [-L * 0.07, 0]], fthick * 0.8, fin, finTip, (g) => g.translate(-L * 0.25, -H * 0.15, 0)));
+    }
   }
   if (st === 'shark' || st === 'orca' || st === 'fish' || st === 'seal' || st === 'narwhal') {
-    // Aletas pectorales que salen hacia los lados
-    const pl = st === 'seal' ? H * 0.9 : H * 0.85;
-    for (const s of [1, -1]) parts.push(finGeometry([L * 0.2, -H * 0.15, s * hw * 0.8], [L * 0.08, -H * 0.2, s * hw * 0.8], [L * 0.02, -H * 0.55, s * (hw + pl * 0.8)], fin, finTip, 0.8));
+    // Pectorales curvas que salen hacia los lados y hacia abajo
+    const pl = (st === 'seal' ? 0.9 : st === 'fish' ? 0.55 : 0.95) * H;
+    for (const sgn of [1, -1]) {
+      parts.push(shapeFin([[0, 0], [-pl * 0.25, -pl * 0.55], [-pl * 0.55, -pl * 1.0], [-pl * 0.62, -pl * 0.85], [-pl * 0.45, -pl * 0.25], [-pl * 0.42, 0]], fthick, fin, finTip, (g) => {
+        g.rotateX(sgn * 0.95);
+        g.translate(L * 0.2, -H * 0.2, sgn * hw * 0.75);
+      }));
+    }
   }
   if (st === 'serpent') {
     for (let k = 0; k < 16; k++) {
@@ -439,7 +504,9 @@ export class Creature3D {
 // ----------------------------------------------------------------- buceador
 
 function toon(c: number): THREE.MeshToonMaterial {
-  return new THREE.MeshToonMaterial({ color: c, gradientMap: toonGradient() });
+  const m = new THREE.MeshToonMaterial({ color: c, gradientMap: toonGradient() });
+  addRim(m);
+  return m;
 }
 
 function capsule(r: number, len: number, mat: THREE.Material, alongX = true): THREE.Mesh {
@@ -462,6 +529,27 @@ export class Diver3D {
   private arms: Limb[] = [];
   private fins: THREE.Group[] = [];
   private weapons = new Map<WeaponKind, THREE.Group>();
+  private ammoParts = new Map<WeaponKind, THREE.Object3D[]>();
+  private recoil = 0;
+  private reload = 0;
+  private current: WeaponKind = 'knife';
+  /** Distancia de la mano a la boca de cada arma. */
+  private static MUZZLE: Record<WeaponKind, number> = { knife: 18, speargun: 42, triple: 40, crossbow: 38, bubble: 26, ice: 30, trident: 40, torpedo: 33 };
+
+  /** Animación de disparo: retroceso y recarga del proyectil. */
+  fire(): void {
+    this.recoil = 1;
+    this.reload = 1;
+  }
+
+  /** Posición (en coordenadas 2D del juego) de la boca del arma. */
+  muzzle(): { x: number; y: number } {
+    const g = this.weapons.get(this.current)!;
+    this.root.updateMatrixWorld(true);
+    const v = new THREE.Vector3(Diver3D.MUZZLE[this.current], 0, 0);
+    g.localToWorld(v);
+    return { x: v.x, y: -v.y };
+  }
   private mats: THREE.MeshToonMaterial[] = [];
   private suitMat: THREE.MeshToonMaterial;
 
@@ -602,24 +690,26 @@ export class Diver3D {
       m.position.set(x, y, z);
       return m;
     };
-    const mk = (kind: WeaponKind, parts: THREE.Object3D[]) => {
+    const mk = (kind: WeaponKind, parts: THREE.Object3D[], ammo: THREE.Object3D[] = []) => {
       const g = new THREE.Group();
       parts.forEach((p) => g.add(p));
+      ammo.forEach((p) => g.add(p));
       g.visible = false;
       hand.add(g);
       this.weapons.set(kind, g);
+      this.ammoParts.set(kind, ammo);
     };
     const blade = new THREE.Mesh(new THREE.ConeGeometry(2.2, 15, 4), steel);
     blade.rotation.z = -Math.PI / 2;
     blade.position.x = 10;
     blade.scale.set(1, 1, 0.3);
     mk('knife', [bar(7, 1.6, wood, 0), blade]);
-    mk('speargun', [bar(30, 2.6, dark, 10), bar(16, 0.7, steel, 30), tip(40, 0, 0, steel)]);
-    mk('triple', [bar(30, 3.8, dark, 10), ...[-3, 0, 3].flatMap((z) => [bar(14, 0.6, steel, 30, 0, z), tip(39, 0, z, steel, 1.8)])]);
+    mk('speargun', [bar(30, 2.6, dark, 10)], [bar(16, 0.7, steel, 30), tip(40, 0, 0, steel)]);
+    mk('triple', [bar(30, 3.8, dark, 10)], [-3, 0, 3].flatMap((z) => [bar(14, 0.6, steel, 30, 0, z), tip(39, 0, z, steel, 1.8)]));
     const bow = new THREE.Mesh(new THREE.TorusGeometry(13, 1.4, 6, 12, Math.PI), wood);
     bow.rotation.set(Math.PI / 2, 0, -Math.PI / 2);
     bow.position.x = 22;
-    mk('crossbow', [bar(26, 2.4, wood, 8), bow, bar(28, 0.8, gold, 20), tip(36, 0, 0, steel, 2)]);
+    mk('crossbow', [bar(26, 2.4, wood, 8), bow], [bar(28, 0.8, gold, 20), tip(36, 0, 0, steel, 2)]);
     const bub = new THREE.Mesh(new THREE.SphereGeometry(6, 10, 8), cyan);
     bub.position.set(3, 5, 0);
     mk('bubble', [bar(22, 3, toon(0x3ab0d0), 10), bub]);
@@ -628,7 +718,7 @@ export class Diver3D {
     mk('trident', [bar(40, 1.6, wood, 10), bar(13, 1.2, gold, 26.5, 0, 0), ...prongs, ...[-6, 0, 6].map((z) => tip(39, 0, z, cyan, 1.6))]);
     const torp = new THREE.Mesh(new THREE.SphereGeometry(4.6, 10, 8), red);
     torp.position.x = 28;
-    mk('torpedo', [bar(28, 5.5, olive, 11), torp]);
+    mk('torpedo', [bar(28, 5.5, olive, 11)], [torp]);
   }
 
   setSuit(c: number): void {
@@ -660,6 +750,23 @@ export class Diver3D {
       a.mid.rotation.z = i === 0 ? -0.15 : 0.4;
     });
     for (const [k, g] of this.weapons) g.visible = k === p.weapon;
+    this.current = p.weapon;
+    // Retroceso: el arma da un golpe hacia atrás y el brazo sube un poco
+    this.recoil = Math.max(0, this.recoil - p.dt * 7);
+    this.reload = Math.max(0, this.reload - p.dt * 2.6);
+    const g = this.weapons.get(p.weapon)!;
+    const kick = Math.sin(Math.min(1, this.recoil) * Math.PI * 0.5);
+    g.position.x = -kick * 6;
+    this.arms[0].root.rotation.z += kick * 0.35;
+    this.arms[0].mid.rotation.z -= kick * 0.25;
+    // El proyectil desaparece del arma y vuelve a cargarse deslizándose
+    const parts = this.ammoParts.get(p.weapon) ?? [];
+    const loaded = p.ammo > 0 && this.reload < 0.55;
+    const slide = this.reload > 0 ? Math.max(0, (0.55 - this.reload) / 0.55) : 1;
+    for (const m of parts) {
+      m.visible = loaded;
+      m.scale.x = loaded ? 0.4 + slide * 0.6 : 1;
+    }
     this.mats.forEach((m, i) => {
       const b = this.baseEmissive[i];
       m.emissive.setRGB(b.r + p.flash * 0.8, b.g + p.flash * 0.1, b.b + p.flash * 0.1);

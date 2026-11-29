@@ -60,6 +60,14 @@ red (40), linterna (30), **armadura** (30, reduce el daño) y **cargador** (30, 
 - Fondo con degradado de agua, siluetas en parallax propias de cada océano, cáusticas y rayos de luz animados.
 - Criaturas con sombreado degradado por vértices (lomo oscuro, flanco iluminado, vientre claro).
 
+## Calidad gráfica
+En el menú principal, **⚙️ Alta / Media / Baja** (recarga el juego):
+- **Alta:** resolución doble y todos los efectos.
+- **Media** (por defecto): resolución ×1,5, sin destellos en primer plano y menos rayos de luz.
+- **Baja:** resolución normal, roca a media resolución y sin cáusticas, rayos ni viñeta.
+
+La roca se pinta en un **Web Worker**, así que no congela el juego al bajar rápido.
+
 ## Modo creador
 En la tienda, **🛠 Creador**: desbloquear todo, mejoras al máximo o a cero, +100.000 monedas o borrar el progreso.
 

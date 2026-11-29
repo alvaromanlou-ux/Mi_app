@@ -15,6 +15,7 @@ import {
   LEVELS,
   LevelDef,
   PX_PER_M,
+  QUALITY,
   RES,
   UPGRADES,
   UpgradeId,
@@ -192,7 +193,11 @@ export class DiveScene extends Phaser.Scene {
   private vy = 0;
   private boostV = 0;
   private boostDir = Math.PI / 2;
-  private tiles = new Map<string, { img: Phaser.GameObjects.Image; key: string; used: number }>();
+  private tiles = new Map<string, { img: Phaser.GameObjects.Image; key: string; used: number; ready: boolean; tile: string }>();
+  private pendingTiles = new Map<number, { img: Phaser.GameObjects.Image; key: string; used: number; ready: boolean; tile: string }>();
+  private tileReq = 0;
+  private worker: Worker | null = null;
+  private rockScale = 1;
   private tileKeys: string[] = [];
   private rockCanvas!: HTMLCanvasElement;
   private rockBuf!: ImageData;
@@ -299,7 +304,7 @@ export class DiveScene extends Phaser.Scene {
     this.launcherLvl = save.upgrades.launcher;
     this.boostTau = boostTau(this.launcherLvl);
     // El traje cambia de color al mejorarlo
-    const suitColors = [0xff5a3c, 0xff8a1f, 0x2ecc71, 0x3498db, 0x9b59b6, 0x222831];
+    const suitColors = [0xd9573e, 0xd97a2e, 0x2fa866, 0x2f7fbf, 0x8455a8, 0x30353d];
     this.suitColor = suitColors[Math.min(suitColors.length - 1, Math.floor(save.upgrades.suit / 5))];
     Object.assign(this, {
       phase: 'aim', vx: 0, vy: 0, boostV: 0, facing: 0, kick: 0, kickAmp: 0, flash: 0,
@@ -344,7 +349,7 @@ export class DiveScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD).setTileScale(1.4);
     this.caustics2 = this.add.tileSprite(0, 0, GAME_W, GAME_H, 'caustics').setOrigin(0).setScrollFactor(0).setDepth(-7)
       .setBlendMode(Phaser.BlendModes.ADD).setTileScale(2.1);
-    for (let k = 0; k < 7; k++) {
+    for (let k = 0; k < (QUALITY === 'alta' ? 7 : QUALITY === 'media' ? 4 : 0); k++) {
       const r = this.add.image(0, 0, 'ray').setOrigin(0.5, 0).setBlendMode(Phaser.BlendModes.ADD).setDepth(16);
       this.rays.push(r);
     }
@@ -352,11 +357,22 @@ export class DiveScene extends Phaser.Scene {
     this.drawSky();
     this.eelG = this.add.graphics().setDepth(0);
     // La roca se pinta por baldosas cuando hace falta
+    this.rockScale = QUALITY === 'baja' ? 2 : 1;
     this.rockCanvas = document.createElement('canvas');
-    this.rockCanvas.width = GAME_W;
-    this.rockCanvas.height = TILE_H;
-    this.rockBuf = this.rockCanvas.getContext('2d')!.createImageData(GAME_W, TILE_H);
+    this.rockCanvas.width = GAME_W / this.rockScale;
+    this.rockCanvas.height = TILE_H / this.rockScale;
+    this.rockBuf = this.rockCanvas.getContext('2d')!.createImageData(GAME_W / this.rockScale, TILE_H / this.rockScale);
+    this.pendingTiles = new Map();
+    try {
+      this.worker = new Worker(new URL('../rockWorker.ts', import.meta.url), { type: 'module' });
+      this.worker.onmessage = (ev) => this.onTileReady(ev.data);
+      this.worker.postMessage({ type: 'init', src: this.cave.rockSource() });
+    } catch {
+      this.worker = null;
+    }
     this.events.once('shutdown', () => {
+      this.worker?.terminate();
+      this.worker = null;
       for (const k of this.tileKeys) if (this.textures.exists(k)) this.textures.remove(k);
     });
     this.decorG = this.add.graphics().setDepth(2);
@@ -399,7 +415,7 @@ export class DiveScene extends Phaser.Scene {
       scale: { min: 0.12, max: 0.4 },
       alpha: { start: 0.5, end: 0 },
       lifespan: 5000,
-      frequency: 40,
+      frequency: QUALITY === 'alta' ? 40 : QUALITY === 'media' ? 70 : 150,
       emitting: false,
     });
     this.snow.setDepth(15);
@@ -426,7 +442,7 @@ export class DiveScene extends Phaser.Scene {
     mask.invertAlpha = true;
     this.dark.setMask(mask);
     this.beamFx = this.add.image(0, 0, 'lightbeam').setBlendMode(Phaser.BlendModes.ADD).setDepth(89).setTint(0xfff0c0).setAlpha(0);
-    this.add.image(0, 0, 'screenVig').setOrigin(0).setScrollFactor(0).setDisplaySize(GAME_W, GAME_H).setDepth(88);
+    if (QUALITY !== 'baja') this.add.image(0, 0, 'screenVig').setOrigin(0).setScrollFactor(0).setDisplaySize(GAME_W, GAME_H).setDepth(88);
     cam.setScroll(this.cave.boatX - GAME_W / 2, -GAME_H * 0.62);
 
     this.buildHud();
@@ -909,7 +925,7 @@ export class DiveScene extends Phaser.Scene {
     audio.splash();
     audio.boost();
     this.snow.start();
-    this.bokeh.start();
+    if (QUALITY === 'alta') this.bokeh.start();
     this.bubbles.explode(20, this.px, 10);
     if (this.levelIdx === 0) this.flashHint('Arrastra el dedo para nadar\nen cualquier dirección', 3000);
   }
@@ -1064,8 +1080,16 @@ export class DiveScene extends Phaser.Scene {
 
     const mvx = this.vx + bx + cx;
     const mvy = this.vy + by + cy;
-    const pos = { x: this.px + mvx * dt, y: this.py + mvy * dt };
-    const n = this.cave.collide(pos, DIVER_R);
+    // Subpasos para no atravesar paredes finas cuando vamos muy rápido (impulso)
+    const pos = { x: this.px, y: this.py };
+    const steps = Math.max(1, Math.ceil((Math.hypot(mvx, mvy) * dt) / 8));
+    let n: Pt | null = null;
+    for (let k = 0; k < steps; k++) {
+      pos.x += (mvx * dt) / steps;
+      pos.y += (mvy * dt) / steps;
+      n = this.cave.collide(pos, DIVER_R) ?? n;
+    }
+    pos.x = clamp(pos.x, 30, this.cave.W - 30);
     if (n) {
       const d = this.vx * n.x + this.vy * n.y;
       if (d < 0) {
@@ -1466,8 +1490,30 @@ export class DiveScene extends Phaser.Scene {
         e.vx += (tvx - e.vx) * resp;
         if (def.move !== 'crawl') e.vy += (tvy - e.vy) * resp;
       }
-      const pos = { x: e.x + e.vx * dt, y: e.y + e.vy * dt };
-      const hit = this.cave.collide(pos, def.r * 0.75);
+      // Velocidad limitada y movimiento por subpasos: así nunca atraviesa una pared
+      const vmax = e.state === 'lunge' ? def.lungeSpeed * 1.1 : Math.max(def.chaseSpeed, def.speed) * 1.6 + 120;
+      const vl = Math.hypot(e.vx, e.vy);
+      if (vl > vmax) {
+        e.vx *= vmax / vl;
+        e.vy *= vmax / vl;
+      }
+      const pos = { x: e.x, y: e.y };
+      const steps = Math.max(1, Math.ceil((Math.hypot(e.vx, e.vy) * dt) / Math.max(6, def.r * 0.4)));
+      let hit: Pt | null = null;
+      for (let k = 0; k < steps; k++) {
+        pos.x += (e.vx * dt) / steps;
+        pos.y += (e.vy * dt) / steps;
+        hit = this.cave.collide(pos, def.r * 0.75) ?? hit;
+      }
+      // Dentro del mapa siempre
+      pos.x = clamp(pos.x, 40, this.cave.W - 40);
+      pos.y = clamp(pos.y, 40, this.cave.floorY - def.r * 0.5);
+      if (this.cave.sample(pos.x, pos.y) > 0.3) {
+        pos.x = e.x;
+        pos.y = e.y;
+        e.vx *= -0.3;
+        e.vy *= -0.3;
+      }
       if (hit) {
         if (e.state === 'lunge' && def.move !== 'crawl') {
           e.state = 'recover';
@@ -1593,9 +1639,15 @@ export class DiveScene extends Phaser.Scene {
     }
     if (this.weaponCd > 0 || !target || this.weapon === 'knife' || this.ammo <= 0) return;
     const h = this.headOf(target);
-    const ang = Math.atan2(h.y - this.py, h.x - this.px);
-    const gx = this.px + Math.cos(ang) * 32;
-    const gy = this.py + Math.sin(ang) * 32;
+    // El disparo sale de la boca del arma, con retroceso, fogonazo y burbujas
+    this.diver3d.fire();
+    const mz = this.diver3d.muzzle();
+    const gx = mz.x;
+    const gy = mz.y;
+    const ang = Math.atan2(h.y - gy, h.x - gx);
+    this.blasts.push({ x: gx, y: gy, r: this.weapon === 'torpedo' ? 34 : 20, life: 0.18, color: def.color });
+    this.bubbles.explode(this.weapon === 'torpedo' ? 10 : 5, gx, gy);
+    if (this.weapon === 'torpedo') this.cameras.main.shake(90, 0.004);
     const shoot = (a: number, kind: WeaponKind) =>
       this.shots.push({
         kind, x: gx, y: gy, vx: Math.cos(a) * def.speed, vy: Math.sin(a) * def.speed, life: (def.range / def.speed) * (kind === 'torpedo' ? 1.8 : 1),
@@ -1737,46 +1789,52 @@ export class DiveScene extends Phaser.Scene {
         s.vx *= 1 - dt * 0.8;
         s.vy = s.vy * (1 - dt * 0.8) - 30 * dt;
       }
-      s.x += s.vx * dt;
-      s.y += s.vy * dt;
-      if (this.cave.sample(s.x, s.y) > 0) {
-        if (s.kind === 'torpedo') {
-          this.explode(s.x, s.y, 90, 2, 0xff8a2a);
-          s.life = 0;
-        } else if (s.kind === 'bubble' || s.kind === 'ice') {
-          s.life = 0;
-          this.bubbles.explode(4, s.x, s.y);
-        } else {
-          s.stuck = 0.8; // se clava en la roca
-        }
-        continue;
-      }
-      for (const e of this.enemies) {
-        if (e.state === 'dead' || s.hit.has(e)) continue;
-        const h = this.headOf(e);
-        const r = e.def.move === 'anchored' ? 20 : e.def.r + 8;
-        if (Math.hypot(s.x - h.x, s.y - h.y) < r || (e.def.move !== 'anchored' && this.alongBody(e, s.x, s.y))) {
-          s.hit.add(e);
+      // Subpasos: a alta velocidad no atraviesa paredes ni enemigos
+      const steps = Math.max(1, Math.ceil((Math.hypot(s.vx, s.vy) * dt) / 12));
+      for (let st = 0; st < steps && s.life > 0 && s.stuck <= 0; st++) {
+        s.x += (s.vx * dt) / steps;
+        s.y += (s.vy * dt) / steps;
+        if (this.cave.sample(s.x, s.y) > 0) {
           if (s.kind === 'torpedo') {
-            this.damage(e, s.dmg);
             this.explode(s.x, s.y, 90, 2, 0xff8a2a);
             s.life = 0;
+          } else if (s.kind === 'bubble' || s.kind === 'ice') {
+            s.life = 0;
+            this.bubbles.explode(4, s.x, s.y);
           } else {
-            this.damage(e, s.dmg);
-            if (s.kind === 'bubble') {
-              e.stun = Math.max(e.stun, 0.8);
-              const l = Math.hypot(s.vx, s.vy) || 1;
-              e.vx += (s.vx / l) * 320;
-              e.vy += (s.vy / l) * 320;
-              this.bubbles.explode(6, s.x, s.y);
-            } else if (s.kind === 'ice') {
-              e.freeze = Math.max(e.freeze, 2.2);
-              this.blasts.push({ x: s.x, y: s.y, r: 40, life: 0.3, color: 0xbff4ff });
-            }
-            // La ballesta atraviesa y sigue
-            if (s.kind !== 'crossbow') s.life = 0;
+            s.stuck = 0.8; // se clava en la roca
           }
-          if (s.life <= 0) break;
+          break;
+        }
+        for (const e of this.enemies) {
+          if (e.state === 'dead' || s.hit.has(e)) continue;
+          const h = this.headOf(e);
+          const r = e.def.move === 'anchored' ? 20 : e.def.r + 8;
+          if (Math.hypot(s.x - h.x, s.y - h.y) < r || (e.def.move !== 'anchored' && this.alongBody(e, s.x, s.y))) {
+            s.hit.add(e);
+            if (s.kind === 'torpedo') {
+              this.damage(e, s.dmg);
+              this.explode(s.x, s.y, 90, 2, 0xff8a2a);
+              s.life = 0;
+            } else {
+              this.damage(e, s.dmg);
+              if (s.kind === 'bubble') {
+                e.stun = Math.max(e.stun, 0.8);
+                const l = Math.hypot(s.vx, s.vy) || 1;
+                // Empuje según el tamaño: a los jefes apenas los mueve
+                const push = e.def.boss ? 40 : 320 / Math.max(1, e.def.r / 24);
+                e.vx += (s.vx / l) * push;
+                e.vy += (s.vy / l) * push;
+                this.bubbles.explode(6, s.x, s.y);
+              } else if (s.kind === 'ice') {
+                e.freeze = Math.max(e.freeze, 2.2);
+                this.blasts.push({ x: s.x, y: s.y, r: 40, life: 0.3, color: 0xbff4ff });
+              }
+              // La ballesta atraviesa y sigue
+              if (s.kind !== 'crossbow') s.life = 0;
+            }
+            if (s.life <= 0) break;
+          }
         }
       }
     }
@@ -1818,10 +1876,11 @@ export class DiveScene extends Phaser.Scene {
 
   private glow(x: number, y: number, r: number, col: number, a: number): void {
     const g = this.glowG;
-    for (let k = 4; k >= 1; k--) {
-      g.fillStyle(col, a * 0.25);
-      g.fillCircle(x, y, (r * k) / 4);
-    }
+    // Dos anillos bastan y cuestan la mitad que cuatro
+    g.fillStyle(col, a * 0.3);
+    g.fillCircle(x, y, r);
+    g.fillStyle(col, a * 0.45);
+    g.fillCircle(x, y, r * 0.5);
   }
 
   private render(dt: number): void {
@@ -1846,6 +1905,9 @@ export class DiveScene extends Phaser.Scene {
       w.lamp.intensity = dark > 0.1 ? 2.6 * dark : 0;
       w.lamp.distance = 300 * (0.45 + (this.stats.light - 1) * 0.55) + 120;
       w.lamp.decay = 0;
+      // Los modelos se tiñen con el agua de alrededor y reciben su luz en los bordes
+      const bm = bandAt(this.level, Math.max(0, this.py))?.biome ?? this.level.biome;
+      w.setWater(this.waterAt(Math.max(0, this.py)), mix(bm.surface, 0xffffff, 0.45 - dark * 0.3));
     }
     this.renderBackground(left, top, t);
 
@@ -2165,8 +2227,8 @@ export class DiveScene extends Phaser.Scene {
     }
     // Cáusticas: la luz ondulante que entra desde la superficie
     const ca = clamp(1 - Math.max(0, top) / 1500, 0, 1) * (1 - this.level.darkness * 0.8);
-    for (const [c, sp, a] of [[this.caustics, 1, 0.16], [this.caustics2, -0.7, 0.1]] as [Phaser.GameObjects.TileSprite, number, number][]) {
-      c.setVisible(ca > 0.02 && h > 0);
+    for (const [c, sp, a, on] of [[this.caustics, 1, 0.16, QUALITY !== 'baja'], [this.caustics2, -0.7, 0.1, QUALITY === 'alta']] as [Phaser.GameObjects.TileSprite, number, number, boolean][]) {
+      c.setVisible(on && ca > 0.02 && h > 0);
       if (!c.visible) continue;
       c.setPosition(0, sTop);
       c.setSize(GAME_W, h);
@@ -2185,7 +2247,10 @@ export class DiveScene extends Phaser.Scene {
     });
   }
 
-  /** La roca se pinta (con luz por píxel) en baldosas de imagen que se reutilizan al moverse. */
+  /**
+   * La roca se pinta (con luz por píxel) en baldosas de imagen que se reutilizan.
+   * El cálculo se hace en un Web Worker para no congelar el juego; se piden por adelantado.
+   */
   private updateTiles(left: number, top: number): void {
     const TW = GAME_W;
     const TH = TILE_H;
@@ -2193,54 +2258,85 @@ export class DiveScene extends Phaser.Scene {
     const maxTy = Math.ceil(this.cave.H / TH) - 1;
     const tx0 = clamp(Math.floor(left / TW), 0, maxTx);
     const tx1 = clamp(Math.floor((left + GAME_W - 1) / TW), 0, maxTx);
-    const ty0 = clamp(Math.floor((top - 100) / TH), 0, maxTy);
-    const ty1 = clamp(Math.floor((top + GAME_H + 260) / TH), 0, maxTy);
+    const ty0 = clamp(Math.floor((top - 300) / TH), 0, maxTy);
+    const ty1 = clamp(Math.floor((top + GAME_H + 600) / TH), 0, maxTy);
     const now = this.time0;
-    let budget = this.tiles.size === 0 ? 8 : 1;
-    for (let ty = ty0; ty <= ty1; ty++) {
-      for (let tx = tx0; tx <= tx1; tx++) {
-        const key = `${tx},${ty}`;
-        const tile = this.tiles.get(key);
-        if (tile) {
-          tile.used = now;
-          continue;
-        }
-        if (budget <= 0) continue;
-        budget--;
-        let slot: { img: Phaser.GameObjects.Image; key: string } | null = null;
-        if (this.tiles.size >= 10) {
-          // Reutiliza la baldosa que lleva más tiempo sin usarse
-          let oldK = '';
-          let oldT = Infinity;
-          for (const [k, v] of this.tiles) if (v.used < oldT) { oldT = v.used; oldK = k; }
-          slot = this.tiles.get(oldK)!;
-          this.tiles.delete(oldK);
-        }
-        if (!slot) {
-          const tk = `roca-${this.levelIdx}-${this.tileKeys.length}-${Date.now()}`;
-          this.textures.createCanvas(tk, TW * RES, TH * RES);
-          this.tileKeys.push(tk);
-          slot = { img: this.add.image(0, 0, tk).setOrigin(0).setScale(1 / RES).setDepth(1), key: tk };
-        }
-        const x0 = tx * TW;
-        const y0 = ty * TH;
-        const tex = this.textures.get(slot.key) as Phaser.Textures.CanvasTexture;
-        const ctx = tex.getContext();
-        ctx.clearRect(0, 0, TW * RES, TH * RES);
-        this.cave.paintRock(this.rockBuf, x0, y0);
-        this.rockCanvas.getContext('2d')!.putImageData(this.rockBuf, 0, 0);
-        ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(this.rockCanvas, 0, 0, TW * RES, TH * RES);
-        ctx.save();
-        ctx.scale(RES, RES);
-        ctx.translate(-x0, -y0);
-        this.cave.paintDecor(ctx, x0, y0, TW, TH);
-        ctx.restore();
-        tex.refresh();
-        slot.img.setPosition(x0, y0).setVisible(true);
-        this.tiles.set(key, { img: slot.img, key: slot.key, used: now });
+    const MAX_TILES = 14;
+    let syncBudget = this.tiles.size === 0 ? 8 : 1;
+    // Primero las visibles, luego las de alrededor
+    const order: [number, number][] = [];
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) order.push([tx, ty]);
+    const midY = top + GAME_H / 2;
+    order.sort((a, b) => Math.abs((a[1] + 0.5) * TH - midY) - Math.abs((b[1] + 0.5) * TH - midY));
+    for (const [tx, ty] of order) {
+      const key = `${tx},${ty}`;
+      const tile = this.tiles.get(key);
+      if (tile) {
+        tile.used = now;
+        continue;
+      }
+      if (this.worker ? this.pendingTiles.size >= 3 : syncBudget <= 0) continue;
+      let slot: { img: Phaser.GameObjects.Image; key: string } | null = null;
+      if (this.tiles.size >= MAX_TILES) {
+        // Reutiliza la baldosa que lleva más tiempo sin usarse
+        let oldK = '';
+        let oldT = Infinity;
+        for (const [k, v] of this.tiles) if (v.used < oldT && v.ready) { oldT = v.used; oldK = k; }
+        if (!oldK) continue;
+        slot = this.tiles.get(oldK)!;
+        this.tiles.delete(oldK);
+      }
+      if (!slot) {
+        const tk = `roca-${this.levelIdx}-${this.tileKeys.length}-${Date.now()}`;
+        this.textures.createCanvas(tk, TW * RES, TH * RES);
+        this.tileKeys.push(tk);
+        slot = { img: this.add.image(0, 0, tk).setOrigin(0).setScale(1 / RES).setDepth(1), key: tk };
+      }
+      slot.img.setVisible(false);
+      const entry = { img: slot.img, key: slot.key, used: now, ready: false, tile: key };
+      this.tiles.set(key, entry);
+      const x0 = tx * TW;
+      const y0 = ty * TH;
+      const sc = this.rockScale;
+      if (this.worker) {
+        const id = ++this.tileReq;
+        this.pendingTiles.set(id, entry);
+        this.worker.postMessage({ type: 'tile', id, x0, y0, w: TW / sc, h: TH / sc, scale: sc });
+      } else {
+        syncBudget--;
+        this.cave.paintRock(this.rockBuf, x0, y0, sc);
+        this.finishTile(entry, this.rockBuf);
       }
     }
+  }
+
+  private onTileReady(msg: { id: number; buf: Uint8ClampedArray }): void {
+    const entry = this.pendingTiles.get(msg.id);
+    this.pendingTiles.delete(msg.id);
+    if (!entry || this.tiles.get(entry.tile) !== entry) return; // se reutilizó mientras tanto
+    const sc = this.rockScale;
+    this.finishTile(entry, new ImageData(msg.buf, GAME_W / sc, TILE_H / sc));
+  }
+
+  private finishTile(entry: { img: Phaser.GameObjects.Image; key: string; ready: boolean; tile: string }, img: ImageData): void {
+    if (!this.sys.isActive() && !this.sys.isVisible()) return;
+    const [tx, ty] = entry.tile.split(',').map(Number);
+    const x0 = tx * GAME_W;
+    const y0 = ty * TILE_H;
+    const tex = this.textures.get(entry.key) as Phaser.Textures.CanvasTexture;
+    const ctx = tex.getContext();
+    ctx.clearRect(0, 0, GAME_W * RES, TILE_H * RES);
+    this.rockCanvas.getContext('2d')!.putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.rockCanvas, 0, 0, GAME_W * RES, TILE_H * RES);
+    ctx.save();
+    ctx.scale(RES, RES);
+    ctx.translate(-x0, -y0);
+    this.cave.paintDecor(ctx, x0, y0, GAME_W, TILE_H);
+    ctx.restore();
+    tex.refresh();
+    entry.img.setPosition(x0, y0).setVisible(true);
+    entry.ready = true;
   }
 
   private flashHint(msg: string, ms: number): void {

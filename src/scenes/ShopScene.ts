@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { audio } from '../audio';
 import { ENDLESS_BAND_M, ENDLESS_DARK_M, ENDLESS_LEVEL, FishDef, FISH_POOLS, GAME_H, GAME_W, LEVELS, LEVELS_PER_OCEAN, OCEANS, UPGRADES } from '../config';
 import { drawFish } from '../draw';
-import { GameMode, getMode, getSave, persist, resetSave, setMode } from '../save';
+import { GameMode, getMode, getQuality, getSave, persist, resetSave, setMode, setQuality } from '../save';
 import { button, setupCamera, text } from '../ui';
 
 /** Menú principal: elegir océano y nivel. */
@@ -50,6 +50,15 @@ export class ShopScene extends Phaser.Scene {
       audio.unlock();
       audio.click();
       this.openCreatorPanel();
+    });
+    // Calidad gráfica: cambia la resolución y los efectos (recarga el juego)
+    const q = getQuality();
+    const qLabel = { alta: 'Alta', media: 'Media', baja: 'Baja' }[q];
+    const qt = text(this, GAME_W - 112, 24, `⚙️ ${qLabel}`, 16, '#ffffff').setInteractive({ useHandCursor: true });
+    qt.on('pointerdown', () => {
+      audio.unlock();
+      audio.click();
+      setQuality(q === 'alta' ? 'media' : q === 'media' ? 'baja' : 'alta');
     });
     const mute = text(this, GAME_W - 34, 24, save.muted ? '🔇' : '🔊', 24).setInteractive({ useHandCursor: true });
     mute.on('pointerdown', () => {

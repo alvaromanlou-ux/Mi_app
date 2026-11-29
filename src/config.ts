@@ -3,8 +3,24 @@
 export const GAME_W = 540;
 export const GAME_H = 960;
 
-/** Resolución interna: en pantallas de alta densidad se dibuja al doble para que se vea nítido. */
-export const RES = typeof window !== 'undefined' && window.devicePixelRatio >= 1.5 ? 2 : 1;
+export type Quality = 'alta' | 'media' | 'baja';
+
+/** Calidad gráfica elegida en el menú (se lee directamente del guardado para aplicarla al arrancar). */
+export const QUALITY: Quality = (() => {
+  try {
+    const q = JSON.parse(localStorage.getItem('hasta-el-fondo-save-v4') || '{}').quality;
+    return q === 'alta' || q === 'baja' ? q : 'media';
+  } catch {
+    return 'media';
+  }
+})();
+
+/** Resolución interna según la calidad: alta = doble, media = 1,5, baja = normal. */
+export const RES = (() => {
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
+  if (dpr < 1.5 || QUALITY === 'baja') return 1;
+  return QUALITY === 'alta' ? 2 : 1.5;
+})();
 
 /** Píxeles de mundo por metro de profundidad. */
 export const PX_PER_M = 10;
