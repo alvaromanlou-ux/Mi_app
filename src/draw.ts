@@ -1355,3 +1355,70 @@ export function drawAirBubble(g: G, x: number, y: number, t: number): void {
   g.fillStyle(0xffffff, 0.9);
   g.fillCircle(x + r * 0.3, y + r * 0.3, 2);
 }
+
+/** Barco con su lanzador (B = centro del barco). `h` = altura del trampolín. */
+export function drawBoat(g: G, B: number, launcherLvl: number, h: number, by = 0): void {
+  const P = (x: number, y: number) => ({ x: B + x, y: by + y });
+  g.fillStyle(0x000000, 0.15);
+  g.fillEllipse(B, by + 14, 220, 16);
+  g.fillStyle(0x8c2318);
+  g.fillPoints([P(-114, -52), P(114, -52), P(84, 14), P(-84, 14)], true);
+  g.fillStyle(0xc0392b);
+  g.fillPoints([P(-110, -50), P(110, -50), P(88, -4), P(-88, -4)], true);
+  g.fillStyle(0xe74c3c);
+  g.fillPoints([P(-108, -50), P(108, -50), P(100, -36), P(-100, -36)], true);
+  g.fillStyle(0xffffff);
+  g.fillRect(B - 106, by - 52, 212, 6);
+  g.fillStyle(0xf5f5f5);
+  for (let i = 0; i < 4; i++) g.fillCircle(B - 60 + i * 38, by - 24, 5);
+  g.fillStyle(0xf4f1e8);
+  g.fillRoundedRect(B - 82, by - 100, 74, 50, 7);
+  g.fillStyle(0x2f6fa8);
+  g.fillRoundedRect(B - 88, by - 108, 86, 10, 4);
+  g.fillStyle(0x7fd3ff);
+  g.fillRoundedRect(B - 72, by - 90, 24, 17, 3);
+  g.fillRoundedRect(B - 42, by - 90, 24, 17, 3);
+  g.lineStyle(3, 0x666666);
+  g.lineBetween(B - 46, by - 108, B - 46, by - 156);
+  g.fillStyle(0xffd23f);
+  g.fillTriangle(B - 46, by - 156, B - 46, by - 136, B - 16, by - 146);
+  drawLauncher(g, B, launcherLvl, h, by);
+}
+
+export function drawLauncher(g: G, B: number, launcherLvl: number, h: number, by = 0): void {
+  const P = (x: number, y: number) => ({ x: B + x, y: by + y });
+  const lvl = launcherLvl;
+  const kind = lvl < 10 ? 'trampoline' : lvl < 20 ? 'slingshot' : lvl < 30 ? 'catapult' : 'cannon';
+  if (kind === 'trampoline') {
+    g.fillStyle(0x8e6b3e);
+    g.fillRect(B + 20, by - 50 - h + 14, 9, h - 10);
+    g.fillRect(B + 60, by - 50 - h + 14, 9, h - 10);
+    for (let y = -50; y > -50 - h + 20; y -= 28) g.fillRect(B + 20, by + y - 4, 49, 4);
+    g.fillStyle(0x3fa7ff);
+    g.fillRoundedRect(B + 18, by - h, 124, 10, 3);
+    g.fillStyle(0xffffff, 0.45);
+    g.fillRect(B + 20, by - h, 120, 3);
+  } else if (kind === 'slingshot') {
+    g.lineStyle(10, 0x6d4c2a);
+    g.lineBetween(B + 40, by - 50, B + 40, by - 90);
+    g.lineBetween(B + 40, by - 90, B + 10, by - 142);
+    g.lineBetween(B + 40, by - 90, B + 70, by - 142);
+    g.lineStyle(4, 0xff4d6d);
+    g.lineBetween(B + 10, by - 142, B + 40, by - 116);
+    g.lineBetween(B + 70, by - 142, B + 40, by - 116);
+  } else if (kind === 'catapult') {
+    g.fillStyle(0x6d4c2a);
+    g.fillTriangle(B - 10, by - 50, B + 30, by - 50, B + 10, by - 92);
+    g.lineStyle(10, 0x8e6b3e);
+    g.lineBetween(B + 10, by - 90, B - 40, by - 112);
+    g.fillStyle(0x8e6b3e);
+    g.fillCircle(B - 40, by - 112, 14);
+  } else {
+    g.fillStyle(0x2c3e50);
+    g.fillCircle(B + 30, by - 60, 22);
+    g.fillStyle(0x34495e);
+    g.fillPoints([P(20, -70), P(90, -130), P(106, -112), P(40, -52)], true);
+    g.fillStyle(0xffd23f);
+    g.fillCircle(B + 30, by - 60, 6);
+  }
+}

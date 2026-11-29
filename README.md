@@ -26,6 +26,12 @@ Cada océano tiene su paleta, peces, enemigos, armas y peligros. El nivel 12 de 
 | 🌋 Océano Volcánico | Isópodo gigante, raya, tiburón duende, martillo, serpiente | Ballesta, tridente, hielo, torpedo | Fumarolas | Serpiente de magma |
 | 🦑 Abismo Eterno | Rape gigante, tiburón duende, calamar gigante, serpiente, plesiosaurio | Todas | Oscuridad | Kraken |
 
+### Taller visual
+El taller muestra el barco con su lanzador y al buceador con su equipo: más botellas con el oxígeno,
+armadura, linterna, red más grande, dron… Cada mejora tiene **etapas cada 10 niveles** (p. ej. Neopreno básico →
+Traje de competición, o Trampolín → Tirachinas → Catapulta → Cañón) con una barra de 10 casillas hasta la
+siguiente. Al cambiar de etapa, el objeto crece, gira, destella y se transforma en el nuevo.
+
 ### Habilidades y dron compañero
 Durante la inmersión aparecen botones a la derecha (o teclas **Z**, **X**, **C**), cada uno con su recarga:
 - **💨 Acelerón:** empujón muy rápido en la dirección del joystick; durante él esquivas los golpes.

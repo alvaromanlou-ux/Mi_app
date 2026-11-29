@@ -127,6 +127,24 @@ export const ABILITIES: AbilityDef[] = [
   { id: 'shield', name: 'Escudo de burbujas', icon: '🫧', cd: 18, dur: 5, unlockLevel: 9, unlockDepth: 500, key: 'C' },
 ];
 
+const TIERS: Partial<Record<UpgradeId, string[]>> = {
+  suit: ['Neopreno básico', 'Traje de competición', 'Traje hidrodinámico', 'Traje de fibra', 'Traje de titanio', 'Traje propulsado', 'Traje legendario'],
+  oxygen: ['Botella pequeña', 'Botella grande', 'Doble botella', 'Rebreather', 'Botellas de carbono', 'Branquias artificiales', 'Pulmones de ballena'],
+  net: ['Red de mano', 'Red de cerco', 'Red de arrastre', 'Red magnética', 'Red gigante'],
+  light: ['Linterna de bolsillo', 'Foco de casco', 'Foco doble', 'Foco abisal'],
+  armor: ['Sin protección', 'Peto de cuero', 'Placas de coral', 'Coraza de titanio'],
+  skills: ['Aprendiz', 'Experto'],
+  drone: ['Dron básico', 'Dron explorador', 'Dron guardián'],
+};
+
+/** Nombre de la etapa de una mejora: cambia cada 10 niveles. */
+export function upgradeTier(id: UpgradeId, lvl: number): string {
+  if (id === 'launcher') return launcherName(lvl);
+  if (id === 'drone' && lvl === 0) return 'Sin dron';
+  const t = TIERS[id] ?? [''];
+  return t[Math.min(t.length - 1, Math.floor(lvl / 10))];
+}
+
 export function upgradeCost(def: UpgradeDef, lvl: number): number {
   return Math.round(def.baseCost * Math.pow(def.growth, lvl));
 }
