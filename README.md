@@ -26,6 +26,15 @@ Cada océano tiene su paleta, peces, enemigos, armas y peligros. El nivel 12 de 
 | 🌋 Océano Volcánico | Isópodo gigante, raya, tiburón duende, martillo, serpiente | Ballesta, tridente, hielo, torpedo | Fumarolas | Serpiente de magma |
 | 🦑 Abismo Eterno | Rape gigante, tiburón duende, calamar gigante, serpiente, plesiosaurio | Todas | Oscuridad | Kraken |
 
+### Peligros y enemigos especiales
+- **Remolinos:** arrastran en espiral hacia el centro; hay que nadar con fuerza para salir.
+- **Minas antiguas:** pitan y parpadean en rojo al acercarte y explotan al poco (también dañan a los enemigos).
+  Se pueden detonar a distancia con un disparo.
+- **Derrumbes:** rocas del techo que caen al pasar por debajo (avisan con polvo) y se quedan como obstáculo.
+- **Bancos de pirañas:** cazan en grupo; si una te ve o la atacas, avisa a todo el banco.
+- **Depredadores camuflados:** el pez piedra en el suelo y el pulpo camuflado en las paredes son casi
+  invisibles hasta que te acercas; entonces atacan por sorpresa y, si te alejas, vuelven a esconderse.
+
 ## Modos de juego
 En el menú principal se elige **🗺️ Niveles** o **♾️ Infinito**. Cada modo tiene **sus propias monedas, mejoras y progreso**.
 

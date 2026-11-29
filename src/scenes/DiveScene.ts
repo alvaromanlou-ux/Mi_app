@@ -34,7 +34,7 @@ import { setupCamera, text } from '../ui';
 import * as THREE from 'three';
 import { World3D } from '../three3d';
 import { Creature3D, Diver3D, fishGeometry } from '../models3d';
-import { JellyModel, Model3D, makeEnemyModel, makeFishSquid } from '../creatures3d';
+import { JellyModel, Model3D, makeBoulderModel, makeEnemyModel, makeFishSquid, makeMineModel, setModelAlpha } from '../creatures3d';
 
 type Phase = 'aim' | 'air' | 'water' | 'over';
 
@@ -96,6 +96,8 @@ interface Enemy {
   lostT: number;
   stun: number;
   freeze: number;
+  group: number;
+  revealed: boolean;
 }
 
 interface Vent {
@@ -103,6 +105,35 @@ interface Vent {
   y: number;
   h: number;
   phase: number;
+}
+
+interface Whirl {
+  x: number;
+  y: number;
+  r: number;
+  s: number;
+  phase: number;
+}
+
+interface Mine {
+  x: number;
+  y: number;
+  ax: number;
+  ay: number;
+  state: 'idle' | 'armed' | 'gone';
+  t: number;
+  m: THREE.Object3D;
+  mat: THREE.MeshToonMaterial;
+}
+
+interface Boulder {
+  x: number;
+  y: number;
+  vy: number;
+  r: number;
+  state: 'wait' | 'warn' | 'fall' | 'rest';
+  t: number;
+  m: THREE.Object3D;
 }
 
 interface Icicle {
@@ -246,6 +277,10 @@ export class DiveScene extends Phaser.Scene {
   private currents: Current[] = [];
   private vents: Vent[] = [];
   private icicles: Icicle[] = [];
+  private whirls: Whirl[] = [];
+  private mines: Mine[] = [];
+  private boulders: Boulder[] = [];
+  private groupSeq = 0;
   private blasts: Blast[] = [];
 
   // Capas de dibujo
@@ -342,6 +377,10 @@ export class DiveScene extends Phaser.Scene {
     this.currents = [];
     this.vents = [];
     this.icicles = [];
+    this.whirls = [];
+    this.mines = [];
+    this.boulders = [];
+    this.groupSeq = 0;
     this.blasts = [];
     this.tiles = new Map();
     this.tileKeys = [];
@@ -658,21 +697,7 @@ export class DiveScene extends Phaser.Scene {
           const y1 = Math.min(band.toM * PX_PER_M, goal - 80);
           if (y1 <= y0) continue;
           const count = Math.round((spec.per100m * (band.toM - band.fromM)) / 100);
-          for (let k = 0; k < count; k++) {
-            if (def.move === 'anchored') {
-              const a = cave.wallSpot(rng, y0, y1);
-              if (a) this.spawnEnemy(def, a.x, a.y, a, band.enemyHp, band.enemyDmg);
-            } else if (def.move === 'crawl') {
-              const floors = cave.anchors.filter((a) => a.ny < -0.8 && a.y > y0 && a.y < y1);
-              if (floors.length) {
-                const a = rng.pick(floors);
-                this.spawnEnemy(def, a.x, a.y - def.h * 0.5, null, band.enemyHp, band.enemyDmg);
-              }
-            } else {
-              const p = cave.randomOpen(rng, y0, y1, def.r + 10);
-              if (p) this.spawnEnemy(def, p.x, p.y, null, band.enemyHp, band.enemyDmg);
-            }
-          }
+          for (let k = 0; k < count; k++) this.spawnOne(def, y0, y1, band.enemyHp, band.enemyDmg, rng);
         }
       }
     }
@@ -690,22 +715,7 @@ export class DiveScene extends Phaser.Scene {
       const def = ENEMIES[spec.kind];
       const span = lv.goalM - spec.fromM;
       const count = Math.max(1, Math.round((spec.per100m * span) / 100));
-      for (let k = 0; k < count; k++) {
-        if (def.move === 'anchored') {
-          const a = cave.wallSpot(rng, spec.fromM * PX_PER_M, goal - 60);
-          if (a) this.spawnEnemy(def, a.x, a.y, a);
-        } else if (def.move === 'crawl') {
-          // Los que caminan nacen sobre un suelo
-          const floors = cave.anchors.filter((a) => a.ny < -0.8 && a.y > spec.fromM * PX_PER_M && a.y < goal - 60);
-          if (floors.length) {
-            const a = rng.pick(floors);
-            this.spawnEnemy(def, a.x, a.y - def.h * 0.5, null);
-          }
-        } else {
-          const p = cave.randomOpen(rng, spec.fromM * PX_PER_M, goal - 80, def.r + 10);
-          if (p) this.spawnEnemy(def, p.x, p.y, null);
-        }
-      }
+      for (let k = 0; k < count; k++) this.spawnOne(def, spec.fromM * PX_PER_M, goal - 80, lv.enemyHp, lv.enemyDmg, rng);
     }
 
     // Jefe: guarda el cofre del último nivel del océano
@@ -737,6 +747,37 @@ export class DiveScene extends Phaser.Scene {
     for (let k = 0; k < ics && ceilAnchors.length; k++) {
       const a = rng.pick(ceilAnchors);
       this.icicles.push({ x: a.x, y: a.y, len: rng.range(26, 46) });
+    }
+
+    // Remolinos, minas y derrumbes
+    const hz2 = (key: 'whirlpools' | 'mines' | 'boulders', y: number) => bandAt(lv, y)?.hazards[key] ?? lv.hazards[key];
+    const midY = (top + goal) / 2;
+    const nW = Math.round((hz2('whirlpools', midY) * spanM) / 100);
+    for (let k = 0; k < nW; k++) {
+      const p = cave.randomOpen(rng, Math.max(600, top), goal - 200, 90);
+      if (p) this.whirls.push({ x: p.x, y: p.y, r: rng.range(110, 160), s: rng.range(200, 300), phase: rng.range(0, 6) });
+    }
+    const nM = Math.round((hz2('mines', midY) * spanM) / 100);
+    for (let k = 0; k < nM; k++) {
+      const p = cave.randomOpen(rng, Math.max(500, top), goal - 120, 40);
+      if (!p) continue;
+      // Cadena hasta el suelo, si lo hay cerca
+      let ay = p.y;
+      while (ay < p.y + 320 && cave.sample(p.x, ay) < 0) ay += 12;
+      const { obj, mat } = makeMineModel();
+      this.world3d.scene.add(obj);
+      obj.visible = false;
+      this.mines.push({ x: p.x, y: p.y, ax: p.x, ay: cave.sample(p.x, ay) >= 0 ? ay : p.y, state: 'idle', t: 0, m: obj, mat });
+    }
+    const nB = Math.round((hz2('boulders', midY) * spanM) / 100);
+    const ceilings = cave.anchors.filter((a) => a.ny > 0.8 && inRange(a.y) && a.y > 500 && cave.isOpen(a.x, a.y + 80, 30));
+    for (let k = 0; k < nB && ceilings.length; k++) {
+      const a = rng.pick(ceilings);
+      const r = rng.range(16, 26);
+      const m = makeBoulderModel(r, (bandAt(lv, a.y)?.biome ?? lv.biome).rock, k + Math.round(top));
+      this.world3d.scene.add(m);
+      m.visible = false;
+      this.boulders.push({ x: a.x, y: a.y + r * 0.6, vy: 0, r, state: 'wait', t: 0, m });
     }
 
     // Callejones: cofres o armas
@@ -793,7 +834,48 @@ export class DiveScene extends Phaser.Scene {
 
     // Minimapa
     cave.minimapCanvas(this, 'minimap', MAP_SCALE);
-    this.minimap?.setTexture('minimap');
+    if (this.minimap?.scene) this.minimap.setTexture('minimap');
+  }
+
+  /** Coloca un enemigo (o un banco, si caza en grupo) en un tramo vertical. */
+  private spawnOne(def: EnemyDef, y0: number, y1: number, hp: number, dmg: number, rng: Rng): void {
+    const cave = this.cave;
+    if (def.move === 'anchored') {
+      const a = cave.wallSpot(rng, y0, y1);
+      if (a) this.spawnEnemy(def, a.x, a.y, a, hp, dmg);
+    } else if (def.move === 'crawl' || def.style === 'stonefish') {
+      // Sobre un suelo (el pez piedra se esconde ahí)
+      const floors = cave.anchors.filter((a) => a.ny < -0.8 && a.y > y0 && a.y < y1);
+      if (floors.length) {
+        const a = rng.pick(floors);
+        this.spawnEnemy(def, a.x, a.y - def.h * 0.5, null, hp, dmg);
+      }
+    } else if (def.ambush) {
+      // Pegado a una pared, camuflado
+      const walls = cave.anchors.filter((a) => a.y > y0 && a.y < y1 && cave.isOpen(a.x + a.nx * 40, a.y + a.ny * 40, 22));
+      if (walls.length) {
+        const a = rng.pick(walls);
+        this.spawnEnemy(def, a.x + a.nx * 28, a.y + a.ny * 28, null, hp, dmg);
+      }
+    } else if (def.group) {
+      // Banco que caza junto
+      const p = cave.randomOpen(rng, y0, y1, 40);
+      if (!p) return;
+      const g = this.groupSeq++;
+      const n = rng.int(def.group[0], def.group[1]);
+      for (let k = 0; k < n; k++) {
+        const x = p.x + rng.range(-50, 50);
+        const y = p.y + rng.range(-35, 35);
+        this.spawnEnemy(def, cave.isOpen(x, y, def.r) ? x : p.x, cave.isOpen(x, y, def.r) ? y : p.y, null, hp, dmg);
+        const e = this.enemies[this.enemies.length - 1];
+        e.group = g;
+        e.homeX = p.x;
+        e.homeY = p.y;
+      }
+    } else {
+      const p = cave.randomOpen(rng, y0, y1, def.r + 10);
+      if (p) this.spawnEnemy(def, p.x, p.y, null, hp, dmg);
+    }
   }
 
   private spawnSchool(def: FishDef, p: Pt, rng: Rng): void {
@@ -815,8 +897,8 @@ export class DiveScene extends Phaser.Scene {
   private spawnEnemy(def: EnemyDef, x: number, y: number, a: { x: number; y: number; nx: number; ny: number } | null, hpMult = this.level.enemyHp, dmgMult = this.level.enemyDmg): void {
     const e: Enemy = {
       def, x, y, vx: 0, vy: 0, angle: this.rng.chance(0.5) ? 0 : Math.PI, phase: this.rng.range(0, 6), hp: Math.round(def.hp * hpMult * 10) / 10, maxHp: Math.round(def.hp * hpMult * 10) / 10, dmgMult,
-      state: def.kind === 'eel' ? 'hide' : 'patrol', t: 0, homeX: x, homeY: y, tx: x, ty: y, mouth: 0, flash: 0, extend: 0,
-      ldx: 0, ldy: 0, ax: 0, ay: 0, anx: 0, any: 0, reach: 0, lostT: 0, stun: 0, freeze: 0,
+      state: def.kind === 'eel' || def.ambush ? 'hide' : 'patrol', t: 0, homeX: x, homeY: y, tx: x, ty: y, mouth: 0, flash: 0, extend: 0,
+      ldx: 0, ldy: 0, ax: 0, ay: 0, anx: 0, any: 0, reach: 0, lostT: 0, stun: 0, freeze: 0, group: -1, revealed: !def.ambush,
     };
     if (a) {
       e.ax = a.x;
@@ -1020,6 +1102,7 @@ export class DiveScene extends Phaser.Scene {
       if (this.py >= 0) this.enterWater();
     } else if (this.phase === 'water') {
       this.updateDiver(dt);
+      this.updateHazards(dt);
       this.updateWeapons(dt);
     }
 
@@ -1124,6 +1207,17 @@ export class DiveScene extends Phaser.Scene {
         cy += c.vy * f;
       }
     }
+    // Remolinos: arrastran hacia el centro en espiral
+    for (const w of this.whirls) {
+      const wx = w.x - this.px;
+      const wy = w.y - this.py;
+      const d = Math.hypot(wx, wy);
+      if (d < w.r && d > 1) {
+        const f = (1 - d / w.r) * w.s;
+        cx += (wx / d) * f - (wy / d) * f * 0.8;
+        cy += (wy / d) * f + (wx / d) * f * 0.8;
+      }
+    }
     const nowIn = Math.abs(cx) + Math.abs(cy) > 20;
     if (nowIn && !this.inCurrent) audio.current();
     this.inCurrent = nowIn;
@@ -1141,6 +1235,18 @@ export class DiveScene extends Phaser.Scene {
       n = this.cave.collide(pos, DIVER_R) ?? n;
     }
     pos.x = clamp(pos.x, 30, this.cave.W - 30);
+    // Las rocas caídas quedan como obstáculo
+    for (const b of this.boulders) {
+      if (b.state !== 'rest') continue;
+      const ox = pos.x - b.x;
+      const oy = pos.y - b.y;
+      const d = Math.hypot(ox, oy);
+      const min = b.r + DIVER_R;
+      if (d < min && d > 0.01) {
+        pos.x = b.x + (ox / d) * min;
+        pos.y = b.y + (oy / d) * min;
+      }
+    }
     if (n) {
       const d = this.vx * n.x + this.vy * n.y;
       if (d < 0) {
@@ -1252,6 +1358,54 @@ export class DiveScene extends Phaser.Scene {
       this.oxygen = 0;
       this.finish('oxygen');
     }
+  }
+
+  private updateHazards(dt: number): void {
+    for (const m of this.mines) {
+      if (m.state === 'gone') continue;
+      const d = Math.hypot(m.x - this.px, m.y - this.py);
+      if (m.state === 'idle' && d < 85) {
+        m.state = 'armed';
+        m.t = 0.9;
+        audio.lowO2();
+      } else if (m.state === 'armed') {
+        const before = Math.floor(m.t * 5);
+        m.t -= dt;
+        if (Math.floor(m.t * 5) !== before && m.t > 0) audio.lowO2();
+        if (m.t <= 0) this.detonate(m);
+      }
+    }
+    for (const b of this.boulders) {
+      if (b.state === 'wait') {
+        if (Math.abs(this.px - b.x) < 90 && this.py > b.y && this.py - b.y < 420) {
+          b.state = 'warn';
+          b.t = 0.75;
+          audio.current();
+        }
+      } else if (b.state === 'warn') {
+        b.t -= dt;
+        if (b.t <= 0) b.state = 'fall';
+      } else if (b.state === 'fall') {
+        b.vy = Math.min(900, b.vy + 950 * dt);
+        b.y += b.vy * dt;
+        if (this.hurtT <= 0 && Math.hypot(b.x - this.px, b.y - this.py) < b.r + DIVER_R) this.hurt(4, '¡Derrumbe!', true);
+        for (const e of this.enemies) if (e.state !== 'dead' && Math.hypot(b.x - e.x, b.y - e.y) < b.r + e.def.r) this.damage(e, 3);
+        if (this.cave.sample(b.x, b.y + b.r * 0.8) > 0 || b.y > this.cave.H - 50) {
+          b.state = 'rest';
+          this.cameras.main.shake(140, 0.006);
+          this.bubbles.explode(10, b.x, b.y + b.r);
+        }
+      }
+    }
+  }
+
+  private detonate(m: Mine): void {
+    if (m.state === 'gone') return;
+    m.state = 'gone';
+    m.m.visible = false;
+    this.explode(m.x, m.y, 130, 4, 0xff8a2a);
+    this.cameras.main.shake(300, 0.014);
+    if (this.hurtT <= 0 && Math.hypot(m.x - this.px, m.y - this.py) < 130) this.hurt(6, '¡Mina!', true);
   }
 
   private hurt(raw: number, label: string, bite = false): void {
@@ -1402,6 +1556,25 @@ export class DiveScene extends Phaser.Scene {
       const dx = this.px - e.x;
       const dy = this.py - e.y;
       const dist = Math.hypot(dx, dy) || 1;
+      // Camuflado: quieto y casi invisible hasta que el buceador se acerca; entonces ataca
+      if (e.state === 'hide') {
+        e.phase += dt * 0.6;
+        if (active && dist < def.aggro) {
+          e.revealed = true;
+          e.state = 'windup';
+          e.t = 0.3;
+          e.flash = 0.7;
+          audio.growl();
+          this.floatText(e.x, e.y - 40, '¡!', '#ff6b6b', 30, 600);
+        }
+        continue;
+      }
+      // Tras atacar, si te alejas, vuelve a camuflarse
+      if (def.ambush && e.state === 'patrol' && dist > def.aggro * 2.5) {
+        e.state = 'hide';
+        e.revealed = false;
+        continue;
+      }
       const sees = active && dist < def.aggro && (def.boss || this.cave.lineOfSight(e.x, e.y, this.px, this.py));
       let tvx = 0;
       let tvy = 0;
@@ -1443,6 +1616,8 @@ export class DiveScene extends Phaser.Scene {
             if (sees) {
               e.state = 'chase';
               e.lostT = 0;
+              // Caza en grupo: avisa a todo el banco
+              if (e.group >= 0) for (const o of this.enemies) if (o.group === e.group && o.state === 'patrol') { o.state = 'chase'; o.lostT = 0; }
             }
             break;
           }
@@ -1764,6 +1939,8 @@ export class DiveScene extends Phaser.Scene {
 
   private damage(e: Enemy, dmg: number): void {
     if (e.state === 'dead') return;
+    e.revealed = true;
+    if (e.group >= 0) for (const o of this.enemies) if (o.group === e.group && o.state === 'patrol') o.state = 'chase';
     e.hp -= dmg;
     e.flash = 1;
     const h = this.headOf(e);
@@ -1843,6 +2020,12 @@ export class DiveScene extends Phaser.Scene {
       for (let st = 0; st < steps && s.life > 0 && s.stuck <= 0; st++) {
         s.x += (s.vx * dt) / steps;
         s.y += (s.vy * dt) / steps;
+        const hitMine = this.mines.find((m) => m.state !== 'gone' && Math.hypot(m.x - s.x, m.y - s.y) < 24);
+        if (hitMine) {
+          this.detonate(hitMine);
+          s.life = 0;
+          break;
+        }
         if (this.cave.sample(s.x, s.y) > 0) {
           if (s.kind === 'torpedo') {
             this.explode(s.x, s.y, 90, 2, 0xff8a2a);
@@ -2026,6 +2209,67 @@ export class DiveScene extends Phaser.Scene {
       cg.fillRect(v.x - 18, v.y - v.h, 36, v.h);
       this.glow(v.x, v.y - 6, 40, 0xff6a1a, 0.45 + Math.sin(t * 5 + v.phase) * 0.1);
     }
+    // Remolinos
+    for (const w of this.whirls) {
+      if (!vis(w.x, w.y, w.r)) continue;
+      for (let arm = 0; arm < 3; arm++) {
+        cg.lineStyle(3, 0xdffcff, 0.42);
+        cg.beginPath();
+        for (let k = 0; k <= 18; k++) {
+          const f = k / 18;
+          const a = -t * 3 - w.phase - arm * 2.09 - f * 5;
+          const rr = w.r * (1 - f * 0.9);
+          if (k === 0) cg.moveTo(w.x + Math.cos(a) * rr, w.y + Math.sin(a) * rr * 0.7);
+          else cg.lineTo(w.x + Math.cos(a) * rr, w.y + Math.sin(a) * rr * 0.7);
+        }
+        cg.strokePath();
+      }
+      cg.fillStyle(0x0a2a4a, 0.22);
+      cg.fillEllipse(w.x, w.y, w.r * 0.5, w.r * 0.35);
+      // Burbujas atrapadas girando
+      for (let k = 0; k < 8; k++) {
+        const f = (t * 0.35 + k / 8) % 1;
+        const a = -t * 3.5 - k * 2.4 - f * 4;
+        const rr = w.r * (1 - f) * 0.95;
+        cg.lineStyle(1.5, 0xffffff, 0.5 * (1 - f));
+        cg.strokeCircle(w.x + Math.cos(a) * rr, w.y + Math.sin(a) * rr * 0.7, 2 + 2 * (1 - f));
+      }
+    }
+    // Minas con su cadena
+    for (const m of this.mines) {
+      const v = m.state !== 'gone' && vis(m.x, m.y, 80);
+      m.m.visible = v;
+      if (!v) continue;
+      const bob = Math.sin(t * 1.5 + m.x) * 4;
+      m.m.position.set(m.x, -(m.y + bob), 0);
+      m.m.rotation.set(t * 0.3, t * 0.5, 0);
+      const blink = m.state === 'armed' && Math.floor(t * 12) % 2 === 0;
+      m.mat.emissive.setRGB(blink ? 0.9 : 0, blink ? 0.1 : 0, blink ? 0.1 : 0);
+      if (m.ay > m.y + 20) {
+        cg.lineStyle(2, 0x2a2e34, 0.9);
+        for (let yy = m.y + 18 + bob; yy < m.ay; yy += 8) cg.strokeCircle(m.x + Math.sin(yy * 0.05) * 2, yy, 2.5);
+      }
+      if (blink) this.glow(m.x, m.y + bob, 60, 0xff3030, 0.5);
+    }
+    // Rocas del derrumbe
+    for (const b of this.boulders) {
+      const v = vis(b.x, b.y, 60);
+      b.m.visible = v;
+      if (!v) continue;
+      const shake = b.state === 'warn' ? Math.sin(t * 50) * 2 : 0;
+      b.m.position.set(b.x + shake, -b.y, 0);
+      if (b.state === 'fall') b.m.rotation.z += dt * 2;
+      if (b.state === 'warn' || b.state === 'wait') {
+        // Polvo cayendo: aviso (y una pista sutil antes de activarse)
+        const n = b.state === 'warn' ? 6 : 1;
+        for (let k = 0; k < n; k++) {
+          const f = (t * (b.state === 'warn' ? 1.8 : 0.4) + k / n) % 1;
+          cg.fillStyle(0xd8cbb5, (b.state === 'warn' ? 0.6 : 0.3) * (1 - f));
+          cg.fillCircle(b.x + Math.sin(k * 7) * b.r * 0.6, b.y + f * 70, 2);
+        }
+      }
+    }
+
     // Carámbanos afilados
     for (const ic of this.icicles) {
       if (!vis(ic.x, ic.y, 60)) continue;
@@ -2129,6 +2373,7 @@ export class DiveScene extends Phaser.Scene {
       if (c) {
         c.obj.visible = true;
         c.update({ ...pose, freeze: e.freeze }, dt);
+        if (e.def.ambush) setModelAlpha(c, e.revealed ? 1 : 0.16);
       } else drawEnemy(e.def.move === 'anchored' ? this.eelG : eg, e.def, pose);
       if (e.freeze > 0) {
         // Bloque de hielo alrededor

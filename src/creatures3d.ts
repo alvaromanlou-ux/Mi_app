@@ -634,6 +634,87 @@ export class JellyModel implements Model3D {
   }
 }
 
+function stonefishGeometry(def: EnemyDef): THREE.BufferGeometry {
+  const L = def.len;
+  const H = def.h;
+  const top = col(def.top);
+  const belly = col(def.belly);
+  const prof = (u: number) => Math.sqrt(Math.max(0, 1 - Math.pow((u - 0.35) / 0.65, 2))) * 0.9 + 0.1;
+  // Piel rugosa del color de la roca
+  const color: BodySpec['color'] = (u, yn, zn) => {
+    const c = top.clone().lerp(belly, THREE.MathUtils.smoothstep(-yn, -0.3, 0.7));
+    const n = Math.sin(u * 53 + zn * 7) * Math.sin(yn * 17 + u * 11);
+    return n > 0.4 ? c.multiplyScalar(0.7) : n < -0.6 ? c.lerp(col(0xc0a080), 0.4) : c;
+  };
+  const parts = [bodyGeometry({ len: L, h: H, width: 1.0, profile: prof, color }, 16, 14)];
+  for (let k = 0; k < 7; k++) {
+    const x = L * (0.3 - k * 0.09);
+    parts.push(cylGeo(0.4, 1.6, H * 0.45, def.fin, [x, H * 0.5, 0], 0.15, 4));
+  }
+  parts.push(shapeFin([[0, 0], [-H * 0.35, H * 0.3], [-H * 0.5, 0], [-H * 0.35, -H * 0.3]], 1.4, def.fin, def.top, (g) => g.translate(-L / 2, 0, 0)));
+  parts.push(...eyes(L * 0.3, H * 0.32, H * 0.38, 2.4, true, 0x2a1a00));
+  parts.push(...mouthParts(L, H, () => H * 0.42, 8, 0.25, true));
+  return merge(parts);
+}
+
+/** Hace casi invisible un modelo (camuflaje) o lo vuelve a mostrar. */
+export function setModelAlpha(m: Model3D, a: number): void {
+  m.obj.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    const mat = mesh.material as THREE.Material | undefined;
+    if (!mat || Array.isArray(mat)) return;
+    if (a < 0.999) {
+      if (!mat.transparent) {
+        mat.transparent = true;
+        mat.needsUpdate = true;
+      }
+      mat.opacity = a;
+      mat.depthWrite = a > 0.5;
+    } else if (mat.opacity !== 1) {
+      mat.opacity = 1;
+      mat.depthWrite = true;
+    }
+  });
+}
+
+/** Mina antigua: esfera metálica con pinchos. */
+export function makeMineModel(): { obj: THREE.Mesh; mat: THREE.MeshToonMaterial } {
+  const parts: THREE.BufferGeometry[] = [sphereGeo(14, 0x58606c, [0, 0, 0], 2)];
+  const dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0.7, -0.7, 0], [-0.7, -0.7, 0]];
+  for (const [x, y, z] of dirs) {
+    const g = new THREE.ConeGeometry(2.6, 9, 6);
+    g.deleteAttribute('uv');
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(x, y, z).normalize());
+    g.applyQuaternion(q);
+    g.translate(x * 16, y * 16, z * 16);
+    paint(g, () => col(0x5a6068));
+    parts.push(g.toNonIndexed());
+  }
+  parts.push(sphereGeo(4, 0xd02a2a, [0, 0, 13], 1));
+  const mat = vcMat();
+  const obj = new THREE.Mesh(merge(parts), mat);
+  obj.frustumCulled = false;
+  obj.scale.setScalar(1.35);
+  return { obj, mat };
+}
+
+/** Roca del derrumbe. */
+export function makeBoulderModel(r: number, color: number, seed: number): THREE.Mesh {
+  const g = new THREE.IcosahedronGeometry(r, 1);
+  g.deleteAttribute('uv');
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const k = 0.82 + 0.3 * Math.abs(Math.sin(i * 12.9898 + seed * 78.233));
+    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
+  }
+  g.computeVertexNormals();
+  const c = col(color);
+  paint(g, (_x, y) => c.clone().multiplyScalar(0.75 + (y / r) * 0.3));
+  const m = new THREE.Mesh(g.toNonIndexed(), vcMat());
+  m.frustumCulled = false;
+  return m;
+}
+
 // ----------------------------------------------------------------- fábrica
 
 export function makeEnemyModel(def: EnemyDef): Model3D | null {
@@ -653,6 +734,7 @@ export function makeEnemyModel(def: EnemyDef): Model3D | null {
     case 'lionfish': return new BodyModel(cached(`lion-${def.kind}`, () => lionfishGeometry(def)), def.len, 0.06, def.h);
     case 'angler': return new BodyModel(cached(`angler-${def.kind}`, () => anglerGeometry(def)), def.len, 0.05, def.h, 0.3);
     case 'eel': return new BodyModel(cached(`eel-${def.kind}`, () => eelGeometry(def)), def.len, 0.1, def.h, 0.12);
+    case 'stonefish': return new BodyModel(cached(`stone-${def.kind}`, () => stonefishGeometry(def)), def.len, 0.02, def.h, 0.25);
     case 'ray': return new RayModel(def);
     case 'crab': return new CrabModel(def, false);
     case 'isopod': return new CrabModel(def, true);

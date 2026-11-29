@@ -26,6 +26,14 @@ export const RES = (() => {
 export const PX_PER_M = 10;
 
 export const LEVELS_PER_OCEAN = 12;
+
+export interface Hazards {
+  vents: number;
+  icicles: number;
+  whirlpools: number;
+  mines: number;
+  boulders: number;
+}
 const OCEANS_COUNT = 5;
 
 // ------------------------------------------------------------------ mejoras
@@ -202,9 +210,10 @@ export const GOLD_FISH: FishDef = F('Pez dorado', 30, 0, 120, 34, 18, 0xffd21a, 
 export type EnemyKind =
   | 'barracuda' | 'lionfish' | 'shark' | 'eel' | 'hammer' | 'swordfish' | 'ray' | 'crab' | 'octopus'
   | 'seal' | 'orca' | 'narwhal' | 'isopod' | 'goblin' | 'serpent' | 'angler' | 'squid' | 'plesio' | 'white'
-  | 'tiger' | 'octoBoss' | 'orcaBoss' | 'serpentBoss' | 'kraken';
+  | 'tiger' | 'octoBoss' | 'orcaBoss' | 'serpentBoss' | 'kraken'
+  | 'piranha' | 'stonefish' | 'camoOcto';
 
-export type EnemyStyle = 'shark' | 'fish' | 'lionfish' | 'eel' | 'ray' | 'crab' | 'octopus' | 'seal' | 'orca' | 'narwhal' | 'isopod' | 'serpent' | 'angler' | 'squid' | 'plesio';
+export type EnemyStyle = 'shark' | 'fish' | 'lionfish' | 'eel' | 'ray' | 'crab' | 'octopus' | 'seal' | 'orca' | 'narwhal' | 'isopod' | 'serpent' | 'angler' | 'squid' | 'plesio' | 'stonefish';
 export type EnemyAttack = 'lunge' | 'charge' | 'zap' | 'spikes' | 'grab' | 'strike';
 export type EnemyMove = 'swim' | 'anchored' | 'crawl';
 
@@ -234,6 +243,8 @@ export interface EnemyDef {
   hammer?: boolean;
   sword?: boolean;
   goblin?: boolean;
+  ambush?: boolean; // camuflado: quieto y casi invisible hasta que te acercas
+  group?: [number, number]; // caza en grupo (tamaño del banco)
 }
 
 type ED = Omit<EnemyDef, 'kind'>;
@@ -265,6 +276,9 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = Object.fromEntries(
     octoBoss: E({ name: 'Pulpo gigante', style: 'octopus', attack: 'grab', move: 'swim', hp: 32, len: 150, h: 120, speed: 50, chaseSpeed: 120, aggro: 700, attackR: 280, lungeSpeed: 420, lungeTime: 0.6, damage: 11, r: 60, coins: 1400, top: 0x8a3aa0, belly: 0xd8a0e8, fin: 0x5a1a70, boss: true }),
     orcaBoss: E({ name: 'Orca alfa', style: 'orca', attack: 'lunge', move: 'swim', hp: 45, len: 310, h: 92, speed: 90, chaseSpeed: 220, aggro: 800, attackR: 300, lungeSpeed: 700, lungeTime: 0.5, damage: 14, r: 56, coins: 3000, top: 0x10131a, belly: 0xeef2f8, fin: 0x0a0c10, boss: true }),
     serpentBoss: E({ name: 'Serpiente de magma', style: 'serpent', attack: 'lunge', move: 'swim', hp: 55, len: 440, h: 48, speed: 90, chaseSpeed: 200, aggro: 800, attackR: 280, lungeSpeed: 680, lungeTime: 0.55, damage: 15, r: 36, coins: 6000, top: 0x3a1a14, belly: 0xff8a2a, fin: 0xffd23f, boss: true }),
+    piranha: E({ name: 'Piraña de arrecife', style: 'fish', attack: 'lunge', move: 'swim', hp: 0.6, len: 34, h: 15, speed: 85, chaseSpeed: 210, aggro: 260, attackR: 90, lungeSpeed: 520, lungeTime: 0.25, damage: 1.5, r: 9, coins: 4, top: 0x7a5a6a, belly: 0xff5a4a, fin: 0x5a3a4a, accent: 0x3a2a34, group: [6, 9] }),
+    stonefish: E({ name: 'Pez piedra', style: 'stonefish', attack: 'lunge', move: 'swim', hp: 2, len: 46, h: 26, speed: 0, chaseSpeed: 40, aggro: 105, attackR: 105, lungeSpeed: 420, lungeTime: 0.25, damage: 5, r: 18, coins: 14, top: 0x6a5e50, belly: 0x9a8a70, fin: 0x5a4e40, ambush: true }),
+    camoOcto: E({ name: 'Pulpo camuflado', style: 'octopus', attack: 'grab', move: 'swim', hp: 3, len: 56, h: 46, speed: 0, chaseSpeed: 130, aggro: 120, attackR: 130, lungeSpeed: 420, lungeTime: 0.45, damage: 6, r: 24, coins: 26, top: 0x7a6a5a, belly: 0xb0a080, fin: 0x5a4a3a, ambush: true }),
     kraken: E({ name: 'Kraken', style: 'squid', attack: 'grab', move: 'swim', hp: 70, len: 330, h: 96, speed: 70, chaseSpeed: 170, aggro: 900, attackR: 320, lungeSpeed: 560, lungeTime: 0.6, damage: 18, r: 64, coins: 12000, top: 0x5a1a3a, belly: 0xc0507a, fin: 0x3a0a22, boss: true }),
   }).map(([kind, d]) => [kind, { kind, ...d }]),
 ) as Record<EnemyKind, EnemyDef>;
@@ -314,6 +328,8 @@ export const OCEANS: Ocean[] = [
       { kind: 'lionfish', from: 4, per100m: 1 },
       { kind: 'shark', from: 6, per100m: 0.8 },
       { kind: 'eel', from: 8, per100m: 1 },
+      { kind: 'stonefish', from: 5, per100m: 0.8 },
+      { kind: 'piranha', from: 7, per100m: 0.35 },
     ],
     weapons: [{ kind: 'speargun', from: 4 }, { kind: 'bubble', from: 7 }],
     boss: 'tiger', jellyColors: [0xe27bff, 0xff9ad5, 0x9ad0ff], hazards: {}, dark: [0, 0], depthMult: 1,
@@ -330,6 +346,8 @@ export const OCEANS: Ocean[] = [
       { kind: 'ray', from: 2, per100m: 0.7 },
       { kind: 'hammer', from: 4, per100m: 0.7 },
       { kind: 'swordfish', from: 7, per100m: 0.5 },
+      { kind: 'camoOcto', from: 3, per100m: 0.5 },
+      { kind: 'stonefish', from: 1, per100m: 0.6 },
     ],
     weapons: [{ kind: 'speargun', from: 0 }, { kind: 'triple', from: 3 }, { kind: 'crossbow', from: 7 }],
     boss: 'octoBoss', jellyColors: [0xffc27a, 0xff9ad5, 0x9affd0], hazards: {}, dark: [0, 0.25], depthMult: 1.3,
@@ -361,6 +379,7 @@ export const OCEANS: Ocean[] = [
       { kind: 'goblin', from: 2, per100m: 0.6 },
       { kind: 'hammer', from: 4, per100m: 0.5 },
       { kind: 'serpent', from: 6, per100m: 0.5 },
+      { kind: 'piranha', from: 1, per100m: 0.35 },
     ],
     weapons: [{ kind: 'crossbow', from: 0 }, { kind: 'trident', from: 2 }, { kind: 'ice', from: 4 }, { kind: 'torpedo', from: 7 }],
     boss: 'serpentBoss', jellyColors: [0xff9a5a, 0xffd27a, 0xff6a8a], hazards: { vents: true }, dark: [0.7, 0.86], depthMult: 1.9,
@@ -377,6 +396,7 @@ export const OCEANS: Ocean[] = [
       { kind: 'squid', from: 2, per100m: 0.5 },
       { kind: 'serpent', from: 4, per100m: 0.4 },
       { kind: 'plesio', from: 7, per100m: 0.25 },
+      { kind: 'camoOcto', from: 2, per100m: 0.4 },
     ],
     weapons: [{ kind: 'crossbow', from: 0 }, { kind: 'trident', from: 0 }, { kind: 'torpedo', from: 3 }, { kind: 'ice', from: 5 }, { kind: 'bubble', from: 6 }],
     boss: 'kraken', jellyColors: [0x7affd0, 0x9ff0ff, 0xd08aff], hazards: {}, dark: [0.86, 0.96], depthMult: 2.2,
@@ -423,7 +443,7 @@ export interface LevelDef {
   goldChance: number;
   darkness: number;
   fish: FishDef[];
-  hazards: { vents: number; icicles: number }; // por cada 100 m
+  hazards: Hazards; // por cada 100 m
   bands?: Band[]; // solo en el modo infinito
 }
 
@@ -489,7 +509,13 @@ function buildLevels(): LevelDef[] {
         goldChance: g === 0 ? 0 : 0.04,
         darkness: oc.dark[0] + (oc.dark[1] - oc.dark[0]) * t,
         fish: FISH_POOLS[o],
-        hazards: { vents: oc.hazards.vents ? 1 + t * 2 : 0, icicles: oc.hazards.icicles ? 2 + t * 3 : 0 },
+        hazards: {
+          vents: oc.hazards.vents ? 1 + t * 2 : 0,
+          icicles: oc.hazards.icicles ? 2 + t * 3 : 0,
+          whirlpools: v >= 7 ? 0.25 + d * 0.5 : 0,
+          mines: v >= 12 ? 0.4 + d * 0.8 : 0,
+          boulders: v >= 9 ? 0.8 + d * 1.2 : 0,
+        },
       });
     }
   });
@@ -515,7 +541,7 @@ export interface Band {
   weapons: WeaponKind[];
   fish: FishDef[];
   jellyColors: number[];
-  hazards: { vents: number; icicles: number };
+  hazards: Hazards;
 }
 
 export const ENDLESS_BAND_M = 300;
@@ -547,7 +573,7 @@ export function makeEndlessBand(k: number): Band {
     weapons: oc.weapons.map((w) => w.kind),
     fish: FISH_POOLS[o],
     jellyColors: oc.jellyColors,
-    hazards: { vents: oc.hazards.vents ? 2 : 0, icicles: oc.hazards.icicles ? 3 : 0 },
+    hazards: { vents: oc.hazards.vents ? 2 : 0, icicles: oc.hazards.icicles ? 3 : 0, whirlpools: k >= 3 ? 0.5 + cycle * 0.2 : 0, mines: k >= 4 ? 0.8 + cycle * 0.3 : 0, boulders: k >= 2 ? 1.2 : 0 },
   };
 }
 
@@ -579,7 +605,7 @@ function buildEndless(): LevelDef {
     goldChance: 0.04,
     darkness: 0,
     fish: first.fish,
-    hazards: { vents: 0, icicles: 0 },
+    hazards: { vents: 0, icicles: 0, whirlpools: 0, mines: 0, boulders: 0 },
     bands,
   };
 }
