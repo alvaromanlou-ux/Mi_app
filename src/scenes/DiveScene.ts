@@ -31,7 +31,8 @@ import {
 } from '../config';
 import { drawAirBubble, drawBoat, drawChest, drawCrate, drawEnemy, mix } from '../draw';
 import { Rng, clamp } from '../rng';
-import { abilityUnlocked, getMeta, getMode, getSave, vibrate } from '../save';
+import { abilityUnlocked, getMeta, getMode, getSave, getSettings, persist, vibrate } from '../save';
+import { openSettings } from '../settingsUi';
 import { COLLECTIONS, cosmeticColor, endlessRelic, levelRelic, relicInfo } from '../meta';
 import { setupCamera, text } from '../ui';
 import * as THREE from 'three';
@@ -211,6 +212,7 @@ export interface DiveResult {
 
 const GRAVITY = 900;
 const DIVER_R = 15;
+const JOY_FIXED = { x: 110, y: GAME_H - 190 };
 const TILE_H = 640;
 const MAP_SCALE = 8;
 const ENDLESS_BAND_PX = 300 * PX_PER_M;
@@ -361,6 +363,18 @@ export class DiveScene extends Phaser.Scene {
   private camZoom = 1;
   private letterbox: Phaser.GameObjects.Rectangle[] = [];
   private introLayer: Phaser.GameObjects.Container | null = null;
+  // Pausa y tutorial
+  private paused = false;
+  private pauseLayer: Phaser.GameObjects.Container | null = null;
+  private pauseBtn!: Phaser.GameObjects.Text;
+  private tutStep = -1;
+  private tutT = 0;
+  private tutBox: Phaser.GameObjects.Container | null = null;
+  private tutText!: Phaser.GameObjects.Text;
+  private tutG!: Phaser.GameObjects.Graphics;
+  private tutStartX = 0;
+  private tutStartY = 0;
+  private tutDash = false;
   private bossFight = false;
   private tookHit = false;
   private seenNow = new Set<string>();
@@ -390,6 +404,11 @@ export class DiveScene extends Phaser.Scene {
     this.droneLvl = save.upgrades.drone ?? 0;
     this.relicsFound = [];
     this.hitStop = 0;
+    this.paused = false;
+    this.pauseLayer = null;
+    this.tutStep = -1;
+    this.tutBox = null;
+    this.tutDash = false;
     this.introT = 0;
     this.introBoss = null;
     this.introDone = new Set();
@@ -582,10 +601,16 @@ export class DiveScene extends Phaser.Scene {
         this.launch();
         return;
       }
-      if (this.phase !== 'water' && this.phase !== 'air') return;
-      // ¿Botón de habilidad?
+      if (this.paused || this.phase === 'over') return;
       const x = p.x / RES;
       const y = p.y / RES;
+      // Botón de pausa
+      if (x < 80 && y > 92 && y < 150) {
+        this.openPause();
+        return;
+      }
+      if (this.phase !== 'water' && this.phase !== 'air') return;
+      // ¿Botón de habilidad?
       if (this.phase === 'water') {
         for (const b of this.abilBtns) {
           if (Math.hypot(x - b.x, y - b.y) < 40) {
@@ -1039,6 +1064,13 @@ export class DiveScene extends Phaser.Scene {
     this.meter = this.add.graphics().setScrollFactor(0).setDepth(101);
     this.minimap.setVisible(false);
     this.bossText = text(this, GAME_W / 2, GAME_H - 126, '', 20, '#ffb03a').setScrollFactor(0).setDepth(101).setVisible(false);
+    this.pauseBtn = text(this, 40, 120, '⏸', 30, '#ffffff', false).setScrollFactor(0).setDepth(102);
+    // Pausa automática al salir de la app
+    const onHide = () => {
+      if (document.hidden && !this.paused && this.phase !== 'over' && this.phase !== 'aim') this.openPause();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    this.events.once('shutdown', () => document.removeEventListener('visibilitychange', onHide));
     this.abilBtns = this.abilities.map((def, i) => {
       const x = GAME_W - 56;
       const y = GAME_H - 84 - i * 88;
@@ -1053,6 +1085,11 @@ export class DiveScene extends Phaser.Scene {
     this.depthText.setVisible(!hide);
     this.coinText.setVisible(!hide);
     this.weaponText.setVisible(!hide);
+    this.pauseBtn.setVisible(!hide && this.phase !== 'over');
+    if (!hide) {
+      g.fillStyle(0x000000, 0.35);
+      g.fillCircle(40, 120, 24);
+    }
     if (hide) for (const b of this.abilBtns) b.icon.setVisible(false);
     if (hide) {
       this.minimap.setVisible(false);
@@ -1174,6 +1211,12 @@ export class DiveScene extends Phaser.Scene {
     }
 
     // Joystick
+    if (getSettings().joystick === 'fixed' && this.phase === 'water' && !this.joyActive) {
+      g.lineStyle(3, 0xffffff, 0.18);
+      g.strokeCircle(JOY_FIXED.x, JOY_FIXED.y, 56);
+      g.fillStyle(0xffffff, 0.12);
+      g.fillCircle(JOY_FIXED.x, JOY_FIXED.y, 24);
+    }
     if (this.joyActive && this.phase === 'water') {
       g.lineStyle(3, 0xffffff, 0.35);
       g.strokeCircle(this.joyOx, this.joyOy, 56);
@@ -1219,7 +1262,8 @@ export class DiveScene extends Phaser.Scene {
     this.snow.start();
     if (QUALITY === 'alta') this.bokeh.start();
     this.bubbles.explode(20, this.px, 10);
-    if (this.levelIdx === 0) this.flashHint('Arrastra el dedo para nadar\nen cualquier dirección', 3000);
+    if (this.levelIdx === 0 && !this.endless && !getSettings().tutorialDone) this.startTutorial();
+    else if (this.levelIdx === 0) this.flashHint('Arrastra el dedo para nadar\nen cualquier dirección', 3000);
   }
 
   private splash(x: number, y: number, color: number, n: number): void {
@@ -1238,10 +1282,13 @@ export class DiveScene extends Phaser.Scene {
   }
 
   private startJoy(p: Phaser.Input.Pointer): void {
+    const fixed = getSettings().joystick === 'fixed';
+    // Joystick fijo: solo responde en la parte izquierda/baja de la pantalla y su centro no se mueve
+    if (fixed && p.x / RES > GAME_W * 0.62) return;
     this.joyActive = true;
     this.joyPtr = p;
-    this.joyOx = p.x / RES;
-    this.joyOy = p.y / RES;
+    this.joyOx = fixed ? JOY_FIXED.x : p.x / RES;
+    this.joyOy = fixed ? JOY_FIXED.y : p.y / RES;
     this.joyX = 0;
     this.joyY = 0;
   }
@@ -1250,6 +1297,7 @@ export class DiveScene extends Phaser.Scene {
 
   update(_t: number, deltaMs: number): void {
     const dt = Math.min(deltaMs / 1000, 0.05);
+    if (this.paused) return;
     // Pausa de impacto: congela un instante el mundo en los golpes fuertes
     if (this.hitStop > 0) {
       this.hitStop -= dt;
@@ -1292,6 +1340,7 @@ export class DiveScene extends Phaser.Scene {
     this.updateFish(dt);
     this.updateEnemies(dt);
     if (this.phase === 'water') this.checkBossFight();
+    if (this.tutStep >= 0) this.updateTutorial(dt);
     this.updateCamera(dt);
     this.render(dt);
     this.drawHud();
@@ -1325,15 +1374,19 @@ export class DiveScene extends Phaser.Scene {
       let dx = p.x / RES - this.joyOx;
       let dy = p.y / RES - this.joyOy;
       const l = Math.hypot(dx, dy);
-      if (l > 56) {
-        // El centro del joystick sigue al dedo si se aleja mucho
-        this.joyOx += (dx / l) * (l - 56);
-        this.joyOy += (dy / l) * (l - 56);
-        dx = (dx / l) * 56;
-        dy = (dy / l) * 56;
+      // Más sensibilidad = menos recorrido del dedo para ir a tope
+      const R = 56 / getSettings().sensitivity;
+      if (l > R) {
+        // El centro del joystick flotante sigue al dedo si se aleja mucho
+        if (getSettings().joystick === 'floating') {
+          this.joyOx += (dx / l) * (l - R);
+          this.joyOy += (dy / l) * (l - R);
+        }
+        dx = (dx / l) * R;
+        dy = (dy / l) * R;
       }
-      this.joyX = dx / 56;
-      this.joyY = dy / 56;
+      this.joyX = dx / R;
+      this.joyY = dy / R;
       if (l > 6) {
         ix = this.joyX;
         iy = this.joyY;
@@ -1576,6 +1629,7 @@ export class DiveScene extends Phaser.Scene {
     this.abilCd[id] = def.cd * this.abilMult();
     const dur = def.dur * (1 + ((1 - this.abilMult()) * 4) / 3); // +4 % por nivel
     if (id === 'dash') {
+      this.tutDash = true;
       this.dashT = def.dur;
       this.dashDir = Math.hypot(this.lastIx, this.lastIy) > 0.2 ? Math.atan2(this.lastIy, this.lastIx) : this.facing;
       this.boostV = Math.max(0, this.boostV * 0.5);
@@ -1644,6 +1698,161 @@ export class DiveScene extends Phaser.Scene {
         } else d.zapT = 0.4;
       }
     }
+  }
+
+  // ------------------------------------------------------------- pausa
+
+  private openPause(): void {
+    if (this.paused) return;
+    this.paused = true;
+    this.joyActive = false;
+    this.joyPtr = null;
+    audio.click();
+    this.tweens.pauseAll();
+    this.time.paused = true;
+    const layer = this.add.container(0, 0).setScrollFactor(0).setDepth(190);
+    this.pauseLayer = layer;
+    const bg = this.add.rectangle(0, 0, GAME_W, GAME_H, 0x02101e, 0.75).setOrigin(0).setInteractive();
+    const g = this.add.graphics();
+    g.fillStyle(0x0c2c52, 1);
+    g.fillRoundedRect(70, 250, GAME_W - 140, 470, 26);
+    g.lineStyle(3, 0x5cc8ff, 0.6);
+    g.strokeRoundedRect(70, 250, GAME_W - 140, 470, 26);
+    layer.add([bg, g, text(this, GAME_W / 2, 300, '⏸ PAUSA', 34, '#ffe066')]);
+    const lv = this.endless ? '♾️ Modo infinito' : `${OCEANS[this.level.ocean].icon} ${this.level.name}`;
+    layer.add(text(this, GAME_W / 2, 342, lv, 17, '#cfefff', false));
+    const items: [string, number, () => void][] = [
+      ['▶ Continuar', 0x2ecc71, () => this.closePause()],
+      ['⚙️ Ajustes', 0x2e86c1, () => openSettings(this, undefined, 210)],
+      ['↻ Reiniciar', 0xff7a2f, () => this.quitTo('Dive')],
+      ['🏠 Salir al menú', 0x55606e, () => this.quitTo('Shop')],
+    ];
+    items.forEach(([label, col, fn], i) => {
+      const y = 410 + i * 76;
+      const bg2 = this.add.graphics();
+      bg2.fillStyle(col);
+      bg2.fillRoundedRect(GAME_W / 2 - 150, y - 28, 300, 58, 18);
+      bg2.fillStyle(0xffffff, 0.18);
+      bg2.fillRoundedRect(GAME_W / 2 - 144, y - 24, 288, 22, 10);
+      const z = this.add.zone(GAME_W / 2, y, 300, 58).setInteractive({ useHandCursor: true });
+      z.on('pointerdown', () => {
+        audio.unlock();
+        audio.click();
+        fn();
+      });
+      layer.add([bg2, text(this, GAME_W / 2, y, label, 22), z]);
+    });
+    layer.add(text(this, GAME_W / 2, 700, 'Salir o reiniciar pierde lo conseguido en esta inmersión', 12, '#9fc8e0', false));
+    for (const o of layer.list) (o as unknown as { setScrollFactor?: (v: number) => void }).setScrollFactor?.(0);
+  }
+
+  private closePause(): void {
+    this.pauseLayer?.destroy();
+    this.pauseLayer = null;
+    this.tweens.resumeAll();
+    this.time.paused = false;
+    // Evita que el toque de "Continuar" active el joystick
+    window.setTimeout(() => (this.paused = false), 80);
+  }
+
+  private quitTo(scene: 'Dive' | 'Shop'): void {
+    this.tweens.resumeAll();
+    this.time.paused = false;
+    audio.setBoss(false);
+    this.scene.start(scene, { level: this.levelIdx });
+  }
+
+  // ------------------------------------------------------------- tutorial
+
+  private static TUT = [
+    { msg: 'Arrastra el dedo por la pantalla\npara nadar en cualquier dirección', icon: '👆' },
+    { msg: 'Acércate a los peces:\ntu red los atrapa sola', icon: '🐟' },
+    { msg: 'Vigila el oxígeno (barra de arriba).\nLas burbujas lo recargan', icon: '🫧' },
+    { msg: 'Toca 💨 para dar un acelerón\ny esquivar peligros', icon: '💨' },
+    { msg: 'Baja hasta la meta del fondo.\nBusca la pieza escondida: ¡3ª estrella!', icon: '⭐' },
+  ];
+
+  private startTutorial(): void {
+    this.tutStep = 0;
+    this.tutT = 0;
+    this.tutStartX = this.px;
+    this.tutStartY = this.py;
+    const c = this.add.container(GAME_W / 2, 196).setScrollFactor(0).setDepth(110);
+    const bg = this.add.graphics();
+    bg.fillStyle(0x04122b, 0.85);
+    bg.fillRoundedRect(-230, -48, 460, 96, 20);
+    bg.lineStyle(3, 0xffe066, 0.9);
+    bg.strokeRoundedRect(-230, -48, 460, 96, 20);
+    this.tutText = text(this, 20, 0, '', 18, '#ffffff');
+    this.tutG = this.add.graphics().setScrollFactor(0).setDepth(109);
+    c.add([bg, this.tutText]);
+    for (const o of c.list) (o as unknown as { setScrollFactor: (v: number) => void }).setScrollFactor(0);
+    this.tutBox = c;
+    this.showTutStep();
+  }
+
+  private showTutStep(): void {
+    const st = DiveScene.TUT[this.tutStep];
+    this.tutText.setText(`${st.icon}  ${st.msg}`);
+    this.tutBox!.setScale(0.6).setAlpha(0);
+    this.tweens.add({ targets: this.tutBox, scale: 1, alpha: 1, duration: 300, ease: 'Back.Out' });
+    this.tutT = 0;
+  }
+
+  private updateTutorial(dt: number): void {
+    if (this.phase !== 'water' || !this.tutBox) return;
+    this.tutT += dt;
+    const g = this.tutG;
+    g.clear();
+    const pulse = 0.5 + 0.5 * Math.sin(this.time0 * 6);
+    let done = false;
+    switch (this.tutStep) {
+      case 0: {
+        // Dedo que se desliza
+        const f = (this.tutT * 0.7) % 1;
+        g.fillStyle(0xffffff, 0.7 * (1 - f));
+        g.fillCircle(GAME_W / 2 - 60 + f * 120, GAME_H * 0.7 + Math.sin(f * 3) * 20, 18);
+        done = Math.hypot(this.px - this.tutStartX, this.py - this.tutStartY) > 160;
+        break;
+      }
+      case 1:
+        done = this.fishCount >= 3;
+        break;
+      case 2:
+        g.lineStyle(4, 0xffe066, pulse);
+        g.strokeRoundedRect(28, 48, GAME_W - 56, 36, 14);
+        done = this.tutT > 4.5;
+        break;
+      case 3: {
+        const b = this.abilBtns.find((x) => x.def.id === 'dash');
+        if (!b) {
+          done = true;
+          break;
+        }
+        g.lineStyle(5, 0xffe066, pulse);
+        g.strokeCircle(b.x, b.y, 44 + pulse * 6);
+        done = this.tutDash;
+        break;
+      }
+      case 4:
+        done = this.tutT > 5;
+        break;
+    }
+    if (!done) return;
+    audio.perfect();
+    this.tutStep++;
+    if (this.tutStep >= DiveScene.TUT.length) {
+      this.tutStep = -1;
+      g.clear();
+      const box = this.tutBox;
+      this.tweens.add({ targets: box, alpha: 0, duration: 400, onComplete: () => box.destroy() });
+      this.tutBox = null;
+      getSettings().tutorialDone = true;
+      persist();
+      this.floatText(this.px, this.py - 60, '¡Tutorial completado!', '#7dffb0', 24, 1500);
+      return;
+    }
+    this.showTutStep();
   }
 
   // --------------------------------------------------------------- jefes

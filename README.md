@@ -26,6 +26,14 @@ Cada océano tiene su paleta, peces, enemigos, armas y peligros. El nivel 12 de 
 | 🌋 Océano Volcánico | Isópodo gigante, raya, tiburón duende, martillo, serpiente | Ballesta, tridente, hielo, torpedo | Fumarolas | Serpiente de magma |
 | 🦑 Abismo Eterno | Rape gigante, tiburón duende, calamar gigante, serpiente, plesiosaurio | Todas | Oscuridad | Kraken |
 
+### Pausa, ajustes y tutorial
+- **⏸ Pausa** durante la inmersión (botón arriba a la izquierda, o automática al salir de la app):
+  continuar, ajustes, reiniciar o salir al menú.
+- **⚙️ Ajustes** (menú principal y pausa): volumen de música y de efectos por separado, silenciar todo,
+  vibración, sensibilidad del joystick, joystick **flotante** (aparece donde tocas) o **fijo** (abajo a la
+  izquierda), calidad gráfica y repetir el tutorial.
+- **Tutorial guiado** en el nivel 1: nadar, pescar, vigilar el oxígeno, usar el acelerón y buscar la pieza escondida.
+
 ### Sensación de juego
 - **Vibración** al recibir golpes, disparar, abrir cofres, encontrar piezas, explotar minas y derrotar jefes.
 - **Pausa de impacto:** el mundo se congela un instante en los golpes fuertes y al derrotar enemigos.

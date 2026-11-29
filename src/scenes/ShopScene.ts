@@ -4,6 +4,7 @@ import { ENDLESS_BAND_M, ENDLESS_DARK_M, ENDLESS_LEVEL, FishDef, FISH_POOLS, GAM
 import { drawFish } from '../draw';
 import { GameMode, getMode, getQuality, getSave, persist, resetSave, setMode, setQuality, getMeta } from '../save';
 import { fishGoal, starText } from '../meta';
+import { openSettings } from '../settingsUi';
 import { button, setupCamera, text } from '../ui';
 
 /** Menú principal: elegir océano y nivel. */
@@ -53,14 +54,14 @@ export class ShopScene extends Phaser.Scene {
       this.openCreatorPanel();
     });
     // Calidad gráfica: cambia la resolución y los efectos (recarga el juego)
-    const q = getQuality();
-    const qLabel = { alta: 'Alta', media: 'Media', baja: 'Baja' }[q];
-    const qt = text(this, GAME_W - 112, 24, `⚙️ ${qLabel}`, 16, '#ffffff').setInteractive({ useHandCursor: true });
+    const qt = text(this, GAME_W - 104, 24, '⚙️ Ajustes', 16, '#ffffff').setInteractive({ useHandCursor: true });
     qt.on('pointerdown', () => {
       audio.unlock();
       audio.click();
-      setQuality(q === 'alta' ? 'media' : q === 'media' ? 'baja' : 'alta');
+      openSettings(this, () => this.scene.restart());
     });
+    void getQuality;
+    void setQuality;
     const mute = text(this, GAME_W - 34, 24, save.muted ? '🔇' : '🔊', 24).setInteractive({ useHandCursor: true });
     mute.on('pointerdown', () => {
       save.muted = !save.muted;
