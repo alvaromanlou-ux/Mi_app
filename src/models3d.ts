@@ -67,15 +67,15 @@ transformed.z += sw;`,
 // ------------------------------------------------------------- geometría
 
 type Profile = (u: number) => number;
-const fishP: Profile = (u) => (u < 0.3 ? 0.45 + 0.55 * Math.sin(((u / 0.3) * Math.PI) / 2) : Math.cos((((u - 0.3) / 0.7) * Math.PI) / 2) * 0.86 + 0.1);
-const sharkP: Profile = (u) => (u < 0.22 ? 0.25 + 0.75 * Math.pow(u / 0.22, 0.6) : Math.cos((((u - 0.22) / 0.78) * Math.PI) / 2) * 0.86 + 0.09);
-const whaleP: Profile = (u) => (u < 0.25 ? 0.6 + 0.4 * Math.sin((u / 0.25) * (Math.PI / 2)) : Math.cos((((u - 0.25) / 0.75) * Math.PI) / 2) * 0.82 + 0.1);
-const sealP: Profile = (u) => (u < 0.16 ? 0.5 + 0.5 * Math.sin((u / 0.16) * (Math.PI / 2)) : Math.cos((((u - 0.16) / 0.84) * Math.PI) / 2) * 0.8 + 0.14);
-const slimP: Profile = (u) => (u < 0.15 ? 0.35 + 0.65 * (u / 0.15) : 1 - (u - 0.15) * 0.85);
-const eelP: Profile = (u) => (u < 0.08 ? 0.6 + 5 * u : 1 - u * 0.75);
-const roundP: Profile = (u) => Math.sqrt(Math.max(0, 1 - Math.pow((u - 0.45) / 0.55, 2))) * 0.95 + 0.06;
+export const fishP: Profile = (u) => (u < 0.3 ? 0.45 + 0.55 * Math.sin(((u / 0.3) * Math.PI) / 2) : Math.cos((((u - 0.3) / 0.7) * Math.PI) / 2) * 0.86 + 0.1);
+export const sharkP: Profile = (u) => (u < 0.22 ? 0.25 + 0.75 * Math.pow(u / 0.22, 0.6) : Math.cos((((u - 0.22) / 0.78) * Math.PI) / 2) * 0.86 + 0.09);
+export const whaleP: Profile = (u) => (u < 0.25 ? 0.6 + 0.4 * Math.sin((u / 0.25) * (Math.PI / 2)) : Math.cos((((u - 0.25) / 0.75) * Math.PI) / 2) * 0.82 + 0.1);
+export const sealP: Profile = (u) => (u < 0.16 ? 0.5 + 0.5 * Math.sin((u / 0.16) * (Math.PI / 2)) : Math.cos((((u - 0.16) / 0.84) * Math.PI) / 2) * 0.8 + 0.14);
+export const slimP: Profile = (u) => (u < 0.15 ? 0.35 + 0.65 * (u / 0.15) : 1 - (u - 0.15) * 0.85);
+export const eelP: Profile = (u) => (u < 0.08 ? 0.6 + 5 * u : 1 - u * 0.75);
+export const roundP: Profile = (u) => Math.sqrt(Math.max(0, 1 - Math.pow((u - 0.45) / 0.55, 2))) * 0.95 + 0.06;
 
-interface BodySpec {
+export interface BodySpec {
   shark?: boolean;
   len: number;
   h: number;
@@ -85,7 +85,7 @@ interface BodySpec {
 }
 
 /** Cuerpo de sección elíptica a lo largo del eje X (cabeza en +X). */
-function bodyGeometry(s: BodySpec, rings = 18, sides = 14): THREE.BufferGeometry {
+export function bodyGeometry(s: BodySpec, rings = 18, sides = 14): THREE.BufferGeometry {
   const pos: number[] = [];
   const colr: number[] = [];
   const idx: number[] = [];
@@ -140,7 +140,7 @@ function bodyGeometry(s: BodySpec, rings = 18, sides = 14): THREE.BufferGeometry
 }
 
 /** Aleta: triángulo con algo de grosor, color degradado de la base a la punta. */
-function finGeometry(a: V3, b: V3, tip: V3, c0: number, c1: number, thick = 0.6): THREE.BufferGeometry {
+export function finGeometry(a: V3, b: V3, tip: V3, c0: number, c1: number, thick = 0.6): THREE.BufferGeometry {
   const pos: number[] = [];
   const colr: number[] = [];
   const ca = col(c0);
@@ -165,7 +165,7 @@ function finGeometry(a: V3, b: V3, tip: V3, c0: number, c1: number, thick = 0.6)
  * Aleta con forma: contorno 2D suavizado, extruido con grosor y bisel, color degradado de la base a la punta.
  * `pts` en el plano XY local; `place` la coloca (rotación/traslación).
  */
-function shapeFin(pts: [number, number][], thick: number, c0: number, c1: number, place: (g: THREE.BufferGeometry) => void): THREE.BufferGeometry {
+export function shapeFin(pts: [number, number][], thick: number, c0: number, c1: number, place: (g: THREE.BufferGeometry) => void): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(pts[0][0], pts[0][1]);
   shape.splineThru(pts.slice(1).map(([x, y]) => new THREE.Vector2(x, y)));
@@ -193,7 +193,7 @@ function shapeFin(pts: [number, number][], thick: number, c0: number, c1: number
   return g.toNonIndexed();
 }
 
-function sphereGeo(r: number, c: number, at: V3, detail = 1, sx = 1, sy = 1, sz = 1): THREE.BufferGeometry {
+export function sphereGeo(r: number, c: number, at: V3, detail = 1, sx = 1, sy = 1, sz = 1): THREE.BufferGeometry {
   const g = new THREE.IcosahedronGeometry(r, detail);
   g.deleteAttribute('uv');
   g.scale(sx, sy, sz);
@@ -206,7 +206,7 @@ function sphereGeo(r: number, c: number, at: V3, detail = 1, sx = 1, sy = 1, sz 
   return g.index ? g.toNonIndexed() : g;
 }
 
-function cylGeo(r0: number, r1: number, len: number, c: number, at: V3, rotZ = Math.PI / 2, seg = 8): THREE.BufferGeometry {
+export function cylGeo(r0: number, r1: number, len: number, c: number, at: V3, rotZ = Math.PI / 2, seg = 8): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(r1, r0, len, seg);
   g.deleteAttribute('uv');
   g.rotateZ(rotZ);
@@ -219,7 +219,7 @@ function cylGeo(r0: number, r1: number, len: number, c: number, at: V3, rotZ = M
   return g.toNonIndexed();
 }
 
-function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const clean = parts.map((p) => {
     const g = p.index ? p.toNonIndexed() : p;
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'color' && k !== 'normal') g.deleteAttribute(k);
@@ -230,7 +230,7 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 /** Ojos a ambos lados de la cabeza. */
-function eyes(x: number, y: number, z: number, r: number, white = true, pupil = 0x101418): THREE.BufferGeometry[] {
+export function eyes(x: number, y: number, z: number, r: number, white = true, pupil = 0x101418): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   for (const s of [1, -1]) {
     if (white) out.push(sphereGeo(r, 0xffffff, [x, y, s * z], 1));
@@ -240,21 +240,37 @@ function eyes(x: number, y: number, z: number, r: number, white = true, pupil = 
   return out;
 }
 
-function teeth(len: number, h: number, w: number, n: number, jawU: number): THREE.BufferGeometry[] {
+/**
+ * Boca de verdad: cavidad oscura dentro de la cabeza y dientes en arco (forma de U) a lo largo
+ * de la mandíbula. Quedan escondidos dentro del cuerpo y solo se ven al abrir la boca.
+ * La mandíbula se separa a la altura JAW_Y (fracción del alto) y gira en el shader.
+ */
+export const JAW_Y = -0.1;
+export function mouthParts(len: number, h: number, hwAt: (x: number) => number, n: number, jawU: number, big = false): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
-  const x0 = len / 2 - len * 0.02;
-  const x1 = len / 2 - len * jawU;
-  const s = Math.max(1.5, h * 0.06);
-  for (const side of [1, -1]) {
-    for (let k = 0; k < n; k++) {
-      const x = x0 + (x1 - x0) * ((k + 0.5) / n);
-      const z = side * w * 0.55;
-      out.push(finGeometry([x - s, -h * 0.05, z], [x + s, -h * 0.05, z], [x, -h * 0.05 - s * 2, z], 0xffffff, 0xf0f0f0, 0.3));
-      out.push(finGeometry([x - s, -h * 0.12, z], [x + s, -h * 0.12, z], [x, -h * 0.12 + s * 1.8, z], 0xffffff, 0xf0f0f0, 0.3));
+  const xTip = len / 2 - len * 0.035;
+  const depth = len * jawU * 0.85;
+  const cx = xTip - depth * 0.5;
+  out.push(sphereGeo(1, 0x4a0a16, [cx, h * JAW_Y, 0], 1, depth * 0.55, h * (big ? 0.2 : 0.11), hwAt(cx) * 0.62));
+  const s = Math.max(1.1, h * (big ? 0.07 : 0.045));
+  for (let k = 0; k < n; k++) {
+    const th = -Math.PI / 2 + (Math.PI * (k + 0.5)) / n;
+    const x = xTip - depth * (1 - Math.cos(th)) * 0.9;
+    const z = Math.sin(th) * hwAt(x) * 0.72;
+    // Superior: de JAW_Y+0.05 hacia abajo (sin cruzar la línea de la mandíbula)
+    const up = new THREE.ConeGeometry(s, h * 0.045 + s, 4);
+    up.rotateX(Math.PI);
+    up.translate(x, h * (JAW_Y + 0.005) + (h * 0.045 + s) / 2, z);
+    // Inferior: por debajo de la línea, hacia arriba (gira con la mandíbula)
+    const lo = new THREE.ConeGeometry(s * 0.9, h * 0.04 + s, 4);
+    lo.translate(x, h * (JAW_Y - 0.008) - (h * 0.04 + s) / 2, z);
+    for (const g of [up, lo]) {
+      g.deleteAttribute('uv');
+      const c = new Float32Array(g.attributes.position.count * 3).fill(1);
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      out.push(g.toNonIndexed());
     }
   }
-  // Interior de la boca (se ve al abrirla)
-  out.push(finGeometry([len / 2, -h * 0.08, 0], [x1, -h * 0.08, 0], [len / 2 - len * 0.05, -h * 0.35, 0], 0x5a0d1a, 0x8a1a2a, w * 0.4));
   return out;
 }
 
@@ -438,7 +454,7 @@ export function enemyGeometry(def: EnemyDef): THREE.BufferGeometry {
   if (def.goblin) parts.push(sphereGeo(H * 0.35, def.top, [L / 2 + H * 0.15, H * 0.12, 0], 1, 1.6, 0.4, 0.5));
   const eyeR = Math.max(2, H * 0.07);
   parts.push(...eyes(L * 0.38, H * 0.08, hw * 0.75, eyeR, st === 'seal', 0x050505));
-  if (st !== 'narwhal') parts.push(...teeth(L, H, hw * 1.6, def.boss ? 7 : 4, 0.17));
+  if (st !== 'narwhal') parts.push(...mouthParts(L, H, (x) => (H / 2) * prof(clamp01((L / 2 - x) / L)) * W, def.boss ? 12 : 8, 0.17));
   const g = merge(parts);
   geoCache.set(key, g);
   return g;
@@ -476,11 +492,13 @@ export function orient(obj: THREE.Object3D, angle2d: number, dt: number, opts: {
   else obj.quaternion.slerp(_q, Math.min(1, dt * (opts.rate ?? 7)));
 }
 
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
 export class Creature3D {
   readonly mesh: THREE.Mesh;
   readonly mat: ReturnType<typeof swimMaterial>;
-  constructor(geo: THREE.BufferGeometry, len: number, amp: number) {
-    this.mat = swimMaterial(len, amp);
+  constructor(geo: THREE.BufferGeometry, len: number, amp: number, h = 0, jawU = 0.18) {
+    this.mat = swimMaterial(len, amp, jawU, h * JAW_Y);
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.frustumCulled = false;
   }
@@ -503,7 +521,7 @@ export class Creature3D {
 
 // ----------------------------------------------------------------- buceador
 
-function toon(c: number): THREE.MeshToonMaterial {
+export function toon(c: number): THREE.MeshToonMaterial {
   const m = new THREE.MeshToonMaterial({ color: c, gradientMap: toonGradient() });
   addRim(m);
   return m;

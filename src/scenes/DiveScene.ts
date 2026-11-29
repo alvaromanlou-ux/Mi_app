@@ -25,12 +25,14 @@ import {
   launcherKind,
   launcherName,
 } from '../config';
-import { drawAirBubble, drawChest, drawCrate, drawEnemy, drawFish, drawJelly, mix } from '../draw';
+import { drawAirBubble, drawChest, drawCrate, drawEnemy, mix } from '../draw';
 import { Rng, clamp } from '../rng';
 import { getMode, getSave } from '../save';
 import { setupCamera, text } from '../ui';
+import * as THREE from 'three';
 import { World3D } from '../three3d';
-import { Creature3D, Diver3D, enemyGeometry, enemyHas3D, fishGeometry } from '../models3d';
+import { Creature3D, Diver3D, fishGeometry } from '../models3d';
+import { JellyModel, Model3D, makeEnemyModel, makeFishSquid } from '../creatures3d';
 
 type Phase = 'aim' | 'air' | 'water' | 'over';
 
@@ -247,8 +249,10 @@ export class DiveScene extends Phaser.Scene {
   private fishG!: Phaser.GameObjects.Graphics;
   private world3d!: World3D;
   private diver3d!: Diver3D;
-  private fish3d = new Map<Fish, Creature3D>();
-  private enemy3d = new Map<Enemy, Creature3D>();
+  private fish3d = new Map<Fish, Creature3D | Model3D>();
+  private enemy3d = new Map<Enemy, Model3D>();
+  private jelly3d = new Map<Jelly, JellyModel>();
+  private world3dBack!: World3D;
   private bokeh!: Phaser.GameObjects.Particles.ParticleEmitter;
   private enemyG!: Phaser.GameObjects.Graphics;
   private diverG!: Phaser.GameObjects.Graphics;
@@ -327,6 +331,7 @@ export class DiveScene extends Phaser.Scene {
     this.tileKeys = [];
     this.fish3d = new Map();
     this.enemy3d = new Map();
+    this.jelly3d = new Map();
     this.boss = null;
     this.bossHintT = 0;
     this.rays = [];
@@ -386,6 +391,8 @@ export class DiveScene extends Phaser.Scene {
 
     // Criaturas y buceador en 3D, dibujados en su capa dentro de Phaser
     this.world3d = new World3D(this, 12);
+    // Capa 3D por detrás de la roca: las morenas salen de sus grietas y su cola queda tapada
+    this.world3dBack = new World3D(this, 0.5);
     this.diver3d = new Diver3D(this.suitColor);
     this.world3d.scene.add(this.diver3d.root);
     this.world3d.hemi.color.set(mix(this.level.biome.surface, 0xffffff, 0.55));
@@ -1896,6 +1903,7 @@ export class DiveScene extends Phaser.Scene {
     this.updateTiles(left, top);
     this.glowG.clear();
     this.world3d.syncCamera(left, top);
+    this.world3dBack.syncCamera(left, top);
     {
       // Luz del entorno: se apaga con la oscuridad; la lámpara del casco ilumina alrededor
       const w = this.world3d;
@@ -1908,6 +1916,12 @@ export class DiveScene extends Phaser.Scene {
       // Los modelos se tiñen con el agua de alrededor y reciben su luz en los bordes
       const bm = bandAt(this.level, Math.max(0, this.py))?.biome ?? this.level.biome;
       w.setWater(this.waterAt(Math.max(0, this.py)), mix(bm.surface, 0xffffff, 0.45 - dark * 0.3));
+      const wb = this.world3dBack;
+      wb.hemi.intensity = w.hemi.intensity;
+      wb.sun.intensity = w.sun.intensity;
+      wb.hemi.color.copy(w.hemi.color);
+      wb.hemi.groundColor.copy(w.hemi.groundColor);
+      (wb.scene.fog as THREE.Fog).color.copy((w.scene.fog as THREE.Fog).color);
     }
     this.renderBackground(left, top, t);
 
@@ -2005,25 +2019,44 @@ export class DiveScene extends Phaser.Scene {
     for (const f of this.fishes) {
       const m3 = this.fish3d.get(f);
       if (f.caught || !vis(f.x, f.y, 60)) {
-        if (m3) m3.mesh.visible = false;
+        if (m3) (m3 instanceof Creature3D ? m3.mesh : m3.obj).visible = false;
         continue;
       }
-      if (f.def.pattern !== 'squid') {
-        let c = m3;
+      if (f.def.pattern === 'squid') {
+        let c = m3 as Model3D | undefined;
         if (!c) {
-          c = new Creature3D(fishGeometry(f.def), f.def.len, 0.12);
+          c = makeFishSquid(f.def);
+          this.world3d.scene.add(c.obj);
+          this.fish3d.set(f, c);
+        }
+        c.obj.visible = true;
+        c.update({ x: f.x, y: f.y, angle: f.angle, phase: f.phase, mouth: 0, flash: 0, freeze: 0, extend: 0, dead: false }, dt);
+      } else {
+        let c = m3 as Creature3D | undefined;
+        if (!c) {
+          c = new Creature3D(fishGeometry(f.def), f.def.len, 0.12, f.def.h);
           this.world3d.scene.add(c.mesh);
           this.fish3d.set(f, c);
           c.update(f.x, f.y, f.angle, f.phase, 0, 0, 0, 0);
         }
         c.mesh.visible = true;
         c.update(f.x, f.y, f.angle, f.phase, 0, 0, 0, dt);
-      } else drawFish(fg, f.def, f.x, f.y, f.angle, f.phase);
+      }
       if (f.def.glow) this.glow(f.x + Math.cos(f.angle) * f.def.len * 0.4, f.y + Math.sin(f.angle) * f.def.len * 0.4, f.def === GOLD_FISH ? 30 : 18, f.def.glow, 0.25 + dark * 0.4);
     }
     for (const j of this.jellies) {
-      if (!vis(j.x, j.y, 60)) continue;
-      drawJelly(fg, j.x, j.y, j.t, j.size, j.color, 0.75);
+      let jm = this.jelly3d.get(j);
+      if (!vis(j.x, j.y, 60)) {
+        if (jm) jm.obj.visible = false;
+        continue;
+      }
+      if (!jm) {
+        jm = new JellyModel(j.size, j.color, this.level.darkness > 0.3 || !!this.level.bands);
+        this.world3d.scene.add(jm.obj);
+        this.jelly3d.set(j, jm);
+      }
+      jm.obj.visible = true;
+      jm.update({ x: j.x, y: j.y, angle: 0, phase: j.t, mouth: 0, flash: 0, freeze: 0, extend: 0, dead: false });
       if (dark > 0.3) this.glow(j.x, j.y, j.size * 2, j.color, dark * 0.35);
     }
 
@@ -2035,23 +2068,25 @@ export class DiveScene extends Phaser.Scene {
       if (!this.enemies.includes(e)) {
         c.dispose();
         this.enemy3d.delete(e);
-      } else if (!vis(e.x, e.y, 200)) c.mesh.visible = false;
+      } else if (!vis(e.x, e.y, 200)) c.obj.visible = false;
     }
     for (const e of this.enemies) {
       if (!vis(e.x, e.y, 200)) continue;
       const shake = e.state === 'windup' ? Math.sin(t * 60) * 2 : 0;
       const pose = { x: e.x + shake, y: e.y, angle: e.angle, phase: e.freeze > 0 ? e.phase : e.phase, mouth: e.mouth, flash: e.flash, extend: e.extend, dead: e.state === 'dead' };
-      if (enemyHas3D(e.def)) {
-        let c = this.enemy3d.get(e);
-        if (!c) {
-          const amp = e.def.style === 'serpent' ? 0.13 : e.def.style === 'seal' ? 0.07 : 0.09;
-          c = new Creature3D(enemyGeometry(e.def), e.def.len, amp);
-          this.world3d.scene.add(c.mesh);
-          this.enemy3d.set(e, c);
-          c.update(pose.x, e.y, e.angle, e.phase, 0, 0, 0, 0);
+      let c = this.enemy3d.get(e);
+      if (!c) {
+        const m = makeEnemyModel(e.def);
+        if (m) {
+          c = m;
+          (e.def.move === 'anchored' ? this.world3dBack : this.world3d).scene.add(m.obj);
+          this.enemy3d.set(e, m);
+          m.update({ ...pose, freeze: 0 }, 0);
         }
-        c.mesh.visible = true;
-        c.update(pose.x, e.y, e.angle, e.phase, e.mouth, e.flash, e.freeze, dt, e.state === 'dead');
+      }
+      if (c) {
+        c.obj.visible = true;
+        c.update({ ...pose, freeze: e.freeze }, dt);
       } else drawEnemy(e.def.move === 'anchored' ? this.eelG : eg, e.def, pose);
       if (e.freeze > 0) {
         // Bloque de hielo alrededor
