@@ -55,12 +55,18 @@ const OPEN_TOP = 150; // agua libre bajo la superficie
  */
 export class Cave {
   readonly W: number;
-  readonly H: number;
+  H: number;
   readonly cols: number;
-  readonly rows: number;
-  readonly data: Float32Array;
-  readonly goalPx: number;
-  readonly floorY: number;
+  rows: number;
+  data: Float32Array;
+  goalPx: number;
+  floorY: number;
+  /** Modo infinito: la cueva se genera por tramos a medida que se baja. */
+  readonly endless: boolean;
+  /** Cámaras de los minijefes (cada 1000 m en el modo infinito). */
+  bossSpots: Pt[] = [];
+  private noiseGen: Noise2D | null = null;
+  private section = 0;
   goal: Pt = { x: 0, y: 0 };
   path: Pt[] = [];
   tips: Pt[] = []; // final de los callejones sin salida
@@ -73,16 +79,151 @@ export class Cave {
 
   constructor(private level: LevelDef) {
     this.W = level.worldW;
+    this.endless = !!level.bands;
+    this.cols = Math.ceil(this.W / C) + 1;
+    this.boatX = this.W / 2;
+    if (this.endless) {
+      this.goalPx = 1e9;
+      this.floorY = Infinity;
+      this.H = 0;
+      this.rows = 0;
+      this.data = new Float32Array(0);
+      this.goal = { x: -1e4, y: 1e9 };
+      this.extend();
+      this.extend();
+      return;
+    }
     this.goalPx = level.goalM * PX_PER_M;
     this.floorY = this.goalPx + 60;
     this.H = this.goalPx + 420;
-    this.cols = Math.ceil(this.W / C) + 1;
     this.rows = Math.ceil(this.H / C) + 1;
     this.data = new Float32Array(this.cols * this.rows);
-    this.boatX = this.W / 2;
     this.generate();
     this.computeAnchors();
     this.planDecor();
+  }
+
+  /**
+   * Modo infinito: añade 1000 m más de cueva por debajo, continuando el camino.
+   * Devuelve el rango vertical nuevo (px) para poblarlo.
+   */
+  extend(): { y0: number; y1: number } {
+    const lv = this.level;
+    const cv = lv.cave;
+    const SECTION = 1000 * PX_PER_M;
+    const y0 = this.section * SECTION;
+    const y1 = y0 + SECTION;
+    const rng = new Rng(`cueva-inf-${this.section}`);
+    if (!this.noiseGen) this.noiseGen = new Noise2D('ruido-infinito');
+    const noise = this.noiseGen;
+    const W = this.W;
+    // Ampliar la rejilla
+    const oldRows = this.rows;
+    const newH = y1 + 400;
+    const rows = Math.ceil(newH / C) + 1;
+    const data = new Float32Array(this.cols * rows);
+    data.set(this.data.subarray(0, Math.max(0, oldRows - 1) * this.cols));
+    const jStart = Math.max(0, oldRows - 1);
+    for (let j = jStart; j < rows; j++) {
+      const y = j * C;
+      const fadeTop = smoothstep(OPEN_TOP, OPEN_TOP + 320, y);
+      for (let i = 0; i < this.cols; i++) {
+        const x = i * C;
+        let d = noise.fbm(x / cv.noiseScale, y / cv.noiseScale, 4) * 1.5 + noise.noise(x / 55, y / 55) * 0.18 - cv.openness;
+        const edge = Math.min(x, W - x);
+        d += Math.max(0, 1 - edge / 260) * 0.9;
+        d = d * fadeTop - (1 - fadeTop) * 1.2;
+        if (y < OPEN_TOP) d = Math.min(d, -(OPEN_TOP - y) / 40 - 0.5);
+        d = Math.max(d, (36 - edge) / 30);
+        data[j * this.cols + i] = d;
+      }
+    }
+    this.data = data;
+    this.rows = rows;
+    this.H = newH;
+
+    const segs: Seg[] = [];
+    const seg = (ax: number, ay: number, bx: number, by: number, r: number) => segs.push({ ax, ay, bx, by, r });
+    const firstPath = this.path.length;
+    let px: number;
+    let py: number;
+    if (this.section === 0) {
+      const shaftPx = cv.shaftM * PX_PER_M;
+      px = this.boatX;
+      py = shaftPx;
+      seg(px, 0, px, py, Math.max(cv.pathR.max, 140));
+      this.path = [{ x: px, y: 0 }, { x: px, y: py }];
+    } else {
+      const last = this.path[this.path.length - 1];
+      px = last.x;
+      py = last.y;
+    }
+    while (py < y1) {
+      const ny = py + rng.range(220, 340);
+      const nx = clamp(px + rng.range(-cv.wiggle, cv.wiggle), 170, W - 170);
+      seg(px, py, nx, ny, rng.range(cv.pathR.min, cv.pathR.max));
+      px = nx;
+      py = ny;
+      this.path.push({ x: px, y: py });
+    }
+    const local = this.path.slice(Math.max(1, firstPath - 1));
+    // Cámara del minijefe al final de cada tramo (cada 1000 m)
+    if (this.section > 0 || y1 >= SECTION) {
+      const bp = local.reduce((a, b) => (Math.abs(b.y - (y1 - 300)) < Math.abs(a.y - (y1 - 300)) ? b : a));
+      seg(bp.x - 140, bp.y, bp.x + 140, bp.y, 240);
+      this.bossSpots.push({ x: clamp(bp.x, 300, W - 300), y: bp.y });
+      this.chambers.push({ x: bp.x, y: bp.y, r: 240 });
+    }
+    for (let k = 0; k < 4 && local.length > 3; k++) {
+      const p = local[rng.int(1, local.length - 2)];
+      const r = rng.range(170, 250);
+      seg(p.x, p.y, p.x + rng.range(-60, 60), p.y + rng.range(-40, 40), r);
+      this.chambers.push({ x: p.x, y: p.y, r });
+    }
+    for (let k = 0; k < 8 && local.length > 3; k++) {
+      const a = rng.int(0, local.length - 2);
+      const p0 = local[a];
+      const p1 = local[a + 1];
+      const t = rng.range(0.2, 0.8);
+      let bx = p0.x + (p1.x - p0.x) * t;
+      let by = p0.y + (p1.y - p0.y) * t;
+      if (by < 600) continue;
+      const side = bx < W / 2 ? 1 : -1;
+      let ang = side > 0 ? rng.range(-0.5, 0.8) : Math.PI - rng.range(-0.5, 0.8);
+      const r = rng.range(52, 80);
+      for (let st = 0; st < 2; st++) {
+        const len = rng.range(160, 300);
+        const ex = clamp(bx + Math.cos(ang) * len, 110, W - 110);
+        const ey = clamp(by + Math.sin(ang) * len, OPEN_TOP + 200, y1 + 200);
+        seg(bx, by, ex, ey, r * (1 - st * 0.15));
+        bx = ex;
+        by = ey;
+        ang += rng.range(-0.7, 0.7);
+      }
+      seg(bx, by, bx, by, r * 1.35);
+      this.tips.push({ x: bx, y: by });
+    }
+    for (let k = 0; k < 5 && local.length > 4; k++) {
+      const a = rng.int(0, local.length - 3);
+      const p0 = local[a];
+      const p2 = local[a + 2];
+      const ax = p0.x + rng.range(-40, 40);
+      const ay = p0.y + rng.range(20, 60);
+      const bx = p2.x + rng.range(-40, 40);
+      const by = p2.y - rng.range(20, 60);
+      const mx = (ax + bx) / 2 + rng.range(-80, 80);
+      const my = (ay + by) / 2;
+      seg(ax, ay, mx, my, 22);
+      seg(mx, my, bx, by, 22);
+      this.cracks.push({ ax, ay, bx, by, r: 22 });
+    }
+    for (const sg of segs) this.carve(sg);
+    // Bordes y decoración de la parte nueva
+    const nA = this.anchors.length;
+    this.computeAnchors(Math.max(0, Math.floor(y0 / C) - 2), rows - 1);
+    this.planDecor(nA);
+    this.section++;
+    return { y0: this.section === 1 ? 0 : y0, y1 };
   }
 
   // ------------------------------------------------------------- generación
@@ -340,9 +481,9 @@ export class Cave {
   }
 
   /** Busca los bordes de la roca: sirven para decorar y colocar morenas, carámbanos, fumarolas... */
-  private computeAnchors(): void {
+  private computeAnchors(jFrom = 0, jTo = this.rows - 1): void {
     const cols = this.cols;
-    for (let j = 0; j < this.rows - 1; j++) {
+    for (let j = jFrom; j < jTo; j++) {
       const y = j * C;
       if (y < OPEN_TOP + 80 || y > this.floorY + 10) continue;
       for (let i = 0; i < cols - 1; i++) {
@@ -377,9 +518,10 @@ export class Cave {
   }
 
   /** Decide qué decoración va en cada borde (siempre igual para el mismo nivel). */
-  private planDecor(): void {
-    const rng = new Rng(`deco-${this.level.index}`);
-    for (const a of this.anchors) {
+  private planDecor(from = 0): void {
+    const rng = new Rng(`deco-${this.level.index}-${from}`);
+    for (let ai = from; ai < this.anchors.length; ai++) {
+      const a = this.anchors[ai];
       const decor = this.biomeAt(a.y).decor;
       const floor = a.ny < -0.55;
       const ceil = a.ny > 0.55;
@@ -425,6 +567,7 @@ export class Cave {
    */
   /** Datos para pintar la roca (también se envían al worker). */
   rockSource(): RockSource {
+    if (this.level.bands) bandAt(this.level, this.H + 1000);
     const bands = this.level.bands;
     return {
       data: this.data,

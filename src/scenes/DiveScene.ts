@@ -5,6 +5,7 @@ import {
   ENEMIES,
   EnemyDef,
   FishDef,
+  ENDLESS_BOSSES,
   ENDLESS_LEVEL,
   LEVELS_PER_OCEAN,
   OCEANS,
@@ -205,6 +206,7 @@ export class DiveScene extends Phaser.Scene {
   private rockCanvas!: HTMLCanvasElement;
   private rockBuf!: ImageData;
   private boss: Enemy | null = null;
+  private miniBosses: Enemy[] = [];
   private bossHintT = 0;
   private boostTau = 2;
   private facing = 0;
@@ -347,6 +349,7 @@ export class DiveScene extends Phaser.Scene {
     this.enemy3d = new Map();
     this.jelly3d = new Map();
     this.boss = null;
+    this.miniBosses = [];
     this.bossHintT = 0;
     this.rays = [];
   }
@@ -412,7 +415,7 @@ export class DiveScene extends Phaser.Scene {
     this.world3d.hemi.color.set(mix(this.level.biome.surface, 0xffffff, 0.55));
     this.world3d.hemi.groundColor.set(mix(this.level.biome.deep, 0x000000, 0.3));
     this.drawGoal();
-    this.populate();
+    this.populate(0, this.cave.endless ? this.cave.H - 400 : Infinity);
     this.drawBoatAndLauncher();
 
     this.startPos = this.launchStart();
@@ -511,6 +514,7 @@ export class DiveScene extends Phaser.Scene {
   }
 
   private drawGoal(): void {
+    if (this.cave.endless) return;
     const gx = this.cave.goal.x;
     const gy = this.cave.floorY - 18;
     const g = this.add.graphics().setDepth(2);
@@ -603,14 +607,18 @@ export class DiveScene extends Phaser.Scene {
 
   // ------------------------------------------------------------ población
 
-  private populate(): void {
+  /** Puebla un tramo vertical de la cueva (todo el nivel, o un tramo nuevo del modo infinito). */
+  private populate(ry0 = 0, ry1 = Infinity): void {
     const lv = this.level;
     const cave = this.cave;
-    const rng = this.rng;
-    const goal = cave.goalPx;
+    const rng = lv.bands ? new Rng(`poblar-${ry0}`) : this.rng;
+    const top = ry0;
+    const goal = Math.min(cave.goalPx, ry1);
+    const spanM = (goal - top) / PX_PER_M;
+    const inRange = (y: number) => y >= top && y < goal;
 
     // Peces en bancos
-    for (let y = 160; y < goal - 30; y += rng.range(70, 130)) {
+    for (let y = Math.max(160, top); y < goal - 30; y += rng.range(70, 130)) {
       const p = cave.randomOpen(rng, y - 50, y + 50, 26);
       if (!p) continue;
       const band = bandAt(lv, p.y);
@@ -622,6 +630,7 @@ export class DiveScene extends Phaser.Scene {
     }
     // Peces dorados y bancos extra al final de los callejones: premio por explorar
     for (const tip of cave.tips) {
+      if (!inRange(tip.y)) continue;
       if (lv.goldChance > 0) this.spawnSchool(GOLD_FISH, { x: tip.x + 30, y: tip.y - 20 }, rng);
       const tb = bandAt(lv, tip.y);
       const pool = (tb?.fish ?? lv.fish).filter((f) => f.minDepth <= (tb ? tip.y / PX_PER_M - tb.fromM : tip.y / PX_PER_M));
@@ -629,21 +638,25 @@ export class DiveScene extends Phaser.Scene {
     }
 
     // Medusas
-    const nJ = Math.round((lv.jellyPer100m * lv.goalM) / 100);
+    const nJ = Math.round((lv.jellyPer100m * spanM) / 100);
     const jellyCols = lv.jellyColors;
     for (let k = 0; k < nJ; k++) {
-      const p = cave.randomOpen(rng, 300, goal - 60, 34);
+      const p = cave.randomOpen(rng, Math.max(300, top), goal - 60, 34);
       if (!p) continue;
       this.jellies.push({ x: p.x, y: p.y, baseY: p.y, t: rng.range(0, 6), size: rng.range(14, 22), color: rng.pick(bandAt(lv, p.y)?.jellyColors ?? jellyCols) });
     }
 
     // Enemigos (modo infinito: los de cada franja)
     if (lv.bands) {
-      for (const band of lv.bands) {
+      const k0 = Math.floor(top / (300 * PX_PER_M));
+      const k1 = Math.ceil(goal / (300 * PX_PER_M));
+      for (let k = k0; k < k1; k++) {
+        const band = bandAt(lv, k * 300 * PX_PER_M + 1)!;
         for (const spec of band.enemies) {
           const def = ENEMIES[spec.kind];
-          const y0 = band.fromM * PX_PER_M;
+          const y0 = Math.max(top, band.fromM * PX_PER_M);
           const y1 = Math.min(band.toM * PX_PER_M, goal - 80);
+          if (y1 <= y0) continue;
           const count = Math.round((spec.per100m * (band.toM - band.fromM)) / 100);
           for (let k = 0; k < count; k++) {
             if (def.move === 'anchored') {
@@ -663,7 +676,17 @@ export class DiveScene extends Phaser.Scene {
         }
       }
     }
-    for (const spec of lv.enemies) {
+    // Minijefes del modo infinito, cada 1000 m
+    if (lv.bands) {
+      cave.bossSpots.forEach((sp, i) => {
+        if (!inRange(sp.y)) return;
+        const band = bandAt(lv, sp.y)!;
+        const def = ENEMIES[ENDLESS_BOSSES[i % ENDLESS_BOSSES.length]];
+        this.spawnEnemy(def, sp.x, sp.y, null, band.enemyHp * 0.6, band.enemyDmg * 0.8);
+        this.miniBosses.push(this.enemies[this.enemies.length - 1]);
+      });
+    }
+    for (const spec of lv.bands ? [] : lv.enemies) {
       const def = ENEMIES[spec.kind];
       const span = lv.goalM - spec.fromM;
       const count = Math.max(1, Math.round((spec.per100m * span) / 100));
@@ -700,10 +723,10 @@ export class DiveScene extends Phaser.Scene {
     // Peligros del océano
     const hz = (key: 'vents' | 'icicles', y: number) => bandAt(lv, y)?.hazards[key] ?? lv.hazards[key];
     const vents = lv.bands ? 0 : Math.round((lv.hazards.vents * lv.goalM) / 100);
-    const floorAnchors = cave.anchors.filter((a) => a.ny < -0.85 && a.y > 300 && a.y < goal - 80);
+    const floorAnchors = cave.anchors.filter((a) => a.ny < -0.85 && a.y > Math.max(300, top) && a.y < goal - 80);
     if (lv.bands) {
       for (const a of floorAnchors) if (hz('vents', a.y) > 0 && rng.chance(0.03)) this.vents.push({ x: a.x, y: a.y, h: rng.range(130, 200), phase: rng.range(0, 6) });
-      for (const a of cave.anchors) if (a.ny > 0.85 && hz('icicles', a.y) > 0 && rng.chance(0.05)) this.icicles.push({ x: a.x, y: a.y, len: rng.range(26, 46) });
+      for (const a of cave.anchors) if (a.ny > 0.85 && inRange(a.y) && hz('icicles', a.y) > 0 && rng.chance(0.05)) this.icicles.push({ x: a.x, y: a.y, len: rng.range(26, 46) });
     }
     for (let k = 0; k < vents && floorAnchors.length; k++) {
       const a = rng.pick(floorAnchors);
@@ -718,31 +741,33 @@ export class DiveScene extends Phaser.Scene {
 
     // Callejones: cofres o armas
     cave.tips.forEach((tip, i) => {
+      if (!inRange(tip.y)) return;
       if (this.equipped !== 'knife' && i % 2 === 1) this.addPickup('weapon', tip.x, tip.y, this.equipped, 0);
       else this.addPickup('chest', tip.x, tip.y + 6, 'knife', Math.round(rng.range(20, 40) * this.coinAt(tip.y)));
     });
     // Armas por el camino
     // Munición por el camino (solo si el arma equipada la usa)
     if (this.equipped !== 'knife') {
-      const n = Math.round((lv.weaponsPer100m * lv.goalM) / 100);
+      const n = Math.round((lv.weaponsPer100m * spanM) / 100);
       for (let k = 0; k < n; k++) {
-        const p = cave.randomOpen(rng, 300, goal - 100, 30);
+        const p = cave.randomOpen(rng, Math.max(300, top), goal - 100, 30);
         if (p) this.addPickup('weapon', p.x, p.y, this.equipped, 0);
       }
     }
     // Burbujas de oxígeno
-    const nA = Math.round((lv.airPer100m * lv.goalM) / 100);
+    const nA = Math.round((lv.airPer100m * spanM) / 100);
     for (let k = 0; k < nA; k++) {
-      const p = cave.randomOpen(rng, 350, goal - 40, 24);
+      const p = cave.randomOpen(rng, Math.max(350, top), goal - 40, 24);
       if (p) this.addPickup('air', p.x, p.y, 'knife', 0);
     }
 
     // Corrientes a lo largo del camino principal (no en el pozo de entrada)
     const c = lv.currents;
-    const nC = Math.round((c.per100m * lv.goalM) / 100);
+    const nC = Math.round((c.per100m * spanM) / 100);
     const shaft = lv.cave.shaftM * PX_PER_M;
-    for (let k = 0; k < nC; k++) {
-      const i = rng.int(1, cave.path.length - 2);
+    const segIdx = cave.path.map((_, i) => i).filter((i) => i >= 1 && i < cave.path.length - 1 && inRange(cave.path[i].y));
+    for (let k = 0; k < nC && segIdx.length; k++) {
+      const i = rng.pick(segIdx);
       const a = cave.path[i];
       const b = cave.path[i + 1];
       const t = rng.range(0.15, 0.85);
@@ -768,6 +793,7 @@ export class DiveScene extends Phaser.Scene {
 
     // Minimapa
     cave.minimapCanvas(this, 'minimap', MAP_SCALE);
+    this.minimap?.setTexture('minimap');
   }
 
   private spawnSchool(def: FishDef, p: Pt, rng: Rng): void {
@@ -889,7 +915,7 @@ export class DiveScene extends Phaser.Scene {
     }
 
     // Vida del jefe
-    const b = this.boss;
+    const b = this.boss ?? this.miniBosses.find((m) => m.state !== 'dead' && Math.hypot(m.x - this.px, m.y - this.py) < m.def.aggro) ?? null;
     if (b && b.state !== 'dead' && this.phase === 'water' && Math.hypot(b.x - this.px, b.y - this.py) < b.def.aggro) {
       this.bossText.setVisible(true).setText(`👑 ${b.def.name}`);
       const bw = GAME_W - 80;
@@ -997,6 +1023,11 @@ export class DiveScene extends Phaser.Scene {
       this.updateWeapons(dt);
     }
 
+    if (this.cave.endless && this.py > this.cave.H - 3200) {
+      const r = this.cave.extend();
+      this.populate(r.y0, r.y1);
+      this.worker?.postMessage({ type: 'init', src: this.cave.rockSource() });
+    }
     this.updateFish(dt);
     this.updateEnemies(dt);
     this.updateCamera(dt);

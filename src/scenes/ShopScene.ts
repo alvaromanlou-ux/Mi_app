@@ -212,7 +212,7 @@ export class ShopScene extends Phaser.Scene {
       text(this, 80, y, `${oc.icon} ${b.biome.name}`, 15, reached ? '#ffffff' : '#8aa0b0', false).setOrigin(0, 0.5);
       text(this, GAME_W - 80, y, `${b.fromM}–${b.toM} m`, 14, reached ? '#ffffff' : '#8aa0b0', false).setOrigin(1, 0.5);
     }
-    text(this, GAME_W / 2, 650, `Desde ${ENDLESS_DARK_M} m hay oscuridad: la linterna se desbloquea al llegar`, 13, '#9fc8e0', false);
+    text(this, GAME_W / 2, 650, `Pasados 3000 m el ciclo se repite, más oscuro y difícil.\nMinijefe cada 1000 m · linterna desde ${ENDLESS_DARK_M} m`, 13, '#9fc8e0', false);
     void ENDLESS_BAND_M;
     button(this, GAME_W / 2 - 128, 760, 220, 76, '🔧 Taller', 0x2e9e5e, () => this.scene.start('Upgrades'), 26);
     const dive = button(this, GAME_W / 2 + 118, 760, 240, 76, '¡A BUCEAR!', 0xff7a2f, () => this.scene.start('Dive', { level: 0 }), 28);

@@ -523,32 +523,37 @@ export const ENDLESS_DEPTH_M = 4000;
 /** En el modo infinito la linterna se desbloquea al llegar a la primera franja oscura. */
 export const ENDLESS_DARK_M = 1200;
 
+/** Franja k del modo infinito. Pasados los 3000 m el ciclo de océanos se repite, más difícil. */
+export function makeEndlessBand(k: number): Band {
+  const stage = k % (OCEANS.length * 2);
+  const cycle = Math.floor(k / (OCEANS.length * 2));
+  const o = Math.floor(stage / 2);
+  const oc = OCEANS[o];
+  const v = k * 4.9;
+  const d = Math.min(1, v / 49);
+  const baseDark = stage % 2 === 0 ? oc.dark[0] : oc.dark[1];
+  return {
+    fromM: k * ENDLESS_BAND_M,
+    toM: (k + 1) * ENDLESS_BAND_M,
+    ocean: o,
+    biome: oc.biomes[stage % 2],
+    // En cada vuelta todo es más oscuro (versión abisal del océano)
+    darkness: Math.min(0.94, Math.max(baseDark, cycle * 0.45)),
+    coinMult: +(1 + v * 0.25 + v * v * 0.008).toFixed(2),
+    enemyHp: +((1 + o * 0.3) * (1 + cycle * 0.8)).toFixed(2),
+    enemyDmg: +((1 + o * 0.18) * (1 + cycle * 0.35)).toFixed(2),
+    upMs: { min: 1.5 + d * 10, max: 3 + d * 13 },
+    enemies: k === 0 ? [] : oc.enemies.map((e) => ({ kind: e.kind, per100m: e.per100m * (0.7 + d * 0.9) * (1 + cycle * 0.25) })),
+    weapons: oc.weapons.map((w) => w.kind),
+    fish: FISH_POOLS[o],
+    jellyColors: oc.jellyColors,
+    hazards: { vents: oc.hazards.vents ? 2 : 0, icicles: oc.hazards.icicles ? 3 : 0 },
+  };
+}
+
 function buildEndless(): LevelDef {
   const bands: Band[] = [];
-  const nb = Math.ceil(ENDLESS_DEPTH_M / ENDLESS_BAND_M);
-  for (let k = 0; k < nb; k++) {
-    const stage = Math.min(k, OCEANS.length * 2 - 1); // 10 biomas y luego la fosa sigue
-    const o = Math.floor(stage / 2);
-    const oc = OCEANS[o];
-    const v = k * 4.9; // equivale al "nivel virtual" del modo niveles
-    const d = Math.min(1, v / 49);
-    bands.push({
-      fromM: k * ENDLESS_BAND_M,
-      toM: (k + 1) * ENDLESS_BAND_M,
-      ocean: o,
-      biome: oc.biomes[stage % 2],
-      darkness: stage % 2 === 0 ? oc.dark[0] : oc.dark[1],
-      coinMult: +(1 + v * 0.25 + v * v * 0.008).toFixed(2),
-      enemyHp: +(1 + o * 0.3 + Math.max(0, k - 9) * 0.15).toFixed(2),
-      enemyDmg: +(1 + o * 0.18 + Math.max(0, k - 9) * 0.08).toFixed(2),
-      upMs: { min: 1.5 + d * 10, max: 3 + d * 13 },
-      enemies: k === 0 ? [] : oc.enemies.map((e) => ({ kind: e.kind, per100m: e.per100m * (0.7 + d * 0.9) })),
-      weapons: oc.weapons.map((w) => w.kind),
-      fish: FISH_POOLS[o],
-      jellyColors: oc.jellyColors,
-      hazards: { vents: oc.hazards.vents ? 2 : 0, icicles: oc.hazards.icicles ? 3 : 0 },
-    });
-  }
+  for (let k = 0; k < 10; k++) bands.push(makeEndlessBand(k));
   const first = bands[0];
   return {
     index: 900, // semilla propia
@@ -583,9 +588,14 @@ export const ENDLESS_LEVEL: LevelDef = buildEndless();
 
 export function bandAt(level: LevelDef, y: number): Band | null {
   if (!level.bands) return null;
-  const k = Math.max(0, Math.min(level.bands.length - 1, Math.floor(y / (ENDLESS_BAND_M * PX_PER_M))));
+  const k = Math.max(0, Math.floor(y / (ENDLESS_BAND_M * PX_PER_M)));
+  // Las franjas se crean según se necesitan: el modo infinito no tiene final
+  while (level.bands.length <= k) level.bands.push(makeEndlessBand(level.bands.length));
   return level.bands[k];
 }
+
+/** Jefes que aparecen como minijefes cada 1000 m del modo infinito. */
+export const ENDLESS_BOSSES: EnemyKind[] = ['tiger', 'octoBoss', 'orcaBoss', 'serpentBoss', 'kraken'];
 
 // ---------------------------------------------------------------- armería
 
