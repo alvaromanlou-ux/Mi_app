@@ -533,6 +533,17 @@ function capsule(r: number, len: number, mat: THREE.Material, alongX = true): TH
   return new THREE.Mesh(g, mat);
 }
 
+/** Etapa (cada 10 niveles) de cada mejora: cambia el equipo que se ve en el buceador. */
+export interface Equip {
+  suit: number; // 0..6
+  oxygen: number; // 0..6
+  light: number; // -1 = sin linterna, 0..3
+  armor: number; // 0..3
+  skills: number; // 0..1
+}
+
+export const NO_EQUIP: Equip = { suit: 0, oxygen: 0, light: -1, armor: 0, skills: 0 };
+
 interface Limb {
   root: THREE.Group;
   mid: THREE.Group;
@@ -569,9 +580,13 @@ export class Diver3D {
     return { x: v.x, y: -v.y };
   }
   private mats: THREE.MeshToonMaterial[] = [];
+  private glowMats: THREE.MeshToonMaterial[] = [];
+  private thrusters: THREE.MeshToonMaterial[] = [];
+  private domeBubbles: THREE.Mesh[] = [];
+  private tAnim = 0;
   private suitMat: THREE.MeshToonMaterial;
 
-  constructor(suit: number, helmetColor = 0xffd23f, finColor = 0xffc531) {
+  constructor(suit: number, helmetColor = 0xffd23f, finColor = 0xffc531, eq: Equip = NO_EQUIP) {
     const m = (c: number) => {
       const x = toon(c);
       this.mats.push(x);
@@ -600,13 +615,52 @@ export class Diver3D {
     belt.rotation.z = Math.PI / 2;
     belt.position.x = -6;
     this.body.add(belt);
-    // Botella
-    const tk = capsule(5.2, 16, tank);
-    tk.position.set(-1, 10, 0);
-    this.body.add(tk);
-    const valve = new THREE.Mesh(new THREE.SphereGeometry(2.6, 8, 6), black);
-    valve.position.set(11, 10, 0);
-    this.body.add(valve);
+    // Oxígeno: de una botella pequeña a branquias artificiales o una cúpula de cristal
+    const o2 = eq.oxygen;
+    if (o2 <= 4) {
+      const carbon = o2 >= 4;
+      const tankMat = carbon ? m(0x22252b) : tank;
+      const band = m(0xd33a2a);
+      const n = o2 >= 4 ? 3 : o2 >= 2 ? 2 : 1;
+      const r = o2 === 0 ? 4.4 : o2 === 1 ? 5.6 : o2 === 3 ? 0 : 4.6;
+      if (o2 === 3) {
+        // Rebreather: mochila con dos tubos hasta el casco
+        const pack = new THREE.Mesh(new THREE.BoxGeometry(18, 7, 13), m(0x2f5d50));
+        pack.position.set(-1, 10.5, 0);
+        this.body.add(pack);
+        const can = capsule(2.6, 8, m(0xd8b030), false);
+        can.position.set(-4, 15, 0);
+        can.rotation.z = Math.PI / 2;
+        this.body.add(can);
+        for (const z of [4.5, -4.5]) {
+          const hose = new THREE.Mesh(new THREE.TorusGeometry(9, 1.1, 6, 12, Math.PI * 0.9), black);
+          hose.position.set(14, 6, z);
+          hose.rotation.z = -0.2;
+          this.body.add(hose);
+        }
+      } else {
+        const zs = n === 1 ? [0] : n === 2 ? [-4.6, 4.6] : [-7, 0, 7];
+        for (const z of zs) {
+          const tk = capsule(r, o2 === 0 ? 12 : 16, tankMat);
+          tk.position.set(-1, n === 3 && z === 0 ? 13 : 10, z);
+          this.body.add(tk);
+          if (carbon) {
+            const b = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.3, r + 0.3, 2, 10), band);
+            b.rotation.z = Math.PI / 2;
+            b.position.set(3, tk.position.y, z);
+            this.body.add(b);
+          }
+          const valve = new THREE.Mesh(new THREE.SphereGeometry(2.2, 8, 6), black);
+          valve.position.set(o2 === 0 ? 8 : 10, tk.position.y, z);
+          this.body.add(valve);
+        }
+      }
+    } else {
+      // Branquias / pulmones: sin botella, solo un filtro pequeño
+      const filt = new THREE.Mesh(new THREE.BoxGeometry(10, 4, 8), m(0x3a4a5a));
+      filt.position.set(0, 9.5, 0);
+      this.body.add(filt);
+    }
     // Cabeza
     const head = new THREE.Group();
     head.position.set(21, 1, 0);
@@ -616,13 +670,143 @@ export class Diver3D {
     vz.position.set(4.6, -0.5, 0);
     vz.scale.set(0.6, 1, 1.15);
     head.add(vz);
-    const lampM = new THREE.Mesh(new THREE.BoxGeometry(5, 3, 4), black);
-    lampM.position.set(2, 9.5, 0);
-    head.add(lampM);
+    // Linterna: foco de casco, doble o foco abisal al hombro
+    const lens = new THREE.MeshToonMaterial({ color: 0xfff6c0, gradientMap: toonGradient(), emissive: 0xfff0a0, emissiveIntensity: 0.9 });
+    this.mats.push(lens);
+    if (eq.light >= 1 && eq.light <= 2) {
+      for (const z of eq.light === 2 ? [-3.5, 3.5] : [0]) {
+        const lamp = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.6, 6, 10), black);
+        lamp.rotation.z = Math.PI / 2;
+        lamp.position.set(3, 9.6, z);
+        head.add(lamp);
+        const ln = new THREE.Mesh(new THREE.CircleGeometry(2.1, 10), lens);
+        ln.rotation.y = Math.PI / 2;
+        ln.position.set(6.1, 9.6, z);
+        head.add(ln);
+      }
+    } else if (eq.light === 0) {
+      const lampM = new THREE.Mesh(new THREE.BoxGeometry(5, 3, 4), black);
+      lampM.position.set(2, 9.5, 0);
+      head.add(lampM);
+    }
+    // Hidrodinámico: cresta en el casco
+    if (eq.suit >= 2) {
+      const sh = new THREE.Shape();
+      sh.moveTo(-6, 0);
+      sh.quadraticCurveTo(-2, 9, 6, 2);
+      sh.lineTo(6, 0);
+      sh.closePath();
+      const crest = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 1.4, bevelEnabled: false }), eq.suit >= 6 ? m(0xffd23f) : stripe);
+      crest.position.set(-3, 8.5, -0.7);
+      head.add(crest);
+    }
+    // Branquias artificiales: ranuras brillantes a los lados del casco
+    const glowMat = new THREE.MeshToonMaterial({ color: 0x5ff0ff, gradientMap: toonGradient(), emissive: 0x30d0ff, emissiveIntensity: 1 });
+    this.mats.push(glowMat);
+    this.glowMats.push(glowMat);
+    if (eq.oxygen === 5) {
+      for (const z of [9.2, -9.2])
+        for (let k = 0; k < 3; k++) {
+          const slit = new THREE.Mesh(new THREE.BoxGeometry(1.2, 5, 0.8), glowMat);
+          slit.position.set(-3 - k * 2.6, -1, z * 0.95);
+          head.add(slit);
+        }
+    }
+    // Pulmones de ballena: gran cúpula de cristal con burbujas dentro
+    if (eq.oxygen >= 6) {
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(14, 18, 14),
+        new THREE.MeshToonMaterial({ color: 0xbff4ff, gradientMap: toonGradient(), transparent: true, opacity: 0.32, depthWrite: false }),
+      );
+      head.add(dome);
+      for (let k = 0; k < 5; k++) {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(1 + (k % 2), 6, 5), glowMat);
+        b.position.set(-6 + k * 2.5, 6 + (k % 3), (k % 2 ? 1 : -1) * 6);
+        head.add(b);
+        this.domeBubbles.push(b);
+      }
+    }
+    // Armadura de titanio: rejilla en el visor
+    if (eq.armor >= 3) {
+      const metal = m(0xb8c4d0);
+      for (const yy of [-2.5, 1.5]) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 12), metal);
+        bar.position.set(9.6, yy, 0);
+        head.add(bar);
+      }
+    }
     const reg = new THREE.Mesh(new THREE.SphereGeometry(2.8, 8, 6), black);
     reg.position.set(2, -8, 0);
     head.add(reg);
 
+    // Traje de competición: rayas en la espalda
+    if (eq.suit >= 1) {
+      const accent = m(eq.suit >= 6 ? 0xffd23f : 0xffffff);
+      for (const z of [3, -3]) {
+        const st = new THREE.Mesh(new THREE.BoxGeometry(24, 1.4, 1.6), accent);
+        st.position.set(-1, 8.2, z);
+        this.body.add(st);
+      }
+    }
+    // Traje de fibra: líneas que brillan
+    if (eq.suit >= 3) {
+      for (const z of [8.6, -8.6]) {
+        const ln = new THREE.Mesh(new THREE.BoxGeometry(22, 0.9, 0.6), glowMat);
+        ln.position.set(-1, 2.5, z);
+        this.body.add(ln);
+      }
+    }
+    // Titanio: hombreras metálicas
+    if (eq.suit >= 4) {
+      const metal = m(eq.suit >= 6 ? 0xffd23f : 0xb8c4d0);
+      for (const z of [9, -9]) {
+        const pad = new THREE.Mesh(new THREE.SphereGeometry(5, 10, 8), metal);
+        pad.scale.set(1.2, 0.8, 0.7);
+        pad.position.set(10, 2, z);
+        this.body.add(pad);
+      }
+    }
+    // Propulsado: dos propulsores con tobera encendida
+    if (eq.suit >= 5) {
+      const metal = m(0x5a6470);
+      const flame = new THREE.MeshToonMaterial({ color: 0xffa040, gradientMap: toonGradient(), emissive: 0xff7a20, emissiveIntensity: 1 });
+      this.mats.push(flame);
+      this.thrusters.push(flame);
+      for (const z of [7.5, -7.5]) {
+        const jet = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 12, 10), metal);
+        jet.rotation.z = Math.PI / 2;
+        jet.position.set(-6, 7, z);
+        this.body.add(jet);
+        const noz = new THREE.Mesh(new THREE.ConeGeometry(2.6, 6, 10), flame);
+        noz.rotation.z = Math.PI / 2;
+        noz.position.set(-14.5, 7, z);
+        this.body.add(noz);
+      }
+    }
+    // Armadura: chaleco de cuero, placas de coral o coraza de titanio
+    if (eq.armor >= 1) {
+      const col = [0x8a5a34, 0xff8a6a, 0xc8d2dc][eq.armor - 1];
+      const am = m(col);
+      if (eq.armor === 1) {
+        const vest = capsule(9.3, 8, am);
+        vest.position.set(1, -0.5, 0);
+        this.body.add(vest);
+      } else {
+        const n = eq.armor === 2 ? 4 : 5;
+        for (let k = 0; k < n; k++) {
+          const plate = new THREE.Mesh(new THREE.SphereGeometry(eq.armor === 3 ? 5.5 : 4.6, 10, 8), am);
+          plate.scale.set(1.1, 0.55, 1.25);
+          plate.position.set(8 - k * 5, -7.6, 0);
+          this.body.add(plate);
+        }
+        if (eq.armor === 3) {
+          const shell = capsule(9.4, 6, am);
+          shell.position.set(3, 0, 0);
+          shell.scale.set(1, 1, 1);
+          this.body.add(shell);
+        }
+      }
+    }
     // Piernas
     for (const s of [1, -1]) {
       const root = new THREE.Group();
@@ -657,6 +841,10 @@ export class Diver3D {
       this.body.add(root);
       this.legs.push({ root, mid, end });
     }
+    // Habilidades (experto): brazaletes que brillan
+    const glowMatSk = new THREE.MeshToonMaterial({ color: 0xc88aff, gradientMap: toonGradient(), emissive: 0x9a4aff, emissiveIntensity: 1 });
+    this.mats.push(glowMatSk);
+    this.glowMats.push(glowMatSk);
     // Brazos
     for (const s of [1, -1]) {
       const root = new THREE.Group();
@@ -676,6 +864,12 @@ export class Diver3D {
       end.add(new THREE.Mesh(new THREE.SphereGeometry(3.4, 8, 6), black));
       this.body.add(root);
       this.arms.push({ root, mid, end });
+      if (eq.skills >= 1) {
+        const br = new THREE.Mesh(new THREE.TorusGeometry(3.3, 1.1, 6, 12), glowMatSk);
+        br.rotation.y = Math.PI / 2;
+        br.position.x = 7;
+        mid.add(br);
+      }
     }
     this.buildWeapons(this.arms[0].end);
     this.root.traverse((o) => {
@@ -747,9 +941,17 @@ export class Diver3D {
    * Postura: ángulo 2D del cuerpo, pataleo, arma y apuntado (ángulo 2D absoluto).
    * La orientación se suaviza para que los giros sean fluidos.
    */
-  update(p: { x: number; y: number; angle: number; kick: number; kickAmp: number; weapon: WeaponKind; ammo: number; aim: number; slash: number; flash: number; boost: number; dt: number }): void {
+  update(p: { x: number; y: number; angle: number; kick: number; kickAmp: number; weapon: WeaponKind; ammo: number; aim: number; slash: number; flash: number; boost: number; dt: number; upright?: boolean }): void {
     this.root.position.set(p.x, -p.y, 0);
-    orient(this.root, p.angle, p.dt, { tiltBack: 0.85, rate: 6 });
+    if (p.upright) this.root.rotation.set(0, 0, Math.PI / 2);
+    else orient(this.root, p.angle, p.dt, { tiltBack: 0.85, rate: 6 });
+    // Brillos y propulsores del equipo
+    this.tAnim += p.dt;
+    for (const g of this.glowMats) g.emissiveIntensity = 0.7 + 0.3 * Math.sin(this.tAnim * 4);
+    for (const f of this.thrusters) f.emissiveIntensity = 0.6 + Math.random() * 0.4 + p.kickAmp * 0.6 + p.boost;
+    this.domeBubbles.forEach((b, i) => {
+      b.position.y = 2 + ((this.tAnim * 4 + i * 2.3) % 10);
+    });
     const amp = p.kickAmp * (1 - p.boost * 0.8);
     this.legs.forEach((lg, i) => {
       const ph = i === 0 ? 0 : Math.PI;

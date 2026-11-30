@@ -1,6 +1,7 @@
 import { AbilityDef, ENDLESS_DARK_M, LIGHT_UNLOCK_LEVEL, Quality, UpgradeId, WeaponKind, WeaponStat } from './config';
 
 import { AchCtx, Meta, freshMeta } from './meta';
+import type { Equip } from './models3d';
 
 export interface Settings {
   music: number; // 0..1
@@ -175,4 +176,11 @@ export function vibrate(pattern: number | number[]): void {
   } catch {
     // sin vibración
   }
+}
+
+/** Equipo visible según la etapa (cada 10 niveles) de cada mejora del modo activo. */
+export function currentEquip(): Equip {
+  const u = getSave().upgrades;
+  const t = (l: number | undefined) => Math.floor((l ?? 0) / 10);
+  return { suit: t(u.suit), oxygen: t(u.oxygen), light: lightUnlocked() && (u.light ?? 0) > 0 ? t(u.light) : -1, armor: t(u.armor), skills: t(u.skills) };
 }

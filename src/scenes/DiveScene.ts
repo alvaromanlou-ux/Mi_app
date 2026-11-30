@@ -31,8 +31,9 @@ import {
 } from '../config';
 import { drawAirBubble, drawBoat, drawChest, drawCrate, drawEnemy, mix } from '../draw';
 import { Rng, clamp } from '../rng';
-import { abilityUnlocked, getMeta, getMode, getSave, getSettings, persist, vibrate } from '../save';
+import { abilityUnlocked, currentEquip, getMeta, getMode, getSave, getSettings, persist, vibrate } from '../save';
 import { openSettings } from '../settingsUi';
+import { C, GRAD, PillOpts, label, modal, pill, pinToScreen } from '../kit';
 import { COLLECTIONS, cosmeticColor, endlessRelic, levelRelic, relicInfo } from '../meta';
 import { setupCamera, text } from '../ui';
 import * as THREE from 'three';
@@ -352,9 +353,11 @@ export class DiveScene extends Phaser.Scene {
   private shieldT = 0;
   // Dron compañero
   private droneLvl = 0;
-  private drone: { x: number; y: number; vx: number; vy: number; zapT: number; zap: { x: number; y: number; t: number } | null; obj: THREE.Group; prop: THREE.Mesh } | null = null;
+  private drone: { x: number; y: number; vx: number; vy: number; zapT: number; zap: { x: number; y: number; t: number } | null; obj: THREE.Group; prop: THREE.Mesh; top: THREE.Mesh | null; ring: THREE.Mesh | null } | null = null;
   private droneLight!: Phaser.GameObjects.Image;
   private relicsFound: string[] = [];
+  private equip = currentEquip();
+  private netTier = 0;
   // Sensación: pausa de impacto y presentación de jefes
   private hitStop = 0;
   private introT = 0;
@@ -525,12 +528,14 @@ export class DiveScene extends Phaser.Scene {
     this.world3dBack = new World3D(this, 0.5);
     const meta = getMeta();
     const suitC = cosmeticColor(meta, 'suit');
-    this.diver3d = new Diver3D(suitC >= 0 ? suitC : this.suitColor, cosmeticColor(meta, 'helmet'), cosmeticColor(meta, 'fins'));
+    this.equip = currentEquip();
+    this.diver3d = new Diver3D(suitC >= 0 ? suitC : this.suitColor, cosmeticColor(meta, 'helmet'), cosmeticColor(meta, 'fins'), this.equip);
     this.world3d.scene.add(this.diver3d.root);
+    this.netTier = Math.floor((getSave().upgrades.net ?? 0) / 10);
     if (this.droneLvl > 0) {
-      const d = makeDroneModel();
+      const d = makeDroneModel(Math.min(2, Math.floor(this.droneLvl / 10)));
       this.world3d.scene.add(d.obj);
-      this.drone = { x: this.cave.boatX, y: -60, vx: 0, vy: 0, zapT: 2, zap: null, obj: d.obj, prop: d.prop };
+      this.drone = { x: this.cave.boatX, y: -60, vx: 0, vy: 0, zapT: 2, zap: null, obj: d.obj, prop: d.prop, top: d.top, ring: d.ring };
     }
     this.world3d.hemi.color.set(mix(this.level.biome.surface, 0xffffff, 0.55));
     this.world3d.hemi.groundColor.set(mix(this.level.biome.deep, 0x000000, 0.3));
@@ -992,6 +997,65 @@ export class DiveScene extends Phaser.Scene {
       e.reach = 0;
     }
     this.enemies.push(e);
+  }
+
+  /** Red de pesca: su aspecto cambia con cada etapa de la mejora. */
+  private drawNet(g: Phaser.GameObjects.Graphics, t: number): void {
+    const r = this.stats.net;
+    const x = this.px;
+    const y = this.py;
+    switch (Math.min(4, this.netTier)) {
+      case 0: // Red de mano: círculo fino
+        g.lineStyle(1.5, 0xffffff, 0.2);
+        g.strokeCircle(x, y, r);
+        break;
+      case 1: // Red de cerco: aro con flotadores
+        g.lineStyle(2, 0xffffff, 0.25);
+        g.strokeCircle(x, y, r);
+        for (let k = 0; k < 8; k++) {
+          const a = t * 0.4 + (k / 8) * Math.PI * 2;
+          g.fillStyle(0xff7a2f, 0.7);
+          g.fillCircle(x + Math.cos(a) * r, y + Math.sin(a) * r, 3.2);
+        }
+        break;
+      case 2: // Red de arrastre: malla visible
+        g.lineStyle(1.2, 0xffffff, 0.16);
+        for (let k = 0; k < 10; k++) {
+          const a = t * 0.2 + (k / 10) * Math.PI;
+          g.lineBetween(x + Math.cos(a) * r, y + Math.sin(a) * r, x - Math.cos(a) * r, y - Math.sin(a) * r);
+        }
+        g.strokeCircle(x, y, r * 0.5);
+        g.lineStyle(2.5, 0xffffff, 0.3);
+        g.strokeCircle(x, y, r);
+        break;
+      case 3: { // Red magnética: anillo eléctrico con chispas
+        g.lineStyle(2.5, 0x5ff0ff, 0.45 + Math.sin(t * 8) * 0.15);
+        g.strokeCircle(x, y, r);
+        g.lineStyle(1.5, 0x5ff0ff, 0.6);
+        for (let k = 0; k < 4; k++) {
+          const a = t * 3 + (k / 4) * Math.PI * 2;
+          g.beginPath();
+          g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+          for (let j = 1; j <= 3; j++) {
+            const aa = a + j * 0.12;
+            const rr = r + (Math.random() - 0.5) * 10;
+            g.lineTo(x + Math.cos(aa) * rr, y + Math.sin(aa) * rr);
+          }
+          g.strokePath();
+        }
+        break;
+      }
+      default: // Red gigante: doble aro dorado con malla
+        g.lineStyle(1, 0xffe9a0, 0.18);
+        for (let k = 0; k < 14; k++) {
+          const a = (k / 14) * Math.PI;
+          g.lineBetween(x + Math.cos(a) * r, y + Math.sin(a) * r, x - Math.cos(a) * r, y - Math.sin(a) * r);
+        }
+        g.lineStyle(3, 0xffd23f, 0.5);
+        g.strokeCircle(x, y, r);
+        g.lineStyle(1.5, 0xffd23f, 0.35);
+        g.strokeCircle(x, y, r * 0.86);
+    }
   }
 
   private drawRelic(g: Phaser.GameObjects.Graphics, x: number, y: number, id: string, t: number): void {
@@ -1599,7 +1663,8 @@ export class DiveScene extends Phaser.Scene {
           this.dark.erase(this.droneLight);
         }
       }
-      this.beamFx.setPosition(hx, hy).setRotation(this.facing).setScale(sc).setAlpha(a * 0.12);
+      const lt = Math.max(0, this.equip.light);
+      this.beamFx.setPosition(hx, hy).setRotation(this.facing).setScale(sc).setAlpha(a * (0.12 + lt * 0.04)).setTint([0xfff0c0, 0xfff8e0, 0xf0f8ff, 0xcfe8ff][lt]);
     }
     audio.setDepth(depthF);
 
@@ -1715,40 +1780,22 @@ export class DiveScene extends Phaser.Scene {
     audio.click();
     this.tweens.pauseAll();
     this.time.paused = true;
-    const layer = this.add.container(0, 0).setScrollFactor(0).setDepth(190);
+    const layer = modal(this, GAME_W - 80, 520, GRAD.night, 0x60a5fa, 190);
     this.pauseLayer = layer;
-    const bg = this.add.rectangle(0, 0, GAME_W, GAME_H, 0x02101e, 0.75).setOrigin(0).setInteractive();
-    const g = this.add.graphics();
-    g.fillStyle(0x0c2c52, 1);
-    g.fillRoundedRect(70, 250, GAME_W - 140, 470, 26);
-    g.lineStyle(3, 0x5cc8ff, 0.6);
-    g.strokeRoundedRect(70, 250, GAME_W - 140, 470, 26);
-    layer.add([bg, g, text(this, GAME_W / 2, 300, '⏸ PAUSA', 34, '#ffe066')]);
+    const top = (GAME_H - 520) / 2;
+    layer.add(label(this, GAME_W / 2, top + 60, '⏸', 40, '#ffffff', 800));
+    layer.add(label(this, GAME_W / 2, top + 112, 'PAUSA', 34, '#ffffff', 900).setLetterSpacing(2));
     const lv = this.endless ? '♾️ Modo infinito' : `${OCEANS[this.level.ocean].icon} ${this.level.name}`;
-    layer.add(text(this, GAME_W / 2, 342, lv, 17, '#cfefff', false));
-    const items: [string, number, () => void][] = [
-      ['▶ Continuar', 0x2ecc71, () => this.closePause()],
-      ['⚙️ Ajustes', 0x2e86c1, () => openSettings(this, undefined, 210)],
-      ['↻ Reiniciar', 0xff7a2f, () => this.quitTo('Dive')],
-      ['🏠 Salir al menú', 0x55606e, () => this.quitTo('Shop')],
+    layer.add(label(this, GAME_W / 2, top + 148, lv, 15, 'rgba(255,255,255,0.75)', 800));
+    const items: [string, () => void, PillOpts][] = [
+      ['▶  Continuar', () => this.closePause(), { color: C.ink }],
+      ['⚙️  Ajustes', () => openSettings(this, undefined, 210), { outline: 0xffffff, color: '#ffffff' }],
+      ['↻  Reiniciar', () => this.quitTo('Dive'), { outline: 0xffffff, color: '#ffffff' }],
+      ['🏠  Salir al menú', () => this.quitTo('Shop'), { outline: 0xffffff, color: '#ffffff' }],
     ];
-    items.forEach(([label, col, fn], i) => {
-      const y = 410 + i * 76;
-      const bg2 = this.add.graphics();
-      bg2.fillStyle(col);
-      bg2.fillRoundedRect(GAME_W / 2 - 150, y - 28, 300, 58, 18);
-      bg2.fillStyle(0xffffff, 0.18);
-      bg2.fillRoundedRect(GAME_W / 2 - 144, y - 24, 288, 22, 10);
-      const z = this.add.zone(GAME_W / 2, y, 300, 58).setInteractive({ useHandCursor: true });
-      z.on('pointerdown', () => {
-        audio.unlock();
-        audio.click();
-        fn();
-      });
-      layer.add([bg2, text(this, GAME_W / 2, y, label, 22), z]);
-    });
-    layer.add(text(this, GAME_W / 2, 700, 'Salir o reiniciar pierde lo conseguido en esta inmersión', 12, '#9fc8e0', false));
-    for (const o of layer.list) (o as unknown as { setScrollFactor?: (v: number) => void }).setScrollFactor?.(0);
+    items.forEach(([txt, fn, o], i) => layer.add(pill(this, GAME_W / 2, top + 210 + i * 72, GAME_W - 140, 56, txt, fn, { size: 19, ...o })));
+    layer.add(label(this, GAME_W / 2, top + 496, 'Salir o reiniciar pierde lo conseguido en esta inmersión', 12, 'rgba(255,255,255,0.6)', 700));
+    pinToScreen(layer);
   }
 
   private closePause(): void {
@@ -3041,10 +3088,7 @@ export class DiveScene extends Phaser.Scene {
       this.glow(lx, ly, 26, 0xfff0c0, 0.35 + dark * 0.3);
     }
     // Red de pesca: un círculo sutil
-    if (this.phase === 'water') {
-      dg.lineStyle(1.5, 0xffffff, 0.18);
-      dg.strokeCircle(this.px, this.py, this.stats.net);
-    }
+    if (this.phase === 'water') this.drawNet(dg, t);
     // Escudo de burbujas
     if (this.shieldT > 0) {
       const blink = this.shieldT < 1 && Math.floor(t * 10) % 2 === 0;
@@ -3077,6 +3121,8 @@ export class DiveScene extends Phaser.Scene {
       const face = Math.cos(this.facing) >= 0 ? 0 : Math.PI;
       dr.obj.rotation.set(0, face, clamp(dr.vy * -0.002, -0.4, 0.4) * (face ? -1 : 1));
       dr.prop.rotation.x += dt * 40;
+      if (dr.top) dr.top.rotation.y += dt * 30;
+      if (dr.ring) dr.ring.rotation.set(Math.sin(t) * 0.6 + 1.2, t * 2, 0);
       this.glow(dr.x + Math.cos(face) * 16, dr.y, 14, 0xfff0a0, 0.2 + dark * 0.4);
       if (dr.zap) {
         dg.lineStyle(3, 0x9ff0ff, 0.9);

@@ -1,9 +1,12 @@
 import Phaser from 'phaser';
 import { audio } from '../audio';
-import { GAME_H, GAME_W, LEVELS, OCEANS, WEAPONS, WEAPON_SHOP, WEAPON_UPGRADES, WeaponKind, weaponStats, weaponUpgradeCost } from '../config';
+import { GAME_W, LEVELS, OCEANS, WEAPONS, WEAPON_SHOP, WEAPON_UPGRADES, WeaponKind, weaponStats, weaponUpgradeCost } from '../config';
 import { drawWeapon } from '../draw';
+import { C, GRAD, header, label, panel, pill, segmented, tappable, whiteBg, whiteCard } from '../kit';
 import { getMode, getSave, persist } from '../save';
-import { Button, button, setupCamera, text } from '../ui';
+import { setupCamera } from '../ui';
+
+const CARD_GRADS = [GRAD.grey, GRAD.blue, GRAD.teal, GRAD.orange, GRAD.purple, [0x60a5fa, 0x1e40af], GRAD.gold, GRAD.sunset] as const;
 
 /** Armería: comprar armas, elegir cuál llevar y mejorarlas. */
 export class ArmoryScene extends Phaser.Scene {
@@ -15,6 +18,7 @@ export class ArmoryScene extends Phaser.Scene {
 
   create(data: { idx?: number }): void {
     setupCamera(this);
+    whiteBg(this);
     audio.setMusic('menu');
     const save = getSave();
     const ws = save.weapons;
@@ -23,49 +27,53 @@ export class ArmoryScene extends Phaser.Scene {
     const def = WEAPONS[item.kind];
     const owned = ws.owned.includes(item.kind);
     const unlocked = getMode() === 'endless' ? (save.best[0] ?? 0) >= item.unlockDepth : save.unlocked >= item.unlockLevel;
-    const biome = OCEANS[LEVELS[save.level].ocean].biomes[0];
 
-    const bg = this.add.graphics();
-    bg.fillGradientStyle(biome.surface, biome.surface, 0x020814, 0x020814, 1);
-    bg.fillRect(0, 0, GAME_W, GAME_H);
-    this.add.tileSprite(0, 0, GAME_W, GAME_H, `bg-mid-${biome.decor}`).setOrigin(0).setTint(biome.rockDark).setAlpha(0.6);
-
-    this.tabs('armory');
-    this.add.image(GAME_W / 2 - 52, 138, 'coin').setScale(1.3);
-    const coinT = text(this, GAME_W / 2 - 30, 138, `${save.coins}`, 26, '#ffe066').setOrigin(0, 0.5);
+    header(this, 'Armería', { back: () => this.scene.start('Shop'), coins: save.coins });
+    segmented(this, GAME_W / 2, 100, GAME_W - 40, ['🔧  Equipo', '🔱  Armería'], 1, () => this.scene.start('Upgrades'), 40);
 
     // Tarjeta del arma
-    const card = this.add.graphics();
-    card.fillStyle(0x000000, 0.4);
-    card.fillRoundedRect(24, 170, GAME_W - 48, 380, 24);
-    text(this, GAME_W / 2, 204, `${def.icon} ${def.name}`, 28);
-    text(this, GAME_W / 2, 236, `${this.idx + 1} / ${WEAPON_SHOP.length}`, 14, '#9fc8e0', false);
-    // Vista previa grande del arma
+    const grad = unlocked ? CARD_GRADS[this.idx % CARD_GRADS.length] : GRAD.night;
+    panel(this, 20, 134, GAME_W - 40, 300, grad, { radius: 30, circles: true, shadow: true });
+    label(this, GAME_W / 2, 168, `${this.idx + 1} / ${WEAPON_SHOP.length}`, 13, 'rgba(255,255,255,0.8)', 900).setLetterSpacing(2);
     const prev = this.add.graphics();
     drawWeapon(prev, { x: 0, y: 0 }, 0, item.kind, 1, 0, 1);
-    prev.setPosition(GAME_W / 2 - 60, 306).setScale(3.2);
+    prev.setPosition(GAME_W / 2 - 64, 238).setScale(3.4);
     if (!unlocked) prev.setAlpha(0.25);
-    text(this, GAME_W / 2, 372, item.desc, 16, '#cfefff', false);
+    label(this, GAME_W / 2, 312, `${def.icon} ${def.name}`, 28, '#ffffff', 900);
+    label(this, GAME_W / 2, 346, item.desc, 15, 'rgba(255,255,255,0.9)', 700).setWordWrapWidth(GAME_W - 120);
     const st = weaponStats(item.kind, ws.upg[item.kind]);
-    text(this, GAME_W / 2, 404, `Daño ${st.damage} · ${(1 / st.cooldown).toFixed(1)} disparos/s · cargador ${st.mag}`, 15, '#ffe066', false);
-
+    const chips = [`💥 ${st.damage}`, `⚡ ${(1 / st.cooldown).toFixed(1)}/s`, item.kind === 'knife' ? '∞' : `🎯 ×${st.mag}`];
+    chips.forEach((c, i) => {
+      const x = GAME_W / 2 + (i - 1) * 118;
+      const g = this.add.graphics();
+      g.fillStyle(0xffffff, 0.2);
+      g.fillRoundedRect(x - 52, 380, 104, 34, 17);
+      label(this, x, 397, c, 15, '#ffffff', 900);
+    });
     const arrow = (x: number, d: number) => {
-      const a = text(this, x, 300, d < 0 ? '◀' : '▶', 40).setInteractive({ useHandCursor: true });
-      a.on('pointerdown', () => {
-        audio.unlock();
-        audio.click();
-        this.scene.restart({ idx: (this.idx + d + WEAPON_SHOP.length) % WEAPON_SHOP.length });
-      });
+      const c = this.add.container(x, 238);
+      const g = this.add.graphics();
+      g.fillStyle(0xffffff);
+      g.fillCircle(0, 0, 22);
+      g.lineStyle(3.5, C.inkN);
+      g.beginPath();
+      g.moveTo(-d * 4, -8);
+      g.lineTo(d * 5, 0);
+      g.lineTo(-d * 4, 8);
+      g.strokePath();
+      c.add(g);
+      tappable(this, c, 50, 50, () => this.scene.restart({ idx: (this.idx + d + WEAPON_SHOP.length) % WEAPON_SHOP.length }));
     };
-    arrow(56, -1);
-    arrow(GAME_W - 56, 1);
+    arrow(52, -1);
+    arrow(GAME_W - 52, 1);
 
     // Comprar / equipar
+    const y0 = 472;
     if (!unlocked) {
       const req = getMode() === 'endless' ? `Llega a ${item.unlockDepth} m en el modo infinito` : `Se desbloquea en el nivel ${item.unlockLevel + 1} (${OCEANS[LEVELS[item.unlockLevel].ocean].name})`;
-      text(this, GAME_W / 2, 490, `🔒 ${req}`, 17, '#ffd27a');
+      label(this, GAME_W / 2, y0, `🔒 ${req}`, 16, C.grey, 900);
     } else if (!owned) {
-      button(this, GAME_W / 2, 490, 280, 66, `Comprar · 🪙 ${item.price}`, 0xff7a2f, () => {
+      pill(this, GAME_W / 2, y0, 300, 56, `Comprar  ·  🪙 ${item.price}`, () => {
         if (save.coins < item.price) {
           audio.denied();
           this.cameras.main.shake(120, 0.004);
@@ -77,38 +85,42 @@ export class ArmoryScene extends Phaser.Scene {
         persist();
         audio.buy();
         this.scene.restart({ idx: this.idx });
-      }, 22).setEnabled(save.coins >= item.price);
+      }, { fill: 0x22c55e, disabled: save.coins < item.price, size: 19 });
     } else if (ws.equipped === item.kind) {
-      text(this, GAME_W / 2, 490, '✔ Equipada', 24, '#7dffb0');
+      const g = this.add.graphics();
+      g.fillStyle(0xdcfce7);
+      g.fillRoundedRect(GAME_W / 2 - 110, y0 - 24, 220, 48, 24);
+      label(this, GAME_W / 2, y0, '✔ Equipada', 19, '#15803d', 900);
     } else {
-      button(this, GAME_W / 2, 490, 240, 62, 'Equipar', 0x2e9e5e, () => {
+      pill(this, GAME_W / 2, y0, 240, 56, 'Equipar', () => {
         ws.equipped = item.kind;
         persist();
         audio.buy();
         this.scene.restart({ idx: this.idx });
-      }, 24);
+      }, { fill: C.inkN, size: 19 });
     }
 
     // Mejoras del arma
-    text(this, GAME_W / 2, 586, owned ? 'Mejoras de esta arma' : 'Compra el arma para mejorarla', 18, owned ? '#ffffff' : '#8aa0b0');
+    label(this, 26, 530, owned ? 'Mejoras de esta arma' : 'Compra el arma para mejorarla', 19, owned ? C.ink : C.grey, 900).setOrigin(0, 0.5);
     WEAPON_UPGRADES.forEach((u, i) => {
-      const y = 642 + i * 78;
+      const y = 556 + i * 98;
       const lvl = ws.upg[item.kind]?.[u.id] ?? 0;
+      whiteCard(this, 20, y, GAME_W - 40, 86, 22).setAlpha(owned ? 1 : 0.6);
       const g = this.add.graphics();
-      g.fillStyle(0x0c2c52, owned ? 0.92 : 0.5);
-      g.fillRoundedRect(24, y - 33, GAME_W - 48, 66, 16);
-      text(this, 58, y, u.icon, 26, '#ffffff', false);
-      text(this, 92, y - 12, `${u.name}  Nv ${lvl}/${u.max}`, 18).setOrigin(0, 0.5);
-      g.fillStyle(0x000000, 0.4);
-      g.fillRoundedRect(92, y + 10, 230, 6, 3);
-      if (lvl > 0) {
-        g.fillStyle(0x7dffb0);
-        g.fillRoundedRect(92, y + 10, (230 * lvl) / u.max, 6, 3);
+      g.fillStyle(0x4f46e5, 0.12);
+      g.fillCircle(56, y + 43, 24);
+      label(this, 56, y + 44, u.icon, 24, C.ink, 800);
+      label(this, 94, y + 28, u.name, 17, C.ink, 900).setOrigin(0, 0.5);
+      label(this, 94, y + 50, `Nv ${lvl}/${u.max}`, 13, C.grey, 800).setOrigin(0, 0.5);
+      const sw = (GAME_W - 280) / u.max;
+      for (let k = 0; k < u.max; k++) {
+        g.fillStyle(k < lvl ? 0x4f46e5 : C.soft);
+        g.fillRoundedRect(94 + k * sw, y + 64, sw - 3, 6, 3);
       }
       if (!owned) return;
       const cost = weaponUpgradeCost(item.kind, u.id, lvl);
       const maxed = lvl >= u.max;
-      const b: Button = button(this, GAME_W - 98, y, 128, 50, maxed ? 'MAX' : `🪙 ${cost}`, 0x2ecc71, () => {
+      pill(this, GAME_W - 92, y + 43, 116, 44, maxed ? 'MAX' : `🪙 ${cost}`, () => {
         if (maxed || save.coins < cost) {
           audio.denied();
           return;
@@ -118,38 +130,11 @@ export class ArmoryScene extends Phaser.Scene {
         persist();
         audio.buy();
         this.scene.restart({ idx: this.idx });
-      }, 18);
-      b.setEnabled(!maxed && save.coins >= cost);
+      }, { fill: 0x22c55e, disabled: maxed || save.coins < cost, size: 16 });
     });
-    void coinT;
 
-    button(this, GAME_W / 2 - 128, 905, 220, 68, '◀ Menú', 0x3a6a9a, () => this.scene.start('Shop'), 22);
-    button(this, GAME_W / 2 + 118, 905, 240, 68, '¡A BUCEAR!', 0xff7a2f, () => this.scene.start('Dive', { level: save.level }), 24);
+    pill(this, GAME_W / 2, 904, GAME_W - 40, 62, '¡A BUCEAR!  →', () => this.scene.start(getMode() === 'endless' ? 'Dive' : 'Levels', { level: getMode() === 'endless' ? 0 : save.level }), { fill: C.inkN, size: 21 });
   }
-
-  /** Pestañas Equipo / Armería (compartidas con el taller). */
-  tabs(active: 'workshop' | 'armory'): void {
-    tabsBar(this, active);
-  }
-}
-
-export function tabsBar(scene: Phaser.Scene, active: 'workshop' | 'armory'): void {
-  const mk = (x: number, id: 'workshop' | 'armory', label: string) => {
-    const on = id === active;
-    const g = scene.add.graphics();
-    g.fillStyle(on ? 0xff7a2f : 0x000000, on ? 1 : 0.4);
-    g.fillRoundedRect(x - 118, 40, 236, 50, 25);
-    text(scene, x, 65, label, 21, on ? '#ffffff' : '#cfefff');
-    const z = scene.add.zone(x, 65, 236, 50).setInteractive({ useHandCursor: true });
-    z.on('pointerdown', () => {
-      if (on) return;
-      audio.unlock();
-      audio.click();
-      scene.scene.start(id === 'workshop' ? 'Upgrades' : 'Armory');
-    });
-  };
-  mk(GAME_W / 2 - 122, 'workshop', '🔧 Equipo');
-  mk(GAME_W / 2 + 122, 'armory', '🔱 Armería');
 }
 
 export type { WeaponKind };

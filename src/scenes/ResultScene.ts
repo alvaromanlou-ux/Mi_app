@@ -3,7 +3,8 @@ import { audio } from '../audio';
 import { ENDLESS_DARK_M, ENDLESS_LEVEL, GAME_H, GAME_W, LEVELS, LEVELS_PER_OCEAN, LIGHT_UNLOCK_LEVEL, OCEANS } from '../config';
 import { achCtx, getMeta, getSave, persist } from '../save';
 import { checkAchievements, fishGoal, relicInfo, starCount } from '../meta';
-import { button, setupCamera, text } from '../ui';
+import { setupCamera } from '../ui';
+import { C, GRAD, label, panel, pill, whiteBg } from '../kit';
 import type { DiveResult } from './DiveScene';
 
 export class ResultScene extends Phaser.Scene {
@@ -52,53 +53,58 @@ export class ResultScene extends Phaser.Scene {
     persist();
     audio.setMusic('menu');
 
-    const bg = this.add.graphics();
-    bg.fillGradientStyle(0x0b4f8a, 0x0b4f8a, 0x04122b, 0x04122b, 1);
-    bg.fillRect(0, 0, GAME_W, GAME_H);
+    whiteBg(this);
+    const win = r.reachedGoal;
+    const grad = r.endless ? GRAD.purple : win ? [0x10b981, 0x065f46] : GRAD.red;
+    const glow = r.endless ? 0xc084fc : win ? 0x6ee7b7 : 0xf87171;
+    const top = 26;
+    const H = 810;
+    panel(this, 22, top, GAME_W - 44, H, grad, { radius: 32, glow, circles: true });
+    label(this, GAME_W / 2, top + 36, r.endless ? '♾️ Modo infinito' : `${OCEANS[level.ocean].icon} ${level.name}`, 15, 'rgba(255,255,255,0.8)', 800);
+    const emoji = label(this, GAME_W / 2, top + 98, r.endless ? '🌊' : win ? '🏆' : '🫧', 62, '#ffffff', 800);
+    emoji.setScale(0.3);
+    this.tweens.add({ targets: emoji, scale: 1, duration: 450, ease: 'Back.Out' });
+    label(this, GAME_W / 2, top + 168, win ? '¡LO LOGRASTE!' : r.endless ? '¡GRAN INMERSIÓN!' : '¡SIN OXÍGENO!', 36, '#ffffff', 900).setLetterSpacing(1);
 
-    text(this, GAME_W / 2, 110, r.reachedGoal ? '¡LO LOGRASTE!' : r.endless ? '♾️ FIN DE LA INMERSIÓN' : 'FIN DE LA INMERSIÓN', 38, '#ffe066');
-    text(this, GAME_W / 2, 160, level.name, 22, '#bfe9ff', false);
-
+    let y = top + 214;
     if (!r.endless) {
       // Tres estrellas: meta, peces, pieza escondida
       for (let i = 0; i < 3; i++) {
-        const on = (stars >> i) & 1 || (meta.stars[r.level] >> i) & 1;
-        const st = text(this, GAME_W / 2 + (i - 1) * 64, 208, on ? '★' : '☆', 52, on ? '#ffd23f' : '#5a7a9a');
+        const on = (stars >> i) & 1 || ((meta.stars[r.level] ?? 0) >> i) & 1;
+        const st = label(this, GAME_W / 2 + (i - 1) * 70, y, on ? '★' : '☆', 46, on ? '#fde047' : 'rgba(255,255,255,0.35)', 900);
         if ((stars >> i) & 1 && !((prevStars >> i) & 1)) {
           st.setScale(0);
           this.tweens.add({ targets: st, scale: 1, delay: 300 + i * 250, duration: 400, ease: 'Back.Out', onStart: () => audio.perfect() });
         }
       }
-      const req = ['Meta', `${fishGoal(level)} peces`, 'Pieza oculta'];
-      req.forEach((t, i) => text(this, GAME_W / 2 + (i - 1) * 64 * 1.7, 244, t, 12, '#9fc8e0', false));
+      ['Meta', `${fishGoal(level)} peces`, 'Pieza oculta'].forEach((t, i) => label(this, GAME_W / 2 + (i - 1) * 70 * 1.6, y + 34, t, 12, 'rgba(255,255,255,0.75)', 800));
       void starCount;
+      y += 74;
     }
-    const big = text(this, GAME_W / 2, r.endless ? 270 : 300, `${r.depth} m`, r.endless ? 90 : 74);
+    const big = label(this, GAME_W / 2, y + 20, `${r.depth} m`, 58, '#ffffff', 900);
     big.setScale(0.4);
     this.tweens.add({ targets: big, scale: 1, duration: 500, ease: 'Back.Out' });
     if (newRecord) {
-      const nr = text(this, GAME_W / 2, 358, '¡NUEVO RÉCORD!', 26, '#7dffb0');
-      this.tweens.add({ targets: nr, scale: 1.12, yoyo: true, repeat: -1, duration: 500 });
-    } else {
-      text(this, GAME_W / 2, 358, `Récord: ${prevBest} m`, 20, '#bfe9ff', false);
-    }
+      const nr = label(this, GAME_W / 2, y + 64, '¡NUEVO RÉCORD!', 18, '#fde047', 900).setLetterSpacing(2);
+      this.tweens.add({ targets: nr, scale: 1.1, yoyo: true, repeat: -1, duration: 500 });
+    } else label(this, GAME_W / 2, y + 64, `Récord: ${prevBest} m`, 15, 'rgba(255,255,255,0.8)', 800);
+    y += 92;
 
-    const panel = this.add.graphics();
-    panel.fillStyle(0x000000, 0.3);
-    panel.fillRoundedRect(50, 400, GAME_W - 100, 250, 20);
-    const rows: [string, string][] = [
-      [`Peces pescados (${r.fish})`, `+${r.fishCoins}`],
-    ];
-    if (r.enemies > 0) rows.push([`Enemigos derrotados (${r.enemies})`, `+${r.enemyCoins}`]);
-    if (r.chestCoins > 0) rows.push(['Tesoros', `+${r.chestCoins}`]);
-    rows.push(['Bonus de profundidad', `+${r.depthCoins}`]);
-    if (goalCoins > 0) rows.push(['Recompensa de la meta', `+${goalCoins}`]);
+    // Tarjeta blanca con el desglose
+    const rows: [string, string][] = [[`🐟 Peces (${r.fish})`, `+${r.fishCoins}`]];
+    if (r.enemies > 0) rows.push([`⚔️ Enemigos (${r.enemies})`, `+${r.enemyCoins}`]);
+    if (r.chestCoins > 0) rows.push(['💰 Tesoros', `+${r.chestCoins}`]);
+    rows.push(['📏 Profundidad', `+${r.depthCoins}`]);
+    if (goalCoins > 0) rows.push(['🏁 Meta', `+${goalCoins}`]);
+    const ch = 54 + rows.length * 28 + 10;
+    panel(this, 48, y, GAME_W - 96, ch, [0xffffff, 0xffffff], { radius: 24, flat: 0xffffff });
     rows.forEach(([a, b], i) => {
-      text(this, 80, 432 + i * 36, a, 22, '#ffffff', false).setOrigin(0, 0.5);
-      text(this, GAME_W - 80, 432 + i * 36, b, 22, '#ffe066').setOrigin(1, 0.5);
+      label(this, 72, y + 26 + i * 28, a, 16, C.ink, 800).setOrigin(0, 0.5);
+      label(this, GAME_W - 72, y + 26 + i * 28, b, 16, '#b45309', 900).setOrigin(1, 0.5);
     });
-    text(this, 80, 610, 'TOTAL', 28).setOrigin(0, 0.5);
-    const totalText = text(this, GAME_W - 80, 610, '🪙 0', 30, '#ffe066').setOrigin(1, 0.5);
+    const ty = y + ch - 30;
+    label(this, 72, ty, 'TOTAL', 19, C.ink, 900).setOrigin(0, 0.5);
+    const totalText = label(this, GAME_W - 72, ty, '🪙 0', 21, C.indigo, 900).setOrigin(1, 0.5);
     this.tweens.addCounter({
       from: 0,
       to: total,
@@ -109,40 +115,43 @@ export class ResultScene extends Phaser.Scene {
         totalText.setText(`🪙 ${v}`);
       },
     });
+    y += ch + 18;
 
-    const notes: [string, string][] = [];
+    const notes: string[] = [];
     const lightNow = r.endless ? prevBest < ENDLESS_DARK_M && r.depth >= ENDLESS_DARK_M : unlockedNew && save.unlocked === LIGHT_UNLOCK_LEVEL;
     if (unlockedNew) {
       const nl = LEVELS[save.unlocked];
-      const newOcean = nl.local === 0;
-      notes.push([newOcean ? `🌊 ¡Nuevo océano: ${OCEANS[nl.ocean].icon} ${OCEANS[nl.ocean].name}!` : `🔓 Nuevo nivel: ${nl.name}`, '#7dffb0']);
+      notes.push(nl.local === 0 ? `🌊 ¡Nuevo océano: ${OCEANS[nl.ocean].name}!` : `🔓 Nuevo nivel: ${nl.name}`);
     }
-    if (lightNow) notes.push(['🔦 ¡Linterna desbloqueada en el taller!', '#ffe066']);
+    if (lightNow) notes.push('🔦 ¡Linterna desbloqueada en el taller!');
     for (const id of r.relics) {
       const info = relicInfo(id);
       const kept = r.endless || r.reachedGoal;
-      notes.push([`${info.col.icon} ${info.name}${!newItems.includes(id) ? ' (repetida)' : kept ? ' · ¡añadida a la colección!' : ' · llega a la meta para guardarla'}`, kept ? '#fff3b0' : '#ffb0b0']);
+      notes.push(`${info.col.icon} ${info.name}${!newItems.includes(id) ? ' (repetida)' : kept ? ' · ¡a la colección!' : ' · llega a la meta para guardarla'}`);
     }
-    if (r.newSeen > 0) notes.push([`📖 ${r.newSeen} criatura${r.newSeen > 1 ? 's' : ''} nueva${r.newSeen > 1 ? 's' : ''} en el bestiario`, '#bfe9ff']);
-    if (!notes.length && r.reason === 'oxygen') notes.push(['Mejora tu equipo en el taller y vuelve a intentarlo', '#bfe9ff']);
-    notes.slice(0, 3).forEach(([t, c], i) => text(this, GAME_W / 2, 678 + i * 30, t, 17, c, false));
-    // Logros nuevos: cartel que baja desde arriba
-    freshAch.forEach((a, i) => {
-      const y = 46;
-      const c = this.add.container(GAME_W / 2, -60).setDepth(50);
-      const g = this.add.graphics();
-      g.fillStyle(0x1a1030, 0.95);
-      g.fillRoundedRect(-230, -32, 460, 64, 18);
-      g.lineStyle(3, 0xffd23f, 1);
-      g.strokeRoundedRect(-230, -32, 460, 64, 18);
-      c.add([g, text(this, -196, 0, a.icon, 30, '#ffffff', false), text(this, 20, -11, `🏆 Logro: ${a.name}`, 19, '#ffd23f').setOrigin(0.5), text(this, 20, 13, 'Recoge la recompensa en Logros', 14, '#cfefff', false).setOrigin(0.5)]);
-      this.tweens.add({ targets: c, y, delay: 800 + i * 2600, duration: 450, ease: 'Back.Out', hold: 1800, yoyo: true, onStart: () => audio.gold() });
-    });
+    if (r.newSeen > 0) notes.push(`📖 ${r.newSeen} criatura${r.newSeen > 1 ? 's' : ''} nueva${r.newSeen > 1 ? 's' : ''} en el bestiario`);
+    if (!notes.length && r.reason === 'oxygen') notes.push('Mejora tu equipo en el taller y vuelve a intentarlo');
+    notes.slice(0, 3).forEach((t, i) => label(this, GAME_W / 2, y + i * 22, t, 13, '#ffffff', 800));
 
-    button(this, GAME_W / 2 - 128, 790, 220, 72, '🔧 Taller', 0x2ecc71, () => this.scene.start('Upgrades'), 24);
-    button(this, GAME_W / 2 + 118, 790, 240, 72, unlockedNew ? 'Siguiente ▶' : 'Reintentar', 0xff7a2f, () =>
-      this.scene.start('Dive', { level: save.level }), 24);
-    button(this, GAME_W / 2, 885, 220, 60, '🏠 Menú', 0x3a6a9a, () => this.scene.start('Shop'), 22);
+    // Botones dentro de la tarjeta
+    const next = unlockedNew ? 'Siguiente nivel  →' : r.endless ? 'Bucear otra vez  →' : 'Reintentar  ↻';
+    pill(this, GAME_W / 2, top + H - 128, GAME_W - 100, 52, '🔧 Ir al taller', () => this.scene.start('Upgrades'), { outline: 0xffffff, color: '#ffffff', size: 18 });
+    pill(this, GAME_W / 2, top + H - 62, GAME_W - 100, 60, next, () => this.scene.start('Dive', { level: r.endless ? 0 : save.level }), { color: win ? '#065f46' : r.endless ? '#6d28d9' : '#991b1b', size: 19 });
+    pill(this, GAME_W / 2, top + H + 50, 220, 50, '🏠 Menú', () => this.scene.start('Shop'), { fill: C.soft, color: C.ink, size: 17 });
+
+    // Logros nuevos: cartel oscuro que baja desde arriba
+    freshAch.forEach((a, i) => {
+      const c = this.add.container(GAME_W / 2, -60).setDepth(50);
+      const t1 = label(this, 22, -10, `🏆 Logro: ${a.name}`, 17, '#fde047', 900);
+      const t2 = label(this, 22, 13, 'Recoge la recompensa en el Álbum', 13, '#e5e7eb', 700);
+      const w = Math.max(320, t1.width + 110);
+      const g = this.add.graphics();
+      g.fillStyle(0x111827, 0.96);
+      g.fillRoundedRect(-w / 2, -32, w, 64, 32);
+      c.add([g, label(this, -w / 2 + 36, 0, a.icon, 26, '#ffffff', 800), t1, t2]);
+      this.tweens.add({ targets: c, y: 50, delay: 800 + i * 2600, duration: 450, ease: 'Back.Out', hold: 1800, yoyo: true, onStart: () => audio.gold() });
+    });
+    void GAME_H;
     void LEVELS_PER_OCEAN;
   }
 }

@@ -42,9 +42,22 @@ Cada océano tiene su paleta, peces, enemigos, armas y peligros. El nivel 12 de 
 - **Música por océano** (escala, ritmo y timbre propios; cantos de ballena en el abismo) y **música de jefe**
   con batería mientras luchas contra él.
 
+### Interfaz
+Los menús siguen el estilo de las otras apps del estudio: fondo blanco, cabecera con monedas y ajustes,
+letra Nunito muy gruesa, tarjetas grandes con degradado y círculos decorativos, botones en píldora y
+modales oscuros con borde brillante (pausa y resultados). El inicio tiene la tarjeta del modo elegido
+(Océanos o Infinito) y accesos a Taller, Armería, Álbum y Bestiario; la selección de niveles va en su
+propia pantalla.
+
 ### Taller visual
-El taller muestra el barco con su lanzador y al buceador con su equipo: más botellas con el oxígeno,
-armadura, linterna, red más grande, dron… Cada mejora tiene **etapas cada 10 niveles** (p. ej. Neopreno básico →
+El taller muestra el barco con su lanzador y **el mismo buceador 3D del juego** girando como en un
+expositor, con el equipo que llevará al bucear. Cada etapa cambia piezas de verdad, no solo el color:
+- **Traje:** rayas de competición → cresta hidrodinámica → líneas que brillan → hombreras de titanio → propulsores → acabado dorado.
+- **Oxígeno:** botella pequeña → grande → doble → rebreather con tubos → triple de carbono → branquias brillantes → cúpula de cristal.
+- **Linterna:** foco de casco → foco doble (y el haz se vuelve más blanco y amplio).
+- **Armadura:** chaleco de cuero → placas de coral → coraza de titanio con rejilla en el visor.
+- **Red:** aro fino → con flotadores → malla → anillo magnético con chispas → red gigante dorada.
+- **Dron:** básico → explorador (antena, cámara y dos hélices) → guardián (con anillo escudo). Cada mejora tiene **etapas cada 10 niveles** (p. ej. Neopreno básico →
 Traje de competición, o Trampolín → Tirachinas → Catapulta → Cañón) con una barra de 10 casillas hasta la
 siguiente. Al cambiar de etapa, el objeto crece, gira, destella y se transforma en el nuevo.
 

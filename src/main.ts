@@ -8,6 +8,7 @@ import { ResultScene } from './scenes/ResultScene';
 import { ShopScene } from './scenes/ShopScene';
 import { UpgradeScene } from './scenes/UpgradeScene';
 import { AlbumScene } from './scenes/AlbumScene';
+import { LevelsScene } from './scenes/LevelsScene';
 import { ArmoryScene } from './scenes/ArmoryScene';
 
 // Lienzo y contexto propios: WebGL2 con búfer de profundidad, para que Three.js
@@ -23,27 +24,35 @@ const context = canvas.getContext('webgl2', {
   powerPreference: 'high-performance',
 });
 
-const game = new Phaser.Game({
-  type: Phaser.WEBGL,
-  canvas,
-  context: context as unknown as CanvasRenderingContext2D,
-  render: { antialias: true },
-  parent: 'game',
-  width: GAME_W * RES,
-  height: GAME_H * RES,
-  backgroundColor: '#04122b',
-  scale: {
-    mode: Phaser.Scale.FIT,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
-  },
-  input: { activePointers: 2 },
-  scene: [BootScene, ShopScene, UpgradeScene, ArmoryScene, AlbumScene, DiveScene, ResultScene],
-});
+void (async () => {
+// Espera a la fuente de la interfaz (con límite, por si no hay conexión)
+  await Promise.race([
+    Promise.all(['600', '700', '800', '900'].map((w) => document.fonts.load(`${w} 20px Nunito`))).catch(() => undefined),
+    new Promise((r) => setTimeout(r, 2500)),
+  ]);
 
-// El navegador solo deja sonar el audio tras un gesto del usuario.
-audio.setMuted(getSave().muted);
-window.addEventListener('pointerdown', () => audio.unlock());
-window.addEventListener('keydown', () => audio.unlock());
+  const game = new Phaser.Game({
+    type: Phaser.WEBGL,
+    canvas,
+    context: context as unknown as CanvasRenderingContext2D,
+    render: { antialias: true },
+    parent: 'game',
+    width: GAME_W * RES,
+    height: GAME_H * RES,
+    backgroundColor: '#ffffff',
+    scale: {
+      mode: Phaser.Scale.FIT,
+      autoCenter: Phaser.Scale.CENTER_BOTH,
+    },
+    input: { activePointers: 2 },
+    scene: [BootScene, ShopScene, LevelsScene, UpgradeScene, ArmoryScene, AlbumScene, DiveScene, ResultScene],
+  });
 
-// Acceso para depurar desde la consola del navegador.
-(window as unknown as { __game: Phaser.Game }).__game = game;
+  // El navegador solo deja sonar el audio tras un gesto del usuario.
+  audio.setMuted(getSave().muted);
+  window.addEventListener('pointerdown', () => audio.unlock());
+  window.addEventListener('keydown', () => audio.unlock());
+
+  // Acceso para depurar desde la consola del navegador.
+  (window as unknown as { __game: Phaser.Game }).__game = game;
+})();

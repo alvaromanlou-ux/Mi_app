@@ -750,17 +750,24 @@ export function makeFishSquid(def: FishDef): Model3D {
   return new CephalopodModel(def.len, def.h, def.top, def.belly, true);
 }
 
-/** Dron compañero: cuerpo redondo, cúpula, foco y hélice. */
-export function makeDroneModel(): { obj: THREE.Group; prop: THREE.Mesh; lamp: THREE.MeshToonMaterial } {
+/** Dron compañero: básico (una hélice), explorador (antena, cámara y dos hélices) o guardián (más grande, con anillo escudo y cañones). */
+export function makeDroneModel(tier = 0): { obj: THREE.Group; prop: THREE.Mesh; top: THREE.Mesh | null; lamp: THREE.MeshToonMaterial; ring: THREE.Mesh | null } {
   const obj = new THREE.Group();
-  const body = new THREE.Mesh(
-    merge([
-      sphereGeo(9, 0xffb03a, [0, 0, 0], 2),
-      sphereGeo(6, 0x9fe8ff, [0, 5, 0], 2),
-      cylGeo(2.2, 2.2, 8, 0x4a5058, [-10, 0, 0]),
-    ]),
-    vcMat(),
-  );
+  const bodyCol = [0xffb03a, 0x3ab0ff, 0xb070ff][Math.min(2, tier)];
+  const parts = [
+    sphereGeo(9, bodyCol, [0, 0, 0], 2),
+    sphereGeo(6, 0x9fe8ff, [0, 5, 0], 2),
+    cylGeo(2.2, 2.2, 8, 0x4a5058, [-10, 0, 0]),
+  ];
+  if (tier >= 1) {
+    parts.push(cylGeo(0.6, 0.6, 10, 0x2a2e34, [-2, 12, 0], 0));
+    parts.push(sphereGeo(1.6, 0xff4040, [-2, 17, 0], 1));
+    parts.push(cylGeo(2.4, 2.4, 5, 0x2a2e34, [7, -6, 0]));
+  }
+  if (tier >= 2) {
+    for (const z of [6, -6]) parts.push(cylGeo(1.4, 1.4, 12, 0x3a3e46, [6, -2, z]));
+  }
+  const body = new THREE.Mesh(merge(parts), vcMat());
   addRim(body.material as THREE.MeshToonMaterial, undefined, 'drone');
   obj.add(body);
   const lampMat = vcMat({ emissive: new THREE.Color(0xfff0a0), emissiveIntensity: 1 });
@@ -773,7 +780,26 @@ export function makeDroneModel(): { obj: THREE.Group; prop: THREE.Mesh; lamp: TH
   const prop = new THREE.Mesh(blade.toNonIndexed(), vcMat());
   prop.position.set(-14, 0, 0);
   obj.add(prop);
+  let top: THREE.Mesh | null = null;
+  if (tier >= 1) {
+    // Segunda hélice, encima, girando en horizontal
+    top = new THREE.Mesh(blade.toNonIndexed(), vcMat());
+    top.rotation.x = Math.PI / 2;
+    const hub = new THREE.Group();
+    hub.position.set(-2, 11, 0);
+    hub.add(top);
+    obj.add(hub);
+    top = hub as unknown as THREE.Mesh;
+  }
+  let ring: THREE.Mesh | null = null;
+  if (tier >= 2) {
+    ring = new THREE.Mesh(
+      new THREE.TorusGeometry(16, 1, 6, 24),
+      new THREE.MeshToonMaterial({ color: 0xc8a0ff, gradientMap: toonGradient(), emissive: 0x8a4aff, emissiveIntensity: 0.8, transparent: true, opacity: 0.8 }),
+    );
+    obj.add(ring);
+  }
   obj.traverse((o) => (o.frustumCulled = false));
-  obj.scale.setScalar(1.6);
-  return { obj, prop, lamp: lampMat };
+  obj.scale.setScalar(1.5 + tier * 0.15);
+  return { obj, prop, top, lamp: lampMat, ring };
 }
