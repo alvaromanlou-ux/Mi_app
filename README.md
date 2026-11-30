@@ -82,14 +82,19 @@ lanza rayos que aturden al enemigo más próximo.
   las monedas de los logros van al modo en el que los recoges.
 
 ### Jefe de arena: Colmillo (prueba)
-En el nivel 12 del Mar Turquesa, al llegar al fondo hay una **puerta**. Al cruzarla empieza la batalla en una
-arena de arrecife con rocas de coral, y se lucha con un arma especial: el **arpón de cadena** (botón ⚓).
-- Pulsa ⚓ para engancharte a la roca hacia la que apuntas y salir disparado (sirve para esquivar).
-- Colmillo ruge, marca una línea roja y embiste. Si choca contra una roca queda **aturdido** y sus agallas
-  brillan: pulsa ⚓ cerca para arponearlas.
-- Tres fases: en la 2 encadena embestidas y llama a sus rémoras; en la 3 es más rápido y las rocas se rompen.
-- El traje, la armadura y el oxígeno siguen contando. Van saliendo burbujas de aire.
-- Si te quedas sin oxígeno, reintentas desde la puerta con la botella llena, sin repetir el nivel.
+En el nivel 12 del Mar Turquesa, al fondo hay una **puerta tallada en la roca**, con una mandíbula de tiburón,
+cadenas y un cartel de **«PELIGRO · TIBURONES»**. Al cruzarla:
+- **Antesala:** un pedestal con el **arpón de cadena**. Al cogerlo solo se explica qué hace el arma
+  (se engancha al coral al que apuntas y tira de ti; su punta se clava en lo que encuentra). Qué hacer con
+  ella contra Colmillo lo descubre el jugador. Después se abre la reja y Colmillo se presenta.
+- **Guarida:** una sala grande (unas 3 × 1,6 pantallas) con cámara que te sigue, corales que salen del suelo
+  y cuelgan del techo, respiraderos con burbujas de aire y una flecha que indica dónde está Colmillo si no lo ves.
+- **Corales:** ramas blandas (a las que también se engancha la cadena) que Colmillo atraviesa y rompe al
+  embestir, y un **núcleo de roca dura** gris incrustado en cada uno.
+- **Colmillo** te busca por la sala, ronda a tu alrededor, marca una línea roja y embiste. Si te pierde de vista
+  (solo le tapan la roca y los núcleos), va adonde te vio y olfatea alrededor.
+- Tres fases (embestidas encadenadas y rémoras que te delatan; luego los núcleos se agrietan y se rompen).
+- Si te quedas sin oxígeno, reintentas desde la puerta con la botella llena.
 
 ### Peligros y enemigos especiales
 - **Remolinos:** arrastran en espiral hacia el centro; hay que nadar con fuerza para salir.

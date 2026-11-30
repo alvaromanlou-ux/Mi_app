@@ -677,24 +677,91 @@ export class DiveScene extends Phaser.Scene {
     g.fillStyle(0xd8b86a);
     g.fillEllipse(gx, gy + 26, 300, 40);
     if (this.arena()) {
-      // Puerta de piedra con dientes de tiburón: tras ella espera el jefe
-      g.fillStyle(0x5e3f62);
-      g.fillRoundedRect(gx - 62, gy - 128, 124, 150, { tl: 62, tr: 62, bl: 6, br: 6 });
-      g.fillStyle(0x9a6f96);
-      g.fillRoundedRect(gx - 52, gy - 118, 104, 140, { tl: 52, tr: 52, bl: 4, br: 4 });
-      g.fillStyle(0x0a1a2a);
-      g.fillRoundedRect(gx - 38, gy - 100, 76, 122, { tl: 38, tr: 38, bl: 0, br: 0 });
-      g.fillStyle(0xf4f1e8);
-      for (let k = 0; k < 5; k++) g.fillTriangle(gx - 34 + k * 15, gy - 64, gx - 22 + k * 15, gy - 64, gx - 28 + k * 15, gy - 46);
-      g.fillStyle(0xff4d4d, 0.8);
-      g.fillCircle(gx - 14, gy - 82, 4);
-      g.fillCircle(gx + 14, gy - 82, 4);
-      text(this, gx, gy - 150, '👑 COLMILLO', 22, '#ffb03a').setDepth(92);
-      text(this, gx, gy - 176, `META ${this.level.goalM} m`, 18, '#ffe066').setDepth(92);
+      this.drawArenaDoor(g, gx, gy);
       return;
     }
     drawChest(g, gx, gy, 0, 0);
     text(this, gx, gy - 70, `META ${this.level.goalM} m`, 24, '#ffe066').setDepth(92);
+  }
+
+  /** Puerta del jefe: tallada en una mole de roca del mismo color que la cueva, con un cartel de peligro. */
+  private drawArenaDoor(g: Phaser.GameObjects.Graphics, gx: number, gy: number): void {
+    const bm = this.level.biome;
+    const base = gy + 22;
+    const P = (x: number, y: number) => new Phaser.Geom.Point(gx + x, base + y);
+    // Mole de roca que sale del suelo
+    g.fillStyle(bm.rockDark);
+    g.fillPoints([P(-170, 6), P(-150, -90), P(-120, -170), P(-70, -230), P(-10, -250), P(60, -236), P(115, -190), P(150, -110), P(172, 6)], true);
+    g.fillStyle(bm.rock);
+    g.fillPoints([P(-150, 4), P(-132, -86), P(-104, -160), P(-60, -214), P(-6, -232), P(54, -220), P(102, -178), P(134, -104), P(152, 4)], true);
+    g.fillStyle(bm.rockLight, 0.45);
+    g.fillPoints([P(-104, -160), P(-60, -214), P(-6, -232), P(-20, -200), P(-70, -170)], true);
+    // Arco tallado
+    g.fillStyle(bm.rockDark);
+    g.fillRoundedRect(gx - 74, base - 196, 148, 196, { tl: 74, tr: 74, bl: 0, br: 0 });
+    // Oscuridad del interior, cada vez más profunda
+    [0x1a2a3a, 0x101c28, 0x08101a, 0x03070c].forEach((c, i) => {
+      g.fillStyle(c);
+      const w = 128 - i * 18;
+      g.fillRoundedRect(gx - w / 2, base - 182 + i * 14, w, 182 - i * 14, { tl: w / 2, tr: w / 2, bl: 0, br: 0 });
+    });
+    // Ojos que brillan al fondo
+    g.fillStyle(0xff3b3b, 0.9);
+    g.fillEllipse(gx - 16, base - 96, 9, 5);
+    g.fillEllipse(gx + 16, base - 96, 9, 5);
+    g.fillStyle(0xff3b3b, 0.25);
+    g.fillCircle(gx - 16, base - 96, 10);
+    g.fillCircle(gx + 16, base - 96, 10);
+    // Mandíbula de tiburón tallada alrededor del arco
+    g.fillStyle(0xeee6d2);
+    for (let k = 0; k < 9; k++) {
+      const a = Math.PI + (k / 8) * Math.PI;
+      const x = gx + Math.cos(a) * 66;
+      const y = base - 122 + Math.sin(a) * 66;
+      const nx = Math.cos(a);
+      const ny = Math.sin(a);
+      g.fillTriangle(x - ny * 7, y + nx * 7, x + ny * 7, y - nx * 7, x - nx * 18, y - ny * 18);
+    }
+    for (let k = 0; k < 5; k++) g.fillTriangle(gx - 60 + k * 30, base, gx - 44 + k * 30, base, gx - 52 + k * 30, base - 20);
+    // Cadenas colgando a los lados
+    g.lineStyle(2.5, 0x6a6a70, 1);
+    for (const sx of [-82, 82]) for (let y = base - 190; y < base - 70; y += 9) g.strokeEllipse(gx + sx + Math.sin(y * 0.1) * 2, y, 6, 9);
+    // Algas
+    g.lineStyle(5, 0x3f9a4a, 0.9);
+    for (const [sx, h] of [[-140, 110], [-124, 80], [128, 120], [146, 70]] as [number, number][]) {
+      g.beginPath();
+      g.moveTo(gx + sx, base);
+      for (let y = 0; y <= h; y += 10) g.lineTo(gx + sx + Math.sin(y * 0.08 + sx) * 8, base - y);
+      g.strokePath();
+    }
+    // Huesos en la arena
+    g.fillStyle(0xeee6d2);
+    for (const [bx, r] of [[-110, 0.3], [96, -0.5], [-30, 0.1]] as [number, number][]) {
+      g.fillRoundedRect(gx + bx - 12, base + 4 + r * 4, 24, 5, 2);
+      g.fillCircle(gx + bx - 12, base + 6, 3.5);
+      g.fillCircle(gx + bx + 12, base + 6, 3.5);
+    }
+    // Cartel de peligro en un poste de madera
+    const sx = gx - 230;
+    g.fillStyle(0x6d4c2a);
+    g.fillRect(sx - 4, base - 120, 8, 124);
+    g.fillStyle(0x8e6b3e);
+    g.fillRoundedRect(sx - 62, base - 160, 124, 70, 6);
+    g.lineStyle(3, 0x5a3a1a);
+    g.strokeRoundedRect(sx - 62, base - 160, 124, 70, 6);
+    g.fillStyle(0xffd23f);
+    g.fillTriangle(sx - 46, base - 104, sx - 30, base - 136, sx - 14, base - 104);
+    g.fillStyle(0x1a1a1a);
+    g.fillRect(sx - 31.5, base - 128, 3, 14);
+    g.fillCircle(sx - 30, base - 109, 2);
+    // Silueta de tiburón en el cartel
+    g.fillStyle(0x1a1a1a);
+    g.fillEllipse(sx + 22, base - 120, 46, 14);
+    g.fillTriangle(sx + 16, base - 126, sx + 24, base - 142, sx + 30, base - 126);
+    g.fillTriangle(sx - 2, base - 120, sx - 12, base - 130, sx - 12, base - 110);
+    text(this, sx, base - 150, 'PELIGRO', 13, '#ffd23f').setDepth(3).setRotation(-0.04);
+    text(this, sx + 6, base - 98, 'TIBURONES', 11, '#f4e0b0', false).setDepth(3).setRotation(-0.04);
+    text(this, gx, base - 270, `META ${this.level.goalM} m`, 18, '#ffe066').setDepth(92);
   }
 
   /** Cruza la puerta: empieza la batalla en la arena, con lo conseguido hasta aquí. */
