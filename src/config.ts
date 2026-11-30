@@ -559,7 +559,7 @@ function buildLevels(): LevelDef[] {
         index: g,
         ocean: o,
         local: i,
-        name: boss ? `${biome.name}: ${ENEMIES[boss].name}` : `${biome.name} ${SUFFIX[i]}`,
+        name: g === 11 ? `${biome.name}: Colmillo` : g === 23 ? `${biome.name}: Fronda` : boss ? `${biome.name}: ${ENEMIES[boss].name}` : `${biome.name} ${SUFFIX[i]}`,
         biome,
         goalM,
         worldW: Math.round(900 + d * 800),
@@ -715,7 +715,7 @@ export function bandAt(level: LevelDef, y: number): Band | null {
 export const GUARDIANS: Record<number, EnemyKind> = { 3: 'blueRing', 7: 'mantis', 15: 'otter', 19: 'inkOcto' };
 
 /** Niveles cuyo jefe final se pelea en una arena propia tras una puerta (índice global → jefe). */
-export const ARENA_BOSS: Record<number, 'colmillo'> = { 11: 'colmillo' };
+export const ARENA_BOSS: Record<number, 'colmillo' | 'dragon'> = { 11: 'colmillo', 23: 'dragon' };
 
 /** Nombre épico de cada jefe para su presentación. */
 export const BOSS_TITLES: Partial<Record<EnemyKind, [string, string]>> = {

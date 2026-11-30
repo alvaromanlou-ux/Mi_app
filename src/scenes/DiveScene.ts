@@ -681,7 +681,7 @@ export class DiveScene extends Phaser.Scene {
   }
 
   /** Jefe de arena de este nivel, si lo tiene. */
-  private arena(): 'colmillo' | undefined {
+  private arena(): 'colmillo' | 'dragon' | undefined {
     return this.endless ? undefined : ARENA_BOSS[this.levelIdx];
   }
 
@@ -729,8 +729,24 @@ export class DiveScene extends Phaser.Scene {
     g.fillStyle(0xff3b3b, 0.25);
     g.fillCircle(gx - 16, base - 96, 10);
     g.fillCircle(gx + 16, base - 96, 10);
+    const dragon = this.arena() === 'dragon';
+    if (dragon) {
+      // Frondas de algas cubriendo el arco
+      for (let k = 0; k < 14; k++) {
+        const a = Math.PI + (k / 13) * Math.PI;
+        const x = gx + Math.cos(a) * 70;
+        const y = base - 122 + Math.sin(a) * 70;
+        g.fillStyle([0x9cbf3a, 0x6a9a2a, 0xc7c24a][k % 3]);
+        g.fillEllipse(x, y, 26, 11);
+      }
+      for (let k = 0; k < 7; k++) {
+        g.lineStyle(4, [0x6a9a2a, 0x9cbf3a][k % 2], 1);
+        g.lineBetween(gx - 60 + k * 20, base - 186 + (k % 2) * 8, gx - 58 + k * 20 + Math.sin(k) * 6, base - 130 + (k % 3) * 10);
+      }
+    }
     // Mandíbula de tiburón tallada alrededor del arco
     g.fillStyle(0xeee6d2);
+    if (!dragon) {
     for (let k = 0; k < 9; k++) {
       const a = Math.PI + (k / 8) * Math.PI;
       const x = gx + Math.cos(a) * 66;
@@ -740,6 +756,7 @@ export class DiveScene extends Phaser.Scene {
       g.fillTriangle(x - ny * 7, y + nx * 7, x + ny * 7, y - nx * 7, x - nx * 18, y - ny * 18);
     }
     for (let k = 0; k < 5; k++) g.fillTriangle(gx - 60 + k * 30, base, gx - 44 + k * 30, base, gx - 52 + k * 30, base - 20);
+    }
     // Cadenas colgando a los lados
     g.lineStyle(2.5, 0x6a6a70, 1);
     for (const sx of [-82, 82]) for (let y = base - 190; y < base - 70; y += 9) g.strokeEllipse(gx + sx + Math.sin(y * 0.1) * 2, y, 6, 9);
@@ -771,13 +788,23 @@ export class DiveScene extends Phaser.Scene {
     g.fillStyle(0x1a1a1a);
     g.fillRect(sx - 31.5, base - 128, 3, 14);
     g.fillCircle(sx - 30, base - 109, 2);
-    // Silueta de tiburón en el cartel
     g.fillStyle(0x1a1a1a);
-    g.fillEllipse(sx + 22, base - 120, 46, 14);
-    g.fillTriangle(sx + 16, base - 126, sx + 24, base - 142, sx + 30, base - 126);
-    g.fillTriangle(sx - 2, base - 120, sx - 12, base - 130, sx - 12, base - 110);
-    text(this, sx, base - 150, 'PELIGRO', 13, '#ffd23f').setDepth(3).setRotation(-0.04);
-    text(this, sx + 6, base - 98, 'TIBURONES', 11, '#f4e0b0', false).setDepth(3).setRotation(-0.04);
+    if (dragon) {
+      // Alga con ojos en el cartel
+      g.fillEllipse(sx + 22, base - 120, 14, 34);
+      g.fillEllipse(sx + 10, base - 124, 16, 8);
+      g.fillEllipse(sx + 34, base - 116, 16, 8);
+      g.fillStyle(0xffd23f);
+      g.fillCircle(sx + 19, base - 128, 2);
+      g.fillCircle(sx + 25, base - 128, 2);
+    } else {
+      // Silueta de tiburón en el cartel
+      g.fillEllipse(sx + 22, base - 120, 46, 14);
+      g.fillTriangle(sx + 16, base - 126, sx + 24, base - 142, sx + 30, base - 126);
+      g.fillTriangle(sx - 2, base - 120, sx - 12, base - 130, sx - 12, base - 110);
+    }
+    text(this, sx, base - 150, dragon ? 'CUIDADO' : 'PELIGRO', 13, '#ffd23f').setDepth(3).setRotation(-0.04);
+    text(this, sx + 6, base - 98, dragon ? 'ALGAS VIVAS' : 'TIBURONES', 11, '#f4e0b0', false).setDepth(3).setRotation(-0.04);
     text(this, gx, base - 270, `META ${this.level.goalM} m`, 18, '#ffe066').setDepth(92);
   }
 
@@ -805,7 +832,7 @@ export class DiveScene extends Phaser.Scene {
       newSeen: this.newSeen,
     };
     this.cameras.main.fadeOut(500, 0, 0, 0);
-    this.time.delayedCall(550, () => this.scene.start('Arena', { carry }));
+    this.time.delayedCall(550, () => this.scene.start(this.arena() === 'dragon' ? 'DragonArena' : 'Arena', { carry }));
   }
 
   private launcherHeight(): number {

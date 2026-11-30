@@ -81,6 +81,16 @@ lanza rayos que aturden al enemigo más próximo.
   (trajes, cascos y aletas). Estrellas, colecciones, bestiario y aspectos se comparten entre los dos modos;
   las monedas de los logros van al modo en el que los recoges.
 
+### Progresión y retos de los niveles
+- **Mejoras más caras y graduales:** cada nivel cuesta más que el anterior (crecimiento del 14–22 % por nivel)
+  y el traje da 0,2 m/s por nivel (antes 0,3). Las armas de la armería también cuestan más.
+- **Retos en los niveles normales** (los de guardián y jefe no llevan, ahí el reto es el jefe):
+  - **Muralla de corriente** antes de la meta: corriente hacia arriba de lado a lado que pide la velocidad de
+    traje esperada para ese nivel (se indica en metros por segundo). El acelerón ayuda, pero no basta.
+  - **Remolinos** cerrando el camino hacia la meta.
+  - **Guardia de élite:** el enemigo más duro del océano, más grande, con brillo dorado y mucha más vida.
+  - **Laberinto:** más callejones y grietas, y la meta más escondida.
+
 ### Guardianes y zona final tranquila
 - En los niveles **4 y 8 del Mar Turquesa** un **guardián** espera junto a la meta y la cierra hasta derrotarlo
   (con su presentación y barra de vida). Son del tamaño del buceador, más o menos:
@@ -88,6 +98,11 @@ lanza rayos que aturden al enemigo más próximo.
     que quitan oxígeno si te quedas dentro y se vuelve **invisible** unos segundos (el sonar lo delata).
   - **Puñotrueno, el camarón mantis:** si se te acerca, recoge los mazos y suelta un **puñetazo con muchísimo
     empuje**; si te estampa contra la roca, pierdes más oxígeno.
+- **Océano Esmeralda:**
+  - **Guijarro, la nutria lanzapiedras** (nivel 4): se mantiene a distancia y te lanza piedras en parábola;
+    tras tres lanzamientos baja al fondo a por más, y ahí es lenta y recibe más daño.
+  - **Tintaoscura, el pulpo del kelp** (nivel 8): ataca con un tentáculo de largo alcance y suelta nubes de
+    tinta; si entras en una, te quedas casi a ciegas unos segundos.
 - **Cerca del fondo** de cada nivel ya no aparecen criaturas hostiles nuevas (ni medusas), para que el final
   sea casi siempre un uno contra uno. Lo que ya te venía persiguiendo sigue haciéndolo.
 
@@ -105,6 +120,16 @@ cadenas y un cartel de **«PELIGRO · TIBURONES»**. Al cruzarla:
   (solo le tapan la roca y los núcleos), va adonde te vio y olfatea alrededor.
 - Tres fases (embestidas encadenadas y rémoras que te delatan; luego los núcleos se agrietan y se rompen).
 - Si te quedas sin oxígeno, reintentas desde la puerta con la botella llena.
+
+### Jefe de arena: Fronda, el dragón de las algas
+Nivel 12 del Océano Esmeralda. Puerta cubierta de algas con un cartel de **«CUIDADO · ALGAS VIVAS»**.
+- **Arma:** **red lastrada** (🕸️). Se dirige sola a lo que tengas a la vista; lo que atrapa queda enredado
+  unos segundos y no puede escapar. También revienta burbujas.
+- **Guarida:** bosque de kelp con campos de algas en la arena. Fronda se esconde entre ellas y **solo se le ve,
+  y se le puede dar, mientras ataca**. Antes de salir, las algas se agitan.
+- **Ataques:** si estás cerca de unas algas, sale disparado y da un **coletazo** que te lanza contra la roca;
+  si estás lejos, asoma y **escupe burbujas** que te persiguen.
+- Tres fases: en la 2 otras algas se agitan para despistar; en la 3 escupe más burbujas y se esconde menos.
 
 ### Peligros y enemigos especiales
 - **Remolinos:** arrastran en espiral hacia el centro; hay que nadar con fuerza para salir.

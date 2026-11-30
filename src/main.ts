@@ -9,6 +9,7 @@ import { ShopScene } from './scenes/ShopScene';
 import { UpgradeScene } from './scenes/UpgradeScene';
 import { AlbumScene } from './scenes/AlbumScene';
 import { ArenaScene } from './scenes/ArenaScene';
+import { DragonArenaScene } from './scenes/DragonArenaScene';
 import { ArmoryScene } from './scenes/ArmoryScene';
 
 // Lienzo y contexto propios: WebGL2 con búfer de profundidad, para que Three.js
@@ -45,7 +46,7 @@ void (async () => {
       autoCenter: Phaser.Scale.CENTER_BOTH,
     },
     input: { activePointers: 2 },
-    scene: [BootScene, ShopScene, UpgradeScene, ArmoryScene, AlbumScene, DiveScene, ArenaScene, ResultScene],
+    scene: [BootScene, ShopScene, UpgradeScene, ArmoryScene, AlbumScene, DiveScene, ArenaScene, DragonArenaScene, ResultScene],
   });
 
   // El navegador solo deja sonar el audio tras un gesto del usuario.

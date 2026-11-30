@@ -413,6 +413,118 @@ class CrabModel implements Model3D {
   }
 }
 
+// ------------------------------------------------------ dragón de mar foliáceo
+
+/** Dragón de mar foliáceo: cuerpo fino, hocico en tubo, cola enroscada y frondas de hojas que se mecen. */
+export class SeaDragonModel implements Model3D {
+  readonly obj = new THREE.Group();
+  private body = new THREE.Group();
+  private leaves: { m: THREE.Mesh; base: number; ph: number }[] = [];
+  private tail: THREE.Group[] = [];
+  private mats: THREE.Material[] = [];
+  private face = 0;
+  private tilt = 0;
+  constructor(len = 110) {
+    const L = len;
+    const H = L * 0.16;
+    const mat = (c: number) => {
+      const x = new THREE.MeshToonMaterial({ color: c, gradientMap: toonGradient() });
+      addRim(x, undefined, 'seadragon');
+      this.mats.push(x);
+      return x;
+    };
+    const gold = mat(0xd9a92a);
+    const band = mat(0x8a5a1a);
+    const leafA = new THREE.MeshToonMaterial({ color: 0xa8c43a, gradientMap: toonGradient(), side: THREE.DoubleSide });
+    const leafB = new THREE.MeshToonMaterial({ color: 0xd4c24a, gradientMap: toonGradient(), side: THREE.DoubleSide });
+    this.mats.push(leafA, leafB);
+    this.obj.add(this.body);
+    // Cuerpo: tronco con bandas
+    for (let k = 0; k < 7; k++) {
+      const t = k / 6;
+      const r = H * (0.55 + Math.sin(t * Math.PI) * 0.45);
+      const m = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), k % 2 ? band : gold);
+      m.scale.set(L * 0.06, r, r * 0.8);
+      m.position.set(L * (0.25 - t * 0.42), Math.sin(t * Math.PI) * H * 0.4, 0);
+      this.body.add(m);
+    }
+    // Cabeza y hocico largo en tubo
+    const head = new THREE.Mesh(new THREE.SphereGeometry(H * 0.75, 12, 8), gold);
+    head.scale.set(1.3, 1, 0.8);
+    head.position.set(L * 0.32, H * 0.25, 0);
+    this.body.add(head);
+    const snout = new THREE.Mesh(new THREE.CylinderGeometry(H * 0.18, H * 0.28, L * 0.26, 8), gold);
+    snout.rotation.z = -Math.PI / 2 - 0.15;
+    snout.position.set(L * 0.47, H * 0.12, 0);
+    this.body.add(snout);
+    for (const s of [1, -1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(H * 0.2, 8, 6), new THREE.MeshToonMaterial({ color: 0x1a1a10, gradientMap: toonGradient() }));
+      eye.position.set(L * 0.34, H * 0.45, s * H * 0.45);
+      this.body.add(eye);
+      this.mats.push(eye.material as THREE.Material);
+    }
+    // Cola enroscada: cadena de segmentos que se curvan hacia abajo
+    let parent: THREE.Object3D = this.body;
+    let px = -L * 0.2;
+    for (let k = 0; k < 9; k++) {
+      const seg = new THREE.Group();
+      seg.position.set(px, k === 0 ? 0 : 0, 0);
+      const r = H * (0.5 - k * 0.045);
+      const m = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), k % 2 ? band : gold);
+      m.scale.set(L * 0.04, r, r * 0.8);
+      m.position.x = -L * 0.04;
+      seg.add(m);
+      parent.add(seg);
+      this.tail.push(seg);
+      parent = seg;
+      px = -L * 0.07;
+    }
+    // Frondas: hojas planas a lo largo del cuerpo, la cabeza y la cola
+    const leafShape = new THREE.Shape();
+    leafShape.moveTo(0, 0);
+    leafShape.quadraticCurveTo(H * 0.9, H * 0.5, H * 1.9, 0);
+    leafShape.quadraticCurveTo(H * 0.9, -H * 0.4, 0, 0);
+    const leafGeo = new THREE.ShapeGeometry(leafShape, 6);
+    const addLeaf = (host: THREE.Object3D, x: number, y: number, ang: number, scale: number, alt: boolean) => {
+      const m = new THREE.Mesh(leafGeo, alt ? leafB : leafA);
+      m.position.set(x, y, (Math.random() - 0.5) * H * 0.6);
+      m.rotation.z = ang;
+      m.scale.setScalar(scale);
+      host.add(m);
+      this.leaves.push({ m, base: ang, ph: Math.random() * 6 });
+    };
+    for (let k = 0; k < 6; k++) {
+      const x = L * (0.2 - k * 0.08);
+      addLeaf(this.body, x, H * 0.9, Math.PI / 2 + 0.4 - k * 0.1, 1.1, k % 2 === 0);
+      addLeaf(this.body, x, -H * 0.6, -Math.PI / 2 - 0.3 + k * 0.1, 1, k % 2 === 1);
+    }
+    addLeaf(this.body, L * 0.3, H * 0.9, Math.PI / 2 + 0.8, 0.8, true);
+    addLeaf(this.body, L * 0.26, H * 1.0, Math.PI / 2 - 0.2, 0.7, false);
+    this.tail.forEach((seg, i) => {
+      if (i % 2 === 0) {
+        addLeaf(seg, -L * 0.03, H * 0.4, Math.PI / 2 + 0.6, 0.8 - i * 0.05, i % 4 === 0);
+        addLeaf(seg, -L * 0.03, -H * 0.4, -Math.PI / 2 - 0.6, 0.8 - i * 0.05, i % 4 !== 0);
+      }
+    });
+    this.obj.traverse((o) => (o.frustumCulled = false));
+  }
+  update(p: Pose3D, dt: number): void {
+    this.obj.position.set(p.x, -p.y, 0);
+    const right = Math.cos(p.angle) >= 0;
+    this.face += ((right ? 0 : Math.PI) - this.face) * Math.min(1, dt * 5);
+    this.tilt += (THREE.MathUtils.clamp(-Math.sin(p.angle), -0.6, 0.6) - this.tilt) * Math.min(1, dt * 4);
+    this.obj.rotation.set(0, -this.face + 0.25 * Math.cos(this.face), this.tilt + (p.dead ? Math.PI : 0));
+    // La cola se enrosca; al dar el coletazo (extend) se estira y barre
+    const curl = 0.32 - p.extend * 0.5;
+    this.tail.forEach((seg, i) => (seg.rotation.z = curl + Math.sin(p.phase * 1.2 - i * 0.6) * 0.08 + (p.extend > 0 ? Math.sin(p.extend * Math.PI) * 0.4 : 0)));
+    for (const l of this.leaves) l.m.rotation.z = l.base + Math.sin(p.phase * 1.5 + l.ph) * 0.18;
+    setFx(this.mats.filter((m): m is THREE.MeshToonMaterial => m instanceof THREE.MeshToonMaterial), p.flash, p.freeze);
+  }
+  dispose(): void {
+    disposeObj(this.obj);
+  }
+}
+
 // ------------------------------------------------------------- nutria marina
 
 /** Nutria marina: cuerpo alargado y peludo, cara clara con bigotes, patitas y cola plana. Levanta una piedra al lanzar (mouth). */
