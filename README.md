@@ -81,6 +81,16 @@ lanza rayos que aturden al enemigo más próximo.
   (trajes, cascos y aletas). Estrellas, colecciones, bestiario y aspectos se comparten entre los dos modos;
   las monedas de los logros van al modo en el que los recoges.
 
+### Guardianes y zona final tranquila
+- En los niveles **4 y 8 del Mar Turquesa** un **guardián** espera junto a la meta y la cierra hasta derrotarlo
+  (con su presentación y barra de vida). Son del tamaño del buceador, más o menos:
+  - **Azulete, el pulpo de los anillos:** sus anillos azules se encienden al atacar, suelta **nubes de veneno**
+    que quitan oxígeno si te quedas dentro y se vuelve **invisible** unos segundos (el sonar lo delata).
+  - **Puñotrueno, el camarón mantis:** si se te acerca, recoge los mazos y suelta un **puñetazo con muchísimo
+    empuje**; si te estampa contra la roca, pierdes más oxígeno.
+- **Cerca del fondo** de cada nivel ya no aparecen criaturas hostiles nuevas (ni medusas), para que el final
+  sea casi siempre un uno contra uno. Lo que ya te venía persiguiendo sigue haciéndolo.
+
 ### Jefe de arena: Colmillo (prueba)
 En el nivel 12 del Mar Turquesa, al fondo hay una **puerta tallada en la roca**, con una mandíbula de tiburón,
 cadenas y un cartel de **«PELIGRO · TIBURONES»**. Al cruzarla:

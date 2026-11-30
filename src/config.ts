@@ -271,9 +271,10 @@ export type EnemyKind =
   | 'barracuda' | 'lionfish' | 'shark' | 'eel' | 'hammer' | 'swordfish' | 'ray' | 'crab' | 'octopus'
   | 'seal' | 'orca' | 'narwhal' | 'isopod' | 'goblin' | 'serpent' | 'angler' | 'squid' | 'plesio' | 'white'
   | 'tiger' | 'octoBoss' | 'orcaBoss' | 'serpentBoss' | 'kraken'
-  | 'piranha' | 'stonefish' | 'camoOcto';
+  | 'piranha' | 'stonefish' | 'camoOcto'
+  | 'blueRing' | 'mantis';
 
-export type EnemyStyle = 'shark' | 'fish' | 'lionfish' | 'eel' | 'ray' | 'crab' | 'octopus' | 'seal' | 'orca' | 'narwhal' | 'isopod' | 'serpent' | 'angler' | 'squid' | 'plesio' | 'stonefish';
+export type EnemyStyle = 'shark' | 'fish' | 'lionfish' | 'eel' | 'ray' | 'crab' | 'octopus' | 'seal' | 'orca' | 'narwhal' | 'isopod' | 'serpent' | 'angler' | 'squid' | 'plesio' | 'stonefish' | 'mantis';
 export type EnemyAttack = 'lunge' | 'charge' | 'zap' | 'spikes' | 'grab' | 'strike';
 export type EnemyMove = 'swim' | 'anchored' | 'crawl';
 
@@ -339,6 +340,9 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = Object.fromEntries(
     piranha: E({ name: 'Piraña de arrecife', style: 'fish', attack: 'lunge', move: 'swim', hp: 0.6, len: 34, h: 15, speed: 85, chaseSpeed: 210, aggro: 260, attackR: 90, lungeSpeed: 520, lungeTime: 0.25, damage: 1.5, r: 9, coins: 4, top: 0x7a5a6a, belly: 0xff5a4a, fin: 0x5a3a4a, accent: 0x3a2a34, group: [6, 9] }),
     stonefish: E({ name: 'Pez piedra', style: 'stonefish', attack: 'lunge', move: 'swim', hp: 2, len: 46, h: 26, speed: 0, chaseSpeed: 40, aggro: 105, attackR: 105, lungeSpeed: 420, lungeTime: 0.25, damage: 5, r: 18, coins: 14, top: 0x6a5e50, belly: 0x9a8a70, fin: 0x5a4e40, ambush: true }),
     camoOcto: E({ name: 'Pulpo camuflado', style: 'octopus', attack: 'grab', move: 'swim', hp: 3, len: 56, h: 46, speed: 0, chaseSpeed: 130, aggro: 120, attackR: 130, lungeSpeed: 420, lungeTime: 0.45, damage: 6, r: 24, coins: 26, top: 0x7a6a5a, belly: 0xb0a080, fin: 0x5a4a3a, ambush: true }),
+    // Guardianes del Mar Turquesa (minijefes de los niveles 4 y 8): del tamaño del buceador, más o menos
+    blueRing: E({ name: 'Pulpo de anillos azules', style: 'octopus', attack: 'grab', move: 'swim', hp: 9, len: 58, h: 44, speed: 70, chaseSpeed: 135, aggro: 520, attackR: 120, lungeSpeed: 420, lungeTime: 0.45, damage: 4, r: 26, coins: 220, top: 0xd9a93a, belly: 0xf4dc90, fin: 0x8a6a20, boss: true }),
+    mantis: E({ name: 'Camarón mantis', style: 'mantis', attack: 'lunge', move: 'swim', hp: 12, len: 66, h: 24, speed: 80, chaseSpeed: 170, aggro: 520, attackR: 92, lungeSpeed: 0, lungeTime: 0, damage: 3, r: 22, coins: 380, top: 0x2fa866, belly: 0xff8a3a, fin: 0x2a8aff, boss: true }),
     kraken: E({ name: 'Kraken', style: 'squid', attack: 'grab', move: 'swim', hp: 70, len: 330, h: 96, speed: 70, chaseSpeed: 170, aggro: 900, attackR: 320, lungeSpeed: 560, lungeTime: 0.6, damage: 18, r: 64, coins: 12000, top: 0x5a1a3a, belly: 0xc0507a, fin: 0x3a0a22, boss: true }),
   }).map(([kind, d]) => [kind, { kind, ...d }]),
 ) as Record<EnemyKind, EnemyDef>;
@@ -681,6 +685,9 @@ export function bandAt(level: LevelDef, y: number): Band | null {
 }
 
 /** Jefes que aparecen como minijefes cada 1000 m del modo infinito. */
+/** Guardianes de mitad de océano: cierran la meta de ese nivel hasta que los derrotas (índice global → enemigo). */
+export const GUARDIANS: Record<number, EnemyKind> = { 3: 'blueRing', 7: 'mantis' };
+
 /** Niveles cuyo jefe final se pelea en una arena propia tras una puerta (índice global → jefe). */
 export const ARENA_BOSS: Record<number, 'colmillo'> = { 11: 'colmillo' };
 
@@ -691,6 +698,8 @@ export const BOSS_TITLES: Partial<Record<EnemyKind, [string, string]>> = {
   orcaBoss: ['TÉMPANO', 'la reina de los hielos'],
   serpentBoss: ['MAGMORA', 'la serpiente de fuego'],
   kraken: ['ABISARIO', 'el kraken de las profundidades'],
+  blueRing: ['AZULETE', 'el pulpo de los anillos'],
+  mantis: ['PUÑOTRUENO', 'el camarón mantis'],
 };
 
 export const ENDLESS_BOSSES: EnemyKind[] = ['tiger', 'octoBoss', 'orcaBoss', 'serpentBoss', 'kraken'];

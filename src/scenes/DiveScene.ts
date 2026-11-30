@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { audio } from '../audio';
 import { Cave, Pt } from '../cave';
 import {
-  ARENA_BOSS, BOSS_TITLES, RES as RES_Z,
+  ARENA_BOSS, BOSS_TITLES, GUARDIANS, RES as RES_Z,
   ABILITIES, AbilityDef, AbilityId, droneNet, droneZapCd, droneZapDmg,
   ENEMIES,
   EnemyDef,
@@ -103,6 +103,9 @@ interface Enemy {
   freeze: number;
   group: number;
   revealed: boolean;
+  cloudT: number; // pulpo de anillos azules: próxima nube de veneno
+  invisT: number; // tiempo que le queda invisible
+  invisCd: number;
 }
 
 interface Vent {
@@ -288,6 +291,8 @@ export class DiveScene extends Phaser.Scene {
   private vents: Vent[] = [];
   private icicles: Icicle[] = [];
   private whirls: Whirl[] = [];
+  private clouds: { x: number; y: number; r: number; t: number; life: number }[] = [];
+  private knock: { vx: number; vy: number; t: number } | null = null;
   private mines: Mine[] = [];
   private boulders: Boulder[] = [];
   private groupSeq = 0;
@@ -455,6 +460,8 @@ export class DiveScene extends Phaser.Scene {
     this.vents = [];
     this.icicles = [];
     this.whirls = [];
+    this.clouds = [];
+    this.knock = null;
     this.mines = [];
     this.boulders = [];
     this.groupSeq = 0;
@@ -846,10 +853,12 @@ export class DiveScene extends Phaser.Scene {
     }
 
     // Medusas
+    // Zona final tranquila: cerca del fondo no nacen criaturas hostiles (lo que ya te persigue sigue haciéndolo)
+    const calmY = lv.bands ? goal - 80 : goal - Math.min(150, lv.goalM * 0.22) * PX_PER_M;
     const nJ = Math.round((lv.jellyPer100m * spanM) / 100);
     const jellyCols = lv.jellyColors;
     for (let k = 0; k < nJ; k++) {
-      const p = cave.randomOpen(rng, Math.max(300, top), goal - 60, 34);
+      const p = cave.randomOpen(rng, Math.max(300, top), calmY, 34);
       if (!p) continue;
       this.jellies.push({ x: p.x, y: p.y, baseY: p.y, t: rng.range(0, 6), size: rng.range(14, 22), color: rng.pick(bandAt(lv, p.y)?.jellyColors ?? jellyCols) });
     }
@@ -884,9 +893,16 @@ export class DiveScene extends Phaser.Scene {
       const def = ENEMIES[spec.kind];
       const span = lv.goalM - spec.fromM;
       const count = Math.max(1, Math.round((spec.per100m * span) / 100));
-      for (let k = 0; k < count; k++) this.spawnOne(def, spec.fromM * PX_PER_M, goal - 80, lv.enemyHp, lv.enemyDmg, rng);
+      for (let k = 0; k < count; k++) this.spawnOne(def, spec.fromM * PX_PER_M, calmY, lv.enemyHp, lv.enemyDmg, rng);
     }
 
+    // Guardián de mitad de océano: espera junto a la meta y la cierra hasta que lo derrotas
+    const guard = lv.bands ? undefined : GUARDIANS[this.levelIdx];
+    if (guard) {
+      this.spawnEnemy(ENEMIES[guard], cave.goal.x, cave.goalPx - 160, null);
+      this.boss = this.enemies[this.enemies.length - 1];
+      this.miniBosses.push(this.boss);
+    }
     // Jefe: guarda el cofre del último nivel del océano (salvo si se pelea en su arena, tras la puerta)
     if (lv.boss && !this.arena()) {
       const def = ENEMIES[lv.boss];
@@ -1102,7 +1118,7 @@ export class DiveScene extends Phaser.Scene {
     const e: Enemy = {
       def, x, y, vx: 0, vy: 0, angle: this.rng.chance(0.5) ? 0 : Math.PI, phase: this.rng.range(0, 6), hp: Math.round(def.hp * hpMult * 10) / 10, maxHp: Math.round(def.hp * hpMult * 10) / 10, dmgMult,
       state: def.kind === 'eel' || def.ambush ? 'hide' : 'patrol', t: 0, homeX: x, homeY: y, tx: x, ty: y, mouth: 0, flash: 0, extend: 0,
-      ldx: 0, ldy: 0, ax: 0, ay: 0, anx: 0, any: 0, reach: 0, lostT: 0, stun: 0, freeze: 0, group: -1, revealed: !def.ambush,
+      ldx: 0, ldy: 0, ax: 0, ay: 0, anx: 0, any: 0, reach: 0, lostT: 0, stun: 0, freeze: 0, group: -1, revealed: !def.ambush, cloudT: 3, invisCd: 6, invisT: 0,
     };
     if (a) {
       e.ax = a.x;
@@ -1644,8 +1660,20 @@ export class DiveScene extends Phaser.Scene {
       dvy = Math.sin(this.dashDir) * 560;
       if (Math.random() < 0.8) this.bubbles.explode(1, this.px - Math.cos(this.dashDir) * 20, this.py - Math.sin(this.dashDir) * 20);
     }
-    const mvx = this.vx + bx + cx + dvx;
-    const mvy = this.vy + by + cy + dvy;
+    // Empujón del camarón mantis
+    let kx = 0;
+    let ky = 0;
+    if (this.knock) {
+      this.knock.t -= dt;
+      const f = Math.max(0, this.knock.t / 0.6);
+      kx = this.knock.vx * f;
+      ky = this.knock.vy * f;
+      this.vx *= 0.8;
+      this.vy *= 0.8;
+      if (this.knock.t <= 0) this.knock = null;
+    }
+    const mvx = this.vx + bx + cx + dvx + kx;
+    const mvy = this.vy + by + cy + dvy + ky;
     // Subpasos para no atravesar paredes finas cuando vamos muy rápido (impulso)
     const pos = { x: this.px, y: this.py };
     const steps = Math.max(1, Math.ceil((Math.hypot(mvx, mvy) * dt) / 8));
@@ -1654,6 +1682,15 @@ export class DiveScene extends Phaser.Scene {
       pos.x += (mvx * dt) / steps;
       pos.y += (mvy * dt) / steps;
       n = this.cave.collide(pos, DIVER_R) ?? n;
+    }
+    // Estampado contra la roca por el golpe: daño extra
+    if (n && this.knock && Math.hypot(kx, ky) > 300) {
+      this.knock = null;
+      this.hurtT = 0;
+      this.hurt(5 * this.level.enemyDmg, '¡Contra la pared!', true);
+      this.cameras.main.shake(320, 0.02);
+      this.bubbles.explode(16, pos.x, pos.y);
+      vibrate([80, 30, 80]);
     }
     pos.x = clamp(pos.x, 30, this.cave.W - 30);
     // Las rocas caídas quedan como obstáculo
@@ -2103,7 +2140,72 @@ export class DiveScene extends Phaser.Scene {
     }
   }
 
+  // ----------------------------------------------------------- guardianes
+
+  /** Pulpo de anillos azules: suelta nubes de veneno y se vuelve invisible unos segundos. */
+  private blueRingTick(e: Enemy, dt: number, dist: number): void {
+    if (e.state === 'dead' || e.state === 'hide') return;
+    const engaged = dist < e.def.aggro;
+    e.cloudT -= dt;
+    if (engaged && e.cloudT <= 0) {
+      e.cloudT = e.invisT > 0 ? 2.2 : 3.6;
+      this.clouds.push({ x: e.x, y: e.y, r: 10, t: 0, life: 5.5 });
+      audio.current();
+    }
+    if (e.invisT > 0) {
+      e.invisT -= dt;
+      if (e.invisT <= 0) {
+        // Reaparece con un destello de sus anillos
+        e.flash = 1;
+        e.invisCd = 8;
+        audio.growl();
+        this.blasts.push({ x: e.x, y: e.y, r: 70, life: 0.35, color: 0x3b82f6 });
+      }
+    } else if (engaged) {
+      e.invisCd -= dt;
+      if (e.invisCd <= 0 && e.state === 'chase') {
+        e.invisT = 3;
+        audio.pop();
+        this.bubbles.explode(10, e.x, e.y);
+      }
+    }
+  }
+
+  /** Camarón mantis: un golpe con muchísimo empuje. Si te estampa contra la roca, duele más. */
+  private mantisPunch(e: Enemy, dx: number, dy: number, dist: number): void {
+    e.extend = 1;
+    e.state = 'recover';
+    e.t = 1.1;
+    audio.bite();
+    const nx = dx / dist;
+    const ny = dy / dist;
+    const fx = e.x + Math.cos(e.angle) * e.def.len * 0.5;
+    const fy = e.y + Math.sin(e.angle) * e.def.len * 0.5;
+    // Onda de choque (cavitación)
+    this.blasts.push({ x: fx, y: fy, r: 60, life: 0.3, color: 0xe0f7ff });
+    this.bubbles.explode(14, fx, fy);
+    if (dist < e.def.attackR + 30 && this.dashT <= 0) {
+      if (this.shieldT > 0) {
+        this.hurt(0, '', false); // el escudo se lo come
+      } else {
+        this.hurt(e.def.damage * e.dmgMult, '¡Puñetazo!', true);
+        this.knock = { vx: nx * 980, vy: ny * 980, t: 0.6 };
+        this.boostV = 0;
+        this.cameras.main.shake(260, 0.016);
+        vibrate([60, 20, 40]);
+      }
+    } else this.cameras.main.shake(120, 0.005);
+  }
+
   private updateHazards(dt: number): void {
+    // Nubes de veneno: crecen, flotan un poco y desaparecen
+    for (const c of this.clouds) {
+      c.t += dt;
+      c.r = Math.min(78, c.r + dt * 90);
+      c.y -= 6 * dt;
+      if (c.t < c.life - 0.6 && this.hurtT <= 0 && Math.hypot(c.x - this.px, c.y - this.py) < c.r * 0.85) this.hurt(1.5, '¡Veneno!');
+    }
+    this.clouds = this.clouds.filter((c) => c.t < c.life);
     for (const m of this.mines) {
       if (m.state === 'gone') continue;
       const d = Math.hypot(m.x - this.px, m.y - this.py);
@@ -2352,6 +2454,8 @@ export class DiveScene extends Phaser.Scene {
         e.revealed = false;
         continue;
       }
+      if (def.kind === 'blueRing' && active) this.blueRingTick(e, dt, dist);
+      if (def.style === 'mantis') e.extend = Math.max(0, e.extend - dt * 2.5);
       const sees = active && dist < def.aggro && (def.boss || this.cave.lineOfSight(e.x, e.y, this.px, this.py));
       let tvx = 0;
       let tvy = 0;
@@ -2407,7 +2511,7 @@ export class DiveScene extends Phaser.Scene {
             if (e.lostT > 2.5 || !active) e.state = 'patrol';
             if (dist < def.attackR && sees && this.hurtT <= 0) {
               e.state = 'windup';
-              e.t = def.attack === 'charge' ? 0.5 : def.attack === 'zap' ? 0.7 : def.boss ? 0.55 : 0.38;
+              e.t = def.style === 'mantis' ? 0.5 : def.attack === 'charge' ? 0.5 : def.attack === 'zap' ? 0.7 : def.boss ? 0.55 : 0.38;
               audio.growl();
             }
             break;
@@ -2418,7 +2522,9 @@ export class DiveScene extends Phaser.Scene {
             faceDiver = true;
             e.mouth = Math.min(def.attack === 'zap' ? 1 : 0.6, e.mouth + dt * 2);
             if (e.t <= 0) {
-              if (def.attack === 'zap') {
+              if (def.style === 'mantis') {
+                this.mantisPunch(e, dx, dy, dist);
+              } else if (def.attack === 'zap') {
                 // Descarga eléctrica alrededor de la raya
                 audio.zap();
                 this.blasts.push({ x: e.x, y: e.y, r: def.attackR * 1.15, life: 0.35, color: 0x9ff7ff });
@@ -2606,6 +2712,7 @@ export class DiveScene extends Phaser.Scene {
     for (const e of this.enemies) {
       if (e.state === 'dead') continue;
       if (e.def.move === 'anchored' && e.reach < 40) continue;
+      if (e.invisT > 0) continue;
       const h = this.headOf(e);
       const d = Math.hypot(h.x - this.px, h.y - this.py) - e.def.r * 0.5;
       if (d < bd && this.cave.lineOfSight(this.px, this.py, h.x, h.y)) {
@@ -2997,6 +3104,23 @@ export class DiveScene extends Phaser.Scene {
       cg.fillRect(v.x - 18, v.y - v.h, 36, v.h);
       this.glow(v.x, v.y - 6, 40, 0xff6a1a, 0.45 + Math.sin(t * 5 + v.phase) * 0.1);
     }
+    // Nubes de veneno del pulpo de anillos azules
+    for (const c of this.clouds) {
+      if (!vis(c.x, c.y, c.r + 20)) continue;
+      const fade = Math.min(1, (c.life - c.t) / 0.6) * Math.min(1, c.t / 0.3);
+      for (let k = 0; k < 6; k++) {
+        const a = k * 1.05 + c.t * 0.6;
+        cg.fillStyle(k % 2 ? 0x7c3aed : 0x22c55e, 0.16 * fade);
+        cg.fillCircle(c.x + Math.cos(a) * c.r * 0.4, c.y + Math.sin(a) * c.r * 0.3, c.r * 0.6);
+      }
+      cg.fillStyle(0xa855f7, 0.12 * fade);
+      cg.fillCircle(c.x, c.y, c.r * 0.5);
+      cg.lineStyle(1.5, 0xd8b4fe, 0.35 * fade);
+      for (let k = 0; k < 4; k++) {
+        const f = (c.t * 0.8 + k / 4) % 1;
+        cg.strokeCircle(c.x + Math.sin(k * 2 + c.t) * c.r * 0.5, c.y + c.r * 0.4 - f * c.r, 2 + f * 3);
+      }
+    }
     // Remolinos
     for (const w of this.whirls) {
       if (!vis(w.x, w.y, w.r)) continue;
@@ -3166,6 +3290,21 @@ export class DiveScene extends Phaser.Scene {
         c.obj.visible = true;
         c.update({ ...pose, freeze: e.freeze }, dt);
         if (e.def.ambush) setModelAlpha(c, e.revealed ? 1 : this.sonarT > 0 ? 0.55 : 0.16);
+        if (e.def.kind === 'blueRing') {
+          const inv = e.invisT > 0 && e.state !== 'dead';
+          setModelAlpha(c, inv ? (this.sonarT > 0 ? 0.45 : 0.06) : 1);
+          // Anillos azules que se encienden (más fuerte cuando va a atacar)
+          if (!inv && e.state !== 'dead') {
+            const hot = e.state === 'windup' || e.state === 'lunge' ? 1 : 0.45 + 0.25 * Math.sin(this.time0 * 5);
+            for (let k = 0; k < 7; k++) {
+              const a = (k / 7) * Math.PI * 2 + this.time0 * 0.3;
+              const rx = e.x + Math.cos(a) * e.def.len * 0.24;
+              const ry = e.y - e.def.h * 0.1 + Math.sin(a) * e.def.h * 0.22;
+              this.glow(rx, ry, 7, 0x1d4ed8, hot);
+              this.glow(rx, ry, 3, 0x3b82f6, hot);
+            }
+          }
+        }
       } else drawEnemy(e.def.move === 'anchored' ? this.eelG : eg, e.def, pose);
       if (e.freeze > 0) {
         // Bloque de hielo alrededor
