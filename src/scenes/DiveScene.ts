@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { audio } from '../audio';
 import { Cave, Pt } from '../cave';
 import {
-  BOSS_TITLES, RES as RES_Z,
+  ARENA_BOSS, BOSS_TITLES, RES as RES_Z,
   ABILITIES, AbilityDef, AbilityId, droneNet, droneZapCd, droneZapDmg,
   ENEMIES,
   EnemyDef,
@@ -663,6 +663,11 @@ export class DiveScene extends Phaser.Scene {
     this.waves = this.add.graphics().setDepth(4);
   }
 
+  /** Jefe de arena de este nivel, si lo tiene. */
+  private arena(): 'colmillo' | undefined {
+    return this.endless ? undefined : ARENA_BOSS[this.levelIdx];
+  }
+
   private drawGoal(): void {
     if (this.cave.endless) return;
     const gx = this.cave.goal.x;
@@ -671,8 +676,52 @@ export class DiveScene extends Phaser.Scene {
     // Arena del fondo
     g.fillStyle(0xd8b86a);
     g.fillEllipse(gx, gy + 26, 300, 40);
+    if (this.arena()) {
+      // Puerta de piedra con dientes de tiburón: tras ella espera el jefe
+      g.fillStyle(0x5e3f62);
+      g.fillRoundedRect(gx - 62, gy - 128, 124, 150, { tl: 62, tr: 62, bl: 6, br: 6 });
+      g.fillStyle(0x9a6f96);
+      g.fillRoundedRect(gx - 52, gy - 118, 104, 140, { tl: 52, tr: 52, bl: 4, br: 4 });
+      g.fillStyle(0x0a1a2a);
+      g.fillRoundedRect(gx - 38, gy - 100, 76, 122, { tl: 38, tr: 38, bl: 0, br: 0 });
+      g.fillStyle(0xf4f1e8);
+      for (let k = 0; k < 5; k++) g.fillTriangle(gx - 34 + k * 15, gy - 64, gx - 22 + k * 15, gy - 64, gx - 28 + k * 15, gy - 46);
+      g.fillStyle(0xff4d4d, 0.8);
+      g.fillCircle(gx - 14, gy - 82, 4);
+      g.fillCircle(gx + 14, gy - 82, 4);
+      text(this, gx, gy - 150, '👑 COLMILLO', 22, '#ffb03a').setDepth(92);
+      text(this, gx, gy - 176, `META ${this.level.goalM} m`, 18, '#ffe066').setDepth(92);
+      return;
+    }
     drawChest(g, gx, gy, 0, 0);
     text(this, gx, gy - 70, `META ${this.level.goalM} m`, 24, '#ffe066').setDepth(92);
+  }
+
+  /** Cruza la puerta: empieza la batalla en la arena, con lo conseguido hasta aquí. */
+  private enterArena(): void {
+    if (this.phase === 'over') return;
+    this.phase = 'over';
+    this.joyActive = false;
+    audio.setBoss(false);
+    const carry: DiveResult = {
+      level: this.levelIdx,
+      depth: this.level.goalM,
+      fish: this.fishCount,
+      fishCoins: this.fishCoins,
+      enemies: this.enemyCount,
+      enemyCoins: this.enemyCoins,
+      chestCoins: this.chestCoins,
+      depthCoins: Math.round((this.level.goalM / 2) * this.coinAt(this.maxDepthPx)),
+      endless: false,
+      goalCoins: this.level.reward,
+      reachedGoal: false,
+      reason: 'oxygen',
+      relics: this.relicsFound,
+      noHit: !this.tookHit,
+      newSeen: this.newSeen,
+    };
+    this.cameras.main.fadeOut(500, 0, 0, 0);
+    this.time.delayedCall(550, () => this.scene.start('Arena', { carry }));
   }
 
   private launcherHeight(): number {
@@ -771,8 +820,8 @@ export class DiveScene extends Phaser.Scene {
       for (let k = 0; k < count; k++) this.spawnOne(def, spec.fromM * PX_PER_M, goal - 80, lv.enemyHp, lv.enemyDmg, rng);
     }
 
-    // Jefe: guarda el cofre del último nivel del océano
-    if (lv.boss) {
+    // Jefe: guarda el cofre del último nivel del océano (salvo si se pelea en su arena, tras la puerta)
+    if (lv.boss && !this.arena()) {
       const def = ENEMIES[lv.boss];
       this.spawnEnemy(def, cave.goal.x, cave.goalPx - 150, null);
       this.boss = this.enemies[this.enemies.length - 1];
@@ -1676,7 +1725,10 @@ export class DiveScene extends Phaser.Scene {
         this.flashHint('¡Derrota al jefe\npara abrir el cofre!', 1500);
         this.bossHintT = 3;
       }
-    } else if (goalD < 80) this.finish('goal');
+    } else if (goalD < 80) {
+      if (this.arena()) this.enterArena();
+      else this.finish('goal');
+    }
     else if (this.oxygen <= 0) {
       this.oxygen = 0;
       this.finish('oxygen');

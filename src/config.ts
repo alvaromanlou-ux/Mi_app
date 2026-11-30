@@ -681,6 +681,9 @@ export function bandAt(level: LevelDef, y: number): Band | null {
 }
 
 /** Jefes que aparecen como minijefes cada 1000 m del modo infinito. */
+/** Niveles cuyo jefe final se pelea en una arena propia tras una puerta (índice global → jefe). */
+export const ARENA_BOSS: Record<number, 'colmillo'> = { 11: 'colmillo' };
+
 /** Nombre épico de cada jefe para su presentación. */
 export const BOSS_TITLES: Partial<Record<EnemyKind, [string, string]>> = {
   tiger: ['COLMILLO', 'el tigre de los arrecifes'],
