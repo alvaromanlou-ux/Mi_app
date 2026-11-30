@@ -81,6 +81,12 @@ lanza rayos que aturden al enemigo más próximo.
   (trajes, cascos y aletas). Estrellas, colecciones, bestiario y aspectos se comparten entre los dos modos;
   las monedas de los logros van al modo en el que los recoges.
 
+### Apuntado manual
+Las armas a distancia ya no disparan solas: **toca la pantalla** (con un segundo dedo mientras nadas, o con un
+toque rápido) y se dispara hacia ese punto. Hay una pequeña ayuda de puntería (unos 12°) solo hacia enemigos
+**visibles**: los camuflados y el pulpo invisible no la reciben. El cuchillo sigue siendo automático de cerca.
+En las arenas, la cadena de Colmillo y la red de Fronda también van hacia donde tocas (la red ya no se dirige sola).
+
 ### Progresión y retos de los niveles
 - **Mejoras más caras y graduales:** cada nivel cuesta más que el anterior (crecimiento del 14–22 % por nivel)
   y el traje da 0,2 m/s por nivel (antes 0,3). Las armas de la armería también cuestan más.
@@ -91,6 +97,10 @@ lanza rayos que aturden al enemigo más próximo.
   - **Guardia de élite:** el enemigo más duro del océano, más grande, con brillo dorado y mucha más vida.
   - **Laberinto:** más callejones y grietas, y la meta más escondida.
 
+### Perder contra un jefe también cuenta
+Si te quedas sin oxígeno contra un guardián o un jefe después de hacerle daño, cobras parte de su recompensa
+según el daño hecho y el resultado muestra cuánta vida le quedaba («Guijarro: le queda un 30 % de vida»).
+
 ### Guardianes y zona final tranquila
 - En los niveles **4 y 8 del Mar Turquesa** un **guardián** espera junto a la meta y la cierra hasta derrotarlo
   (con su presentación y barra de vida). Son del tamaño del buceador, más o menos:
@@ -99,7 +109,7 @@ lanza rayos que aturden al enemigo más próximo.
   - **Puñotrueno, el camarón mantis:** si se te acerca, recoge los mazos y suelta un **puñetazo con muchísimo
     empuje**; si te estampa contra la roca, pierdes más oxígeno.
 - **Océano Esmeralda:**
-  - **Guijarro, la nutria lanzapiedras** (nivel 4): se mantiene a distancia y te lanza piedras en parábola;
+  - **Guijarro, la nutria lanzapiedras** (nivel 4): se mantiene a distancia y te lanza piedras en parábola, sin puntería perfecta (unas veces adonde estás, otras adonde vas);
     tras tres lanzamientos baja al fondo a por más, y ahí es lenta y recibe más daño.
   - **Tintaoscura, el pulpo del kelp** (nivel 8): ataca con un tentáculo de largo alcance y suelta nubes de
     tinta; si entras en una, te quedas casi a ciegas unos segundos.

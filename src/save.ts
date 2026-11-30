@@ -10,6 +10,7 @@ export interface Settings {
   sensitivity: number; // 0.6..1.6
   joystick: 'floating' | 'fixed';
   tutorialDone: boolean;
+  aimTip?: boolean;
 }
 
 const DEFAULT_SETTINGS: Settings = { music: 0.8, sfx: 0.9, vibration: true, sensitivity: 1, joystick: 'floating', tutorialDone: false };

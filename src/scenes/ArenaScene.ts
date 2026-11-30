@@ -120,6 +120,7 @@ export class ArenaScene extends Phaser.Scene {
   private joyPtr: Phaser.Input.Pointer | null = null;
   private joyO = { x: 0, y: 0 };
   private joy = { x: 0, y: 0 };
+  private tapStart: { t: number; x: number; y: number } | null = null;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
 
   // Colmillo
@@ -297,19 +298,33 @@ export class ArenaScene extends Phaser.Scene {
         this.openPause();
         return;
       }
-      if (!this.joyPtr) {
-        this.joyPtr = p;
-        this.joyO = { x, y };
-        this.joy = { x: 0, y: 0 };
+      if (this.joyPtr) {
+        // Segundo dedo: dispara hacia el punto tocado
+        if (this.hasWeapon) this.fireHarpoon(this.worldPoint(p));
+        return;
       }
+      this.joyPtr = p;
+      this.joyO = { x, y };
+      this.joy = { x: 0, y: 0 };
+      this.tapStart = { t: this.t, x: p.x, y: p.y };
     });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (p === this.joyPtr) {
+        // Un toque rápido sin arrastrar también dispara
+        const ts = this.tapStart;
+        if (ts && this.hasWeapon && this.t - ts.t < 0.22 && Math.hypot(p.x - ts.x, p.y - ts.y) < 14 * RES) this.fireHarpoon(this.worldPoint(p));
+        this.tapStart = null;
         this.joyPtr = null;
         this.joy = { x: 0, y: 0 };
       }
     });
     this.cameras.main.setScroll(Phaser.Math.Clamp(this.px - GAME_W / 2, 0, WW - GAME_W), Phaser.Math.Clamp(this.py - GAME_H / 2, 0, WH - GAME_H));
+  }
+
+
+  private worldPoint(p: Phaser.Input.Pointer): { x: number; y: number } {
+    const cam = this.cameras.main;
+    return { x: cam.scrollX + p.x / RES, y: cam.scrollY + p.y / RES };
   }
 
   private showHud(v: boolean): void {
@@ -642,7 +657,7 @@ export class ArenaScene extends Phaser.Scene {
     layer.add(label(this, GAME_W / 2, y0 + 56, '⚓', 46, '#ffffff', 800));
     layer.add(label(this, GAME_W / 2, y0 + 112, 'ARPÓN DE CADENA', 26, '#ffffff', 900).setLetterSpacing(1));
     layer.add(label(this, GAME_W / 2, y0 + 200,
-      'Pulsa ⚓ para lanzar la cadena\nal coral hacia el que apuntes:\nse engancha y tira de ti hacia él.\n\nSu punta se clava en lo que\nencuentra a su paso.', 16, '#e5e7eb', 800).setLineSpacing(3));
+      'Toca la pantalla (o pulsa ⚓) para lanzar\nla cadena hacia ese punto: se engancha\nal coral y tira de ti hacia él.\n\nSu punta se clava en lo que\nencuentra a su paso.', 16, '#e5e7eb', 800).setLineSpacing(3));
     layer.add(pill(this, GAME_W / 2, y0 + 344, GAME_W - 140, 56, 'Entendido', () => {
       layer.destroy();
       this.paused = false;
@@ -698,7 +713,32 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   /** Objetivo: las agallas si están a tiro; si no, el coral (rama o núcleo) hacia el que apuntas. */
-  private target(): { x: number; y: number; kind: HookKind } {
+  private target(pt?: { x: number; y: number }): { x: number; y: number; kind: HookKind } {
+    if (pt) {
+      // Apuntado manual: las agallas si tocas cerca de ellas; si no, el coral más cercano al punto tocado
+      if (this.sState === 'stunned') {
+        const gl = this.gill();
+        if (Math.hypot(gl.x - pt.x, gl.y - pt.y) < 80 && Math.hypot(gl.x - this.px, gl.y - this.py) < 340) return { ...gl, kind: 'gill' };
+      }
+      let best: { x: number; y: number; kind: HookKind } | null = null;
+      let bd = 90;
+      for (const c of this.corals) {
+        const cands: [number, number, HookKind, number][] = c.blobs.filter((b) => b.alive).map((b) => [b.x, b.y, 'blob', 0]);
+        if (c.core.alive) cands.push([c.core.x, c.core.y, 'core', 20]);
+        for (const [x, y, kind, bonus] of cands) {
+          const d = Math.hypot(x - pt.x, y - pt.y) - bonus;
+          if (d < bd && Math.hypot(x - this.px, y - this.py) < HOOK_RANGE) {
+            bd = d;
+            best = { x, y, kind };
+          }
+        }
+      }
+      if (best) return best;
+      const dx = pt.x - this.px;
+      const dy = pt.y - this.py;
+      const l = Math.hypot(dx, dy) || 1;
+      return { x: this.px + (dx / l) * Math.min(l, 240), y: this.py + (dy / l) * Math.min(l, 240), kind: 'miss' };
+    }
     const a = this.aim();
     if (this.sState === 'stunned') {
       const gl = this.gill();
@@ -726,9 +766,9 @@ export class ArenaScene extends Phaser.Scene {
     return best ?? { x: this.px + a.x * 220, y: this.py + a.y * 220, kind: 'miss' };
   }
 
-  private fireHarpoon(): void {
+  private fireHarpoon(pt?: { x: number; y: number }): void {
     if (!this.hasWeapon || this.over || this.paused || this.harpoonCd > 0 || this.yank || this.chain) return;
-    const tg = this.target();
+    const tg = this.target(pt);
     this.harpoonCd = 0.35;
     this.chain = { x: tg.x, y: tg.y, t: 0, hit: false, kind: tg.kind };
     this.facing = Math.atan2(tg.y - this.py, tg.x - this.px);
@@ -1411,7 +1451,9 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   private giveUp(): void {
-    this.scene.start('Result', { ...this.carry, goalCoins: 0, reachedGoal: false, reason: 'oxygen' } as DiveResult);
+    const frac = Math.max(0, this.hp / MAX_HP);
+    const bossInfo = frac < 1 ? { name: 'Colmillo', frac, coins: Math.round(ENEMIES.tiger.coins * LEVELS[this.carry.level].coinMult * (1 - frac) * 0.4) } : undefined;
+    this.scene.start('Result', { ...this.carry, goalCoins: 0, reachedGoal: false, reason: 'oxygen', bossInfo } as DiveResult);
   }
 
   private openPause(): void {

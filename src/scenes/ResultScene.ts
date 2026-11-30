@@ -30,7 +30,7 @@ export class ResultScene extends Phaser.Scene {
     // La recompensa de la meta solo se cobra la primera vez
     const firstClear = r.reachedGoal && prevBest < level.goalM;
     const goalCoins = firstClear ? r.goalCoins : 0;
-    const total = r.fishCoins + r.enemyCoins + r.chestCoins + r.depthCoins + goalCoins;
+    const total = r.fishCoins + r.enemyCoins + r.chestCoins + r.depthCoins + goalCoins + (r.bossInfo?.coins ?? 0);
     save.coins += total;
 
     let unlockedNew = false;
@@ -103,6 +103,7 @@ export class ResultScene extends Phaser.Scene {
     if (r.chestCoins > 0) rows.push(['💰 Tesoros', `+${r.chestCoins}`]);
     rows.push(['📏 Profundidad', `+${r.depthCoins}`]);
     if (goalCoins > 0) rows.push(['🏁 Meta', `+${goalCoins}`]);
+    if (r.bossInfo && r.bossInfo.coins > 0) rows.push([`👑 Daño a ${r.bossInfo.name}`, `+${r.bossInfo.coins}`]);
     const ch = 54 + rows.length * 28 + 10;
     panel(this, 48, y, GAME_W - 96, ch, [0xffffff, 0xffffff], { radius: 24, flat: 0xffffff });
     rows.forEach(([a, b], i) => {
@@ -137,6 +138,7 @@ export class ResultScene extends Phaser.Scene {
       notes.push(`${info.col.icon} ${info.name}${!newItems.includes(id) ? ' (repetida)' : kept ? ' · ¡a la colección!' : ' · llega a la meta para guardarla'}`);
     }
     if (r.newSeen > 0) notes.push(`📖 ${r.newSeen} criatura${r.newSeen > 1 ? 's' : ''} nueva${r.newSeen > 1 ? 's' : ''} en el bestiario`);
+    if (r.bossInfo) notes.unshift(`👑 ${r.bossInfo.name}: le queda un ${Math.max(1, Math.round(r.bossInfo.frac * 100))} % de vida. ¡Casi!`);
     if (!notes.length && r.reason === 'oxygen') notes.push('Mejora tu equipo en el taller y vuelve a intentarlo');
     notes.slice(0, 3).forEach((t, i) => label(this, GAME_W / 2, y + i * 22, t, 13, '#ffffff', 800));
 

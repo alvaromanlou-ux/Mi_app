@@ -85,6 +85,7 @@ export class DragonArenaScene extends Phaser.Scene {
   private joyPtr: Phaser.Input.Pointer | null = null;
   private joyO = { x: 0, y: 0 };
   private joy = { x: 0, y: 0 };
+  private tapStart: { t: number; x: number; y: number } | null = null;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
 
   // Fronda
@@ -190,19 +191,33 @@ export class DragonArenaScene extends Phaser.Scene {
         this.openPause();
         return;
       }
-      if (!this.joyPtr) {
-        this.joyPtr = p;
-        this.joyO = { x, y };
-        this.joy = { x: 0, y: 0 };
+      if (this.joyPtr) {
+        // Segundo dedo: dispara hacia el punto tocado
+        if (this.hasWeapon) this.throwNet(this.worldPoint(p));
+        return;
       }
+      this.joyPtr = p;
+      this.joyO = { x, y };
+      this.joy = { x: 0, y: 0 };
+      this.tapStart = { t: this.t, x: p.x, y: p.y };
     });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (p === this.joyPtr) {
+        // Un toque rápido sin arrastrar también dispara
+        const ts = this.tapStart;
+        if (ts && this.hasWeapon && this.t - ts.t < 0.22 && Math.hypot(p.x - ts.x, p.y - ts.y) < 14 * RES) this.throwNet(this.worldPoint(p));
+        this.tapStart = null;
         this.joyPtr = null;
         this.joy = { x: 0, y: 0 };
       }
     });
     this.cameras.main.setScroll(Phaser.Math.Clamp(this.px - GAME_W / 2, 0, WW - GAME_W), Phaser.Math.Clamp(this.py - GAME_H / 2, 0, WH - GAME_H));
+  }
+
+
+  private worldPoint(p: Phaser.Input.Pointer): { x: number; y: number } {
+    const cam = this.cameras.main;
+    return { x: cam.scrollX + p.x / RES, y: cam.scrollY + p.y / RES };
   }
 
   private showHud(v: boolean): void {
@@ -495,7 +510,7 @@ export class DragonArenaScene extends Phaser.Scene {
     layer.add(label(this, GAME_W / 2, y0 + 56, '🕸️', 46, '#ffffff', 800));
     layer.add(label(this, GAME_W / 2, y0 + 112, 'RED LASTRADA', 26, '#ffffff', 900).setLetterSpacing(1));
     layer.add(label(this, GAME_W / 2, y0 + 200,
-      'Pulsa 🕸️ para lanzar una red con plomos.\nSe dirige sola a lo que tengas a la vista.\n\nLo que atrapa queda enredado\nunos segundos y no puede escapar.', 16, '#e5e7eb', 800).setLineSpacing(3));
+      'Toca la pantalla (o pulsa 🕸️) para lanzar\nuna red con plomos hacia ese punto.\n\nLo que atrapa queda enredado\nunos segundos y no puede escapar.', 16, '#e5e7eb', 800).setLineSpacing(3));
     layer.add(pill(this, GAME_W / 2, y0 + 344, GAME_W - 140, 56, 'Entendido', () => {
       layer.destroy();
       this.paused = false;
@@ -542,15 +557,16 @@ export class DragonArenaScene extends Phaser.Scene {
     return this.dState !== 'idle' && this.dState !== 'hidden' && this.dState !== 'rustle' && this.dState !== 'dying';
   }
 
-  private throwNet(): void {
+  private throwNet(pt?: { x: number; y: number }): void {
     if (!this.hasWeapon || this.over || this.paused || this.netCd > 0) return;
-    this.netCd = 0.85;
+    this.netCd = 1.2;
     let ax: number;
     let ay: number;
-    const d = Math.hypot(this.dx - this.px, this.dy - this.py);
-    if (this.visible() && d < 560) {
-      ax = (this.dx - this.px) / d;
-      ay = (this.dy - this.py) / d;
+    if (pt) {
+      // Apuntado manual: la red va hacia el punto tocado (no se dirige sola)
+      const d = Math.hypot(pt.x - this.px, pt.y - this.py) || 1;
+      ax = (pt.x - this.px) / d;
+      ay = (pt.y - this.py) / d;
     } else {
       ax = Math.hypot(this.joy.x, this.joy.y) > 0.2 ? this.joy.x : Math.cos(this.facing);
       ay = Math.hypot(this.joy.x, this.joy.y) > 0.2 ? this.joy.y : Math.sin(this.facing);
@@ -1072,7 +1088,9 @@ export class DragonArenaScene extends Phaser.Scene {
   }
 
   private giveUp(): void {
-    this.scene.start('Result', { ...this.carry, goalCoins: 0, reachedGoal: false, reason: 'oxygen' } as DiveResult);
+    const frac = Math.max(0, this.hp / MAX_HP);
+    const bossInfo = frac < 1 ? { name: 'Fronda', frac, coins: Math.round(ENEMIES.octoBoss.coins * LEVELS[this.carry.level].coinMult * (1 - frac) * 0.4) } : undefined;
+    this.scene.start('Result', { ...this.carry, goalCoins: 0, reachedGoal: false, reason: 'oxygen', bossInfo } as DiveResult);
   }
 
   private openPause(): void {

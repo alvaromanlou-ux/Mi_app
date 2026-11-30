@@ -214,6 +214,15 @@ export interface DiveResult {
   relics: string[];
   noHit: boolean;
   newSeen: number;
+  /** Si perdiste contra un jefe o guardián tras hacerle daño: cuánta vida le quedaba y lo que se cobra por ello. */
+  bossInfo?: { name: string; frac: number; coins: number };
+}
+
+/** Nombre corto de un jefe para los mensajes ("Guijarro"). */
+export function bossShortName(kind: string, fallback: string): string {
+  const t = (BOSS_TITLES as Record<string, [string, string] | undefined>)[kind];
+  if (!t) return fallback;
+  return t[0].charAt(0) + t[0].slice(1).toLowerCase();
 }
 
 const GRAVITY = 900;
@@ -282,6 +291,11 @@ export class DiveScene extends Phaser.Scene {
   private weaponCd = 0;
   private slash = 0;
   private aim = 0;
+  // Apuntado manual: disparo pendiente hacia un punto tocado
+  private pendingShot: Pt | null = null;
+  private aimHold = 0;
+  private tapStart: { t: number; x: number; y: number } | null = null;
+  private marks: { x: number; y: number; t: number }[] = [];
 
   private fishes: Fish[] = [];
   private jellies: Jelly[] = [];
@@ -637,10 +651,21 @@ export class DiveScene extends Phaser.Scene {
           }
         }
       }
-      if (!this.joyActive) this.startJoy(p);
+      if (this.joyActive) {
+        // Segundo dedo: dispara hacia ese punto
+        if (this.phase === 'water') this.queueShot(p);
+      } else {
+        const started = this.startJoy(p);
+        if (started) this.tapStart = { t: this.time0, x: p.x, y: p.y };
+        else if (this.phase === 'water') this.queueShot(p); // joystick fijo: tocar fuera de su zona dispara
+      }
     });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (p === this.joyPtr) {
+        // Un toque rápido sin arrastrar también dispara (para jugar con una mano)
+        const ts = this.tapStart;
+        if (ts && this.phase === 'water' && this.time0 - ts.t < 0.22 && Math.hypot(p.x - ts.x, p.y - ts.y) < 14 * RES) this.queueShot(p);
+        this.tapStart = null;
         this.joyActive = false;
         this.joyPtr = null;
       }
@@ -1531,6 +1556,11 @@ export class DiveScene extends Phaser.Scene {
     this.snow.start();
     if (QUALITY === 'alta') this.bokeh.start();
     this.bubbles.explode(20, this.px, 10);
+    if (this.weapon !== 'knife' && !getSettings().aimTip) {
+      getSettings().aimTip = true;
+      persist();
+      this.time.delayedCall(800, () => this.flashHint('Toca la pantalla para disparar\nhacia ese punto', 3200));
+    }
     if (this.levelIdx === 0 && !this.endless && !getSettings().tutorialDone) this.startTutorial();
     else if (this.levelIdx === 0) this.flashHint('Arrastra el dedo para nadar\nen cualquier dirección', 3000);
   }
@@ -1550,16 +1580,26 @@ export class DiveScene extends Phaser.Scene {
     this.time.delayedCall(900, () => p.destroy());
   }
 
-  private startJoy(p: Phaser.Input.Pointer): void {
+  /** Disparo hacia el punto tocado (coordenadas de mundo). */
+  private queueShot(p: Phaser.Input.Pointer): void {
+    const cam = this.cameras.main;
+    const x = cam.scrollX + p.x / RES;
+    const y = cam.scrollY + p.y / RES;
+    this.pendingShot = { x, y };
+    this.marks.push({ x, y, t: 0 });
+  }
+
+  private startJoy(p: Phaser.Input.Pointer): boolean {
     const fixed = getSettings().joystick === 'fixed';
     // Joystick fijo: solo responde en la parte izquierda/baja de la pantalla y su centro no se mueve
-    if (fixed && p.x / RES > GAME_W * 0.62) return;
+    if (fixed && p.x / RES > GAME_W * 0.62) return false;
     this.joyActive = true;
     this.joyPtr = p;
     this.joyOx = fixed ? JOY_FIXED.x : p.x / RES;
     this.joyOy = fixed ? JOY_FIXED.y : p.y / RES;
     this.joyX = 0;
     this.joyY = 0;
+    return true;
   }
 
   // ------------------------------------------------------------------ bucle
@@ -2281,10 +2321,11 @@ export class DiveScene extends Phaser.Scene {
     if (e.state === 'windup') {
       e.mouth = Math.min(1, e.mouth + dt * 3);
       if (e.t <= 0) {
-        // Lanza en parábola apuntando un poco por delante del buceador
+        // Lanza en parábola sin puntería perfecta: unas veces adonde estás, otras adonde vas, y con algo de desvío
         const T = Math.max(0.5, Math.min(1.2, dist / 430));
-        const tx = this.px + this.vx * T * 0.5;
-        const ty = this.py + this.vy * T * 0.5;
+        const lead = Math.random() < 0.5 ? 0 : 0.9;
+        const tx = this.px + this.vx * T * lead + (Math.random() - 0.5) * 70;
+        const ty = this.py + this.vy * T * lead + (Math.random() - 0.5) * 50;
         const g = 320;
         const hx = e.x + Math.cos(e.angle) * def.len * 0.3;
         const hy = e.y - def.h * 0.4;
@@ -2296,7 +2337,7 @@ export class DiveScene extends Phaser.Scene {
         e.cloudT = 1.4;
         if (e.stones <= 0) {
           e.state = 'recover';
-          e.t = 3.2;
+          e.t = 4.2;
         } else e.state = 'chase';
       }
       return { x: -nx * 30, y: -ny * 30, face: true };
@@ -2904,7 +2945,7 @@ export class DiveScene extends Phaser.Scene {
     for (const e of this.enemies) {
       if (e.state === 'dead') continue;
       if (e.def.move === 'anchored' && e.reach < 40) continue;
-      if (e.invisT > 0) continue;
+      if (e.invisT > 0 || !e.revealed) continue;
       const h = this.headOf(e);
       const d = Math.hypot(h.x - this.px, h.y - this.py) - e.def.r * 0.5;
       if (d < bd && this.cave.lineOfSight(this.px, this.py, h.x, h.y)) {
@@ -2917,28 +2958,59 @@ export class DiveScene extends Phaser.Scene {
 
   private updateWeapons(dt: number): void {
     this.weaponCd = Math.max(0, this.weaponCd - dt);
+    this.aimHold = Math.max(0, this.aimHold - dt);
+    for (const m of this.marks) m.t += dt;
+    this.marks = this.marks.filter((m) => m.t < 0.45);
     const def = WEAPONS[this.weapon];
-    const target = this.findTarget(def.range + 40);
-    if (target) {
-      const h = this.headOf(target);
-      this.aim = Math.atan2(h.y - this.py, h.x - this.px);
-    } else {
-      this.aim = this.facing;
-    }
-    // El cuchillo siempre está disponible para defenderse de cerca
-    const knifeTarget = this.weapon === 'knife' ? target : this.findTarget(WEAPONS.knife.range);
-    if (this.weaponCd <= 0 && knifeTarget) {
+    if (this.aimHold <= 0) this.aim = this.facing;
+    // El cuchillo siempre está disponible para defenderse de cerca (automático)
+    const knifeTarget = this.findTarget(WEAPONS.knife.range);
+    if (this.weaponCd <= 0 && knifeTarget && !this.pendingShot) {
       const h = this.headOf(knifeTarget);
       if (Math.hypot(h.x - this.px, h.y - this.py) < WEAPONS.knife.range + knifeTarget.def.r) {
         this.slash = 1;
         this.weaponCd = WEAPONS.knife.cooldown;
+        this.aim = Math.atan2(h.y - this.py, h.x - this.px);
+        this.aimHold = 0.3;
         audio.slash();
         this.damage(knifeTarget, 1);
         return;
       }
     }
-    if (this.weaponCd > 0 || !target || this.weapon === 'knife' || this.ammo <= 0) return;
-    const h = this.headOf(target);
+    // Las armas a distancia disparan solo donde toca el jugador
+    const shot = this.pendingShot;
+    if (!shot || this.weaponCd > 0) return;
+    this.pendingShot = null;
+    if (this.weapon === 'knife') return;
+    if (this.ammo <= 0) {
+      audio.denied();
+      this.floatText(this.px, this.py - 40, 'Sin munición', '#ffb0b0', 16, 700);
+      return;
+    }
+    // Pequeña ayuda de puntería (~12°) solo hacia enemigos visibles
+    let ang0 = Math.atan2(shot.y - this.py, shot.x - this.px);
+    let target: Enemy | null = null;
+    let bestDa = 0.21;
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || e.invisT > 0 || !e.revealed || (e.def.move === 'anchored' && e.reach < 40)) continue;
+      const h = this.headOf(e);
+      const d = Math.hypot(h.x - this.px, h.y - this.py);
+      if (d > def.range + 60) continue;
+      let da = Math.atan2(h.y - this.py, h.x - this.px) - ang0;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      if (Math.abs(da) < bestDa && this.cave.lineOfSight(this.px, this.py, h.x, h.y)) {
+        bestDa = Math.abs(da);
+        target = e;
+      }
+    }
+    if (target) {
+      const th = this.headOf(target);
+      ang0 = Math.atan2(th.y - this.py, th.x - this.px);
+    }
+    this.aim = ang0;
+    this.aimHold = 0.6;
+    const h = target ? this.headOf(target) : { x: this.px + Math.cos(ang0) * def.range, y: this.py + Math.sin(ang0) * def.range };
     // El disparo sale de la boca del arma, con retroceso, fogonazo y burbujas
     this.diver3d.fire();
     const mz = this.diver3d.muzzle();
@@ -2953,7 +3025,11 @@ export class DiveScene extends Phaser.Scene {
         kind, x: gx, y: gy, vx: Math.cos(a) * def.speed, vy: Math.sin(a) * def.speed, life: (def.range / def.speed) * (kind === 'torpedo' ? 1.8 : 1),
         stuck: 0, dmg: this.wDmg, hit: new Set(), target: kind === 'torpedo' ? target : null,
       });
-    if (this.weapon === 'trident') {
+    if (this.weapon === 'trident' && !target) {
+      // Sin nadie en la mira: el rayo se pierde en el agua
+      this.bolts.push({ pts: this.jagged({ x: gx, y: gy }, h), life: 0.2 });
+      audio.zap();
+    } else if (this.weapon === 'trident' && target) {
       // Rayo en cadena
       const hit: Enemy[] = [target];
       let last = target;
@@ -3628,6 +3704,14 @@ export class DiveScene extends Phaser.Scene {
     this.updateShots(dt);
     const fx = this.fxG;
     fx.clear();
+    // Punto de mira donde se ha tocado
+    for (const m of this.marks) {
+      const f = m.t / 0.45;
+      fx.lineStyle(2.5, 0xffffff, 0.9 * (1 - f));
+      fx.strokeCircle(m.x, m.y, 10 + f * 14);
+      fx.lineBetween(m.x - 6, m.y, m.x + 6, m.y);
+      fx.lineBetween(m.x, m.y - 6, m.x, m.y + 6);
+    }
     // Tentáculos largos (por encima de los modelos)
     for (const p of this.fxLate) {
       fx.fillStyle(p.c, 1);
@@ -3903,6 +3987,12 @@ export class DiveScene extends Phaser.Scene {
       noHit: !this.tookHit,
       newSeen: this.newSeen,
     };
+    // Perder contra un jefe tras dañarlo también cuenta: se cobra parte de su recompensa
+    const b = this.boss;
+    if (!reachedGoal && b && b.state !== 'dead' && b.hp < b.maxHp) {
+      const frac = Math.max(0, b.hp / b.maxHp);
+      result.bossInfo = { name: bossShortName(b.def.kind, b.def.name), frac, coins: Math.round(b.def.coins * this.coinAt(b.y) * (1 - frac) * 0.4) };
+    }
     const msg = reachedGoal ? '¡META ALCANZADA!' : '¡Sin oxígeno!';
     const t = text(this, GAME_W / 2, GAME_H * 0.42, msg, 44, reachedGoal ? '#ffe066' : '#ff8a8a').setScrollFactor(0).setDepth(101);
     t.setScale(0.3);
