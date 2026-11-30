@@ -316,7 +316,7 @@ export class DiveScene extends Phaser.Scene {
   private caustics!: Phaser.GameObjects.TileSprite;
   private caustics2!: Phaser.GameObjects.TileSprite;
   private rays: Phaser.GameObjects.Image[] = [];
-  private dark!: Phaser.GameObjects.Rectangle;
+  private dark!: Phaser.GameObjects.RenderTexture;
   private lightMask!: Phaser.GameObjects.Image;
   private beamFx!: Phaser.GameObjects.Image;
   private bubbles!: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -580,14 +580,10 @@ export class DiveScene extends Phaser.Scene {
     this.bokeh.setDepth(30);
 
     // Oscuridad real: capa negra con un agujero con forma de haz de linterna (máscara invertida)
-    this.dark = this.add.rectangle(0, 0, GAME_W, GAME_H, 0x000000).setOrigin(0).setScrollFactor(0).setDepth(90).setAlpha(0);
+    // Oscuridad: una capa negra en la que se "borran" el haz de la linterna y la luz del dron
+    this.dark = this.add.renderTexture(0, 0, GAME_W, GAME_H).setOrigin(0).setScrollFactor(0).setDepth(90);
     this.lightMask = this.make.image({ x: 0, y: 0, key: 'lightbeam', add: false });
-    this.droneLight = this.make.image({ x: 0, y: 0, key: 'glow', add: false }).setVisible(false);
-    const lightRoot = this.make.container({ x: 0, y: 0, add: false });
-    lightRoot.add([this.lightMask, this.droneLight]);
-    const mask = lightRoot.createBitmapMask();
-    mask.invertAlpha = true;
-    this.dark.setMask(mask);
+    this.droneLight = this.make.image({ x: 0, y: 0, key: 'glow', add: false });
     this.beamFx = this.add.image(0, 0, 'lightbeam').setBlendMode(Phaser.BlendModes.ADD).setDepth(89).setTint(0xfff0c0).setAlpha(0);
     if (QUALITY !== 'baja') this.add.image(0, 0, 'screenVig').setOrigin(0).setScrollFactor(0).setDisplaySize(GAME_W, GAME_H).setDepth(88);
     cam.setScroll(this.cave.boatX - GAME_W / 2, -GAME_H * 0.62);
@@ -1592,8 +1588,17 @@ export class DiveScene extends Phaser.Scene {
       const sc = 0.45 + (this.stats.light - 1) * 0.55;
       const hx = this.px + Math.cos(this.facing) * 20;
       const hy = this.py + Math.sin(this.facing) * 20;
-      this.dark.setAlpha(a);
-      this.lightMask.setPosition(hx, hy).setRotation(this.facing).setScale(sc);
+      const cam = this.cameras.main;
+      this.dark.clear();
+      if (a > 0.01) {
+        this.dark.fill(0x000000, a);
+        this.lightMask.setPosition(hx - cam.scrollX, hy - cam.scrollY).setRotation(this.facing).setScale(sc);
+        this.dark.erase(this.lightMask);
+        if (this.drone && this.phase !== 'aim') {
+          this.droneLight.setPosition(this.drone.x - cam.scrollX, this.drone.y - cam.scrollY).setScale(1.8 + this.droneLvl * 0.05);
+          this.dark.erase(this.droneLight);
+        }
+      }
       this.beamFx.setPosition(hx, hy).setRotation(this.facing).setScale(sc).setAlpha(a * 0.12);
     }
     audio.setDepth(depthF);
@@ -3073,8 +3078,6 @@ export class DiveScene extends Phaser.Scene {
       dr.obj.rotation.set(0, face, clamp(dr.vy * -0.002, -0.4, 0.4) * (face ? -1 : 1));
       dr.prop.rotation.x += dt * 40;
       this.glow(dr.x + Math.cos(face) * 16, dr.y, 14, 0xfff0a0, 0.2 + dark * 0.4);
-      if (dark > 0.05 && show) this.droneLight.setVisible(true).setPosition(dr.x, dr.y).setScale(1.8 + this.droneLvl * 0.05);
-      else this.droneLight.setVisible(false);
       if (dr.zap) {
         dg.lineStyle(3, 0x9ff0ff, 0.9);
         dg.beginPath();
