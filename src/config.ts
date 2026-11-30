@@ -54,42 +54,42 @@ export interface UpgradeDef {
 
 export const UPGRADES: UpgradeDef[] = [
   {
-    id: 'suit', name: 'Traje', icon: '🤿', desc: 'Velocidad de nado', maxLevel: 60, baseCost: 15, growth: 1.1,
-    value: (l) => 4 + 0.3 * l,
-    describe: (l) => `${(4 + 0.3 * l).toFixed(1)} m/s`,
+    id: 'suit', name: 'Traje', icon: '🤿', desc: 'Velocidad de nado', maxLevel: 60, baseCost: 100, growth: 1.14,
+    value: (l) => 4 + 0.2 * l,
+    describe: (l) => `${(4 + 0.2 * l).toFixed(1)} m/s`,
   },
   {
-    id: 'oxygen', name: 'Oxígeno', icon: '🫧', desc: 'Tiempo bajo el agua', maxLevel: 60, baseCost: 15, growth: 1.1,
+    id: 'oxygen', name: 'Oxígeno', icon: '🫧', desc: 'Tiempo bajo el agua', maxLevel: 60, baseCost: 90, growth: 1.14,
     value: (l) => 25 + 2.5 * l,
     describe: (l) => `${(25 + 2.5 * l).toFixed(1)} s`,
   },
   {
-    id: 'launcher', name: 'Lanzador', icon: '🚀', desc: 'Impulso', maxLevel: 40, baseCost: 25, growth: 1.12,
+    id: 'launcher', name: 'Lanzador', icon: '🚀', desc: 'Impulso', maxLevel: 40, baseCost: 130, growth: 1.16,
     value: (l) => 20 + 2.2 * l,
     describe: (l) => `${launcherName(l)} · ${Math.round(20 + 2.2 * l)} m/s`,
   },
   {
-    id: 'net', name: 'Red', icon: '🥅', desc: 'Radio de pesca', maxLevel: 40, baseCost: 12, growth: 1.11,
+    id: 'net', name: 'Red', icon: '🥅', desc: 'Radio de pesca', maxLevel: 40, baseCost: 60, growth: 1.15,
     value: (l) => 40 + 3 * l,
     describe: (l) => `radio ${40 + 3 * l}`,
   },
   {
-    id: 'light', name: 'Linterna', icon: '🔦', desc: 'Luz en las zonas oscuras', maxLevel: 30, baseCost: 40, growth: 1.13,
+    id: 'light', name: 'Linterna', icon: '🔦', desc: 'Luz en las zonas oscuras', maxLevel: 30, baseCost: 600, growth: 1.16,
     value: (l) => 1 + 0.05 * l,
     describe: (l) => `luz ×${(1 + 0.05 * l).toFixed(2)}`,
   },
   {
-    id: 'armor', name: 'Armadura', icon: '🛡️', desc: 'Reduce el daño recibido', maxLevel: 30, baseCost: 50, growth: 1.13,
+    id: 'armor', name: 'Armadura', icon: '🛡️', desc: 'Reduce el daño recibido', maxLevel: 30, baseCost: 220, growth: 1.16,
     value: (l) => 1 - 0.015 * l,
     describe: (l) => `−${Math.round(1.5 * l)}% daño`,
   },
   {
-    id: 'skills', name: 'Habilidades', icon: '⚡', desc: 'Recarga', maxLevel: 15, baseCost: 60, growth: 1.17,
+    id: 'skills', name: 'Habilidades', icon: '⚡', desc: 'Recarga', maxLevel: 15, baseCost: 400, growth: 1.22,
     value: (l) => 1 - 0.03 * l,
     describe: (l) => `−${3 * l}% (duran +${4 * l}%)`,
   },
   {
-    id: 'drone', name: 'Dron compañero', icon: '🛸', desc: 'Ayudante', maxLevel: 20, baseCost: 120, growth: 1.14,
+    id: 'drone', name: 'Dron compañero', icon: '🛸', desc: 'Ayudante', maxLevel: 20, baseCost: 800, growth: 1.18,
     value: (l) => l,
     describe: (l) => droneDesc(l),
   },
@@ -474,6 +474,18 @@ export interface Range {
   max: number;
 }
 
+export type Twist = 'wall' | 'whirl' | 'elite' | 'maze';
+
+/** Retos de cada nivel del océano (los de guardián y jefe no llevan: ahí el reto es el jefe). */
+function twistsFor(local: number, ocean: number): Twist[] {
+  const table: Twist[][] = [
+    ocean > 0 ? ['elite'] : [], ocean > 0 ? ['whirl'] : [], ['whirl'], [],
+    ['wall'], ['elite'], ['maze', 'wall'], [],
+    ['wall', 'whirl'], ['elite', 'wall'], ['maze', 'elite', 'whirl'], [],
+  ];
+  return table[local] ?? [];
+}
+
 export interface LevelDef {
   index: number; // índice global 0..N-1
   ocean: number;
@@ -508,6 +520,10 @@ export interface LevelDef {
   darkness: number;
   fish: FishDef[];
   hazards: Hazards; // por cada 100 m
+  /** Retos del nivel: muralla de corriente, remolinos, guardia de élite, laberinto. */
+  twists: Twist[];
+  /** Velocidad de traje (m/s) que se espera en este nivel: la muralla de corriente la pone a prueba. */
+  expectSpeed: number;
   bands?: Band[]; // solo en el modo infinito
 }
 
@@ -533,6 +549,8 @@ function buildLevels(): LevelDef[] {
       const biome = oc.biomes[Math.min(oc.biomes.length - 1, Math.floor(t * oc.biomes.length))];
       const goalM = Math.round((70 + v * 22) / 10) * 10;
       const boss = i === LEVELS_PER_OCEAN - 1 ? oc.boss : null;
+      const twists = twistsFor(i, o);
+      const maze = twists.includes('maze');
       const icy = biome.decor === 'ice';
       out.push({
         index: g,
@@ -548,13 +566,13 @@ function buildLevels(): LevelDef[] {
         enemyDmg: +(1 + o * 0.18).toFixed(2),
         boss,
         cave: {
-          openness: o === 0 && i < 3 ? 0.5 - i * 0.08 : 0.24 - d * 0.2,
+          openness: (o === 0 && i < 3 ? 0.5 - i * 0.08 : 0.24 - d * 0.2) - (maze ? 0.05 : 0),
           noiseScale: icy ? 260 : biome.decor === 'abyss' ? 230 : 300,
           pathR: { min: 95 - d * 25, max: 150 - d * 40 },
           wiggle: 140 + d * 420,
           shaftM: Math.round(Math.min(goalM * 0.35, 25 + v * 2.5)),
-          branches: 1 + Math.round(d * 7),
-          cracks: v < 2 ? 0 : 1 + Math.round(d * 5),
+          branches: 1 + Math.round(d * 7) + (maze ? 3 : 0),
+          cracks: v < 2 ? 0 : 1 + Math.round(d * 5) + (maze ? 3 : 0),
           chambers: 1 + Math.round(t * 2) + (boss ? 1 : 0),
         },
         currents: {
@@ -573,6 +591,9 @@ function buildLevels(): LevelDef[] {
         goldChance: g === 0 ? 0 : 0.04,
         darkness: oc.dark[0] + (oc.dark[1] - oc.dark[0]) * t,
         fish: FISH_POOLS[o],
+        twists,
+        // Traje esperado: unos 1,1 niveles de traje por cada paso de dificultad
+        expectSpeed: +(4 + 0.22 * v).toFixed(1),
         hazards: {
           vents: oc.hazards.vents ? 1 + t * 2 : 0,
           icicles: oc.hazards.icicles ? 2 + t * 3 : 0,
@@ -670,6 +691,8 @@ function buildEndless(): LevelDef {
     darkness: 0,
     fish: first.fish,
     hazards: { vents: 0, icicles: 0, whirlpools: 0, mines: 0, boulders: 0 },
+    twists: [],
+    expectSpeed: 4,
     bands,
   };
 }
@@ -715,13 +738,13 @@ export interface ShopWeapon {
 }
 
 export const WEAPON_SHOP: ShopWeapon[] = [
-  { kind: 'speargun', price: 120, unlockLevel: 0, unlockDepth: 0, desc: 'Fiable y precisa. Un arpón por disparo.' },
-  { kind: 'bubble', price: 350, unlockLevel: 4, unlockDepth: 150, desc: 'Ráfagas rápidas que aturden y empujan.' },
-  { kind: 'triple', price: 700, unlockLevel: 8, unlockDepth: 300, desc: 'Tres arpones en abanico.' },
-  { kind: 'crossbow', price: 1600, unlockLevel: 12, unlockDepth: 600, desc: 'Virotes que atraviesan a varios enemigos.' },
-  { kind: 'ice', price: 3000, unlockLevel: 24, unlockDepth: 1200, desc: 'Congela a los enemigos un rato.' },
-  { kind: 'trident', price: 6500, unlockLevel: 36, unlockDepth: 1800, desc: 'Rayo que salta de un enemigo a otro.' },
-  { kind: 'torpedo', price: 12000, unlockLevel: 48, unlockDepth: 2400, desc: 'Teledirigido. Explota en área.' },
+  { kind: 'speargun', price: 300, unlockLevel: 0, unlockDepth: 0, desc: 'Fiable y precisa. Un arpón por disparo.' },
+  { kind: 'bubble', price: 900, unlockLevel: 4, unlockDepth: 150, desc: 'Ráfagas rápidas que aturden y empujan.' },
+  { kind: 'triple', price: 1800, unlockLevel: 8, unlockDepth: 300, desc: 'Tres arpones en abanico.' },
+  { kind: 'crossbow', price: 4000, unlockLevel: 12, unlockDepth: 600, desc: 'Virotes que atraviesan a varios enemigos.' },
+  { kind: 'ice', price: 8000, unlockLevel: 24, unlockDepth: 1200, desc: 'Congela a los enemigos un rato.' },
+  { kind: 'trident', price: 16000, unlockLevel: 36, unlockDepth: 1800, desc: 'Rayo que salta de un enemigo a otro.' },
+  { kind: 'torpedo', price: 30000, unlockLevel: 48, unlockDepth: 2400, desc: 'Teledirigido. Explota en área.' },
 ];
 
 export type WeaponStat = 'dmg' | 'rate' | 'mag';

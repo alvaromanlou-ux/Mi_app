@@ -103,6 +103,7 @@ interface Enemy {
   freeze: number;
   group: number;
   revealed: boolean;
+  elite: boolean; // guardia de élite: más grande y duro
   cloudT: number; // pulpo de anillos azules: próxima nube de veneno
   invisT: number; // tiempo que le queda invisible
   invisCd: number;
@@ -965,6 +966,9 @@ export class DiveScene extends Phaser.Scene {
       this.boulders.push({ x: a.x, y: a.y + r * 0.6, vy: 0, r, state: 'wait', t: 0, m });
     }
 
+    // Retos del nivel
+    if (!lv.bands && top === 0) this.placeTwists(goal, rng);
+
     // Pieza de colección escondida (tercera estrella): en el callejón más apartado del camino
     const hideSpot = (y0: number, y1: number): Pt | null => {
       let best: Pt | null = null;
@@ -1057,6 +1061,43 @@ export class DiveScene extends Phaser.Scene {
     if (this.minimap?.scene) this.minimap.setTexture('minimap');
   }
 
+  /** Retos de los niveles normales: muralla de corriente, remolinos y guardia de élite cerca de la meta. */
+  private placeTwists(goal: number, rng: Rng): void {
+    const lv = this.level;
+    const cave = this.cave;
+    if (lv.twists.includes('wall')) {
+      // Corriente hacia arriba de lado a lado: hay que llevar el traje que pide el nivel (el acelerón ayuda)
+      // Con el traje esperado se avanza a ~1,6 m/s; con mucho menos, cuesta demasiado oxígeno
+      const up = Math.max(1.5, lv.expectSpeed - 1.6);
+      const h = 520;
+      const y0 = Math.max(cave.path[1]?.y ?? 400, goal - 300 - h);
+      this.currents.push({ x: 0, y: y0, w: cave.W, h, vx: 0, vy: -up * PX_PER_M });
+      const p = cave.path.reduce((b, q) => (Math.abs(q.y - (y0 + h / 2)) < Math.abs(b.y - (y0 + h / 2)) ? q : b), cave.path[0]);
+      text(this, p.x, y0 + 18, `⬆ ${up.toFixed(1)} m/s · muralla de corriente`, 15, '#dffcff', true).setAlpha(0.85).setDepth(3);
+    }
+    if (lv.twists.includes('whirl')) {
+      // Remolinos cerrando el camino hacia la meta
+      const pts = cave.path.filter((q) => q.y > goal - 900 && q.y < goal - 250);
+      for (let k = 0; k < 3 && pts.length; k++) {
+        const q = rng.pick(pts);
+        const x = q.x + rng.range(-60, 60);
+        const y = q.y + rng.range(-40, 40);
+        if (cave.isOpen(x, y, 60)) this.whirls.push({ x, y, r: rng.range(120, 170), s: rng.range(240, 320), phase: rng.range(0, 6) });
+      }
+    }
+    if (lv.twists.includes('elite')) {
+      // El enemigo más duro del océano, más grande y fuerte, guardando el tramo final
+      const pool = lv.enemies.map((e) => ENEMIES[e.kind]).filter((d) => d.move === 'swim' && !d.ambush && !d.group);
+      const def = pool.sort((a, b) => b.hp * b.damage - a.hp * a.damage)[0];
+      const p = def && (cave.randomOpen(rng, goal - 420, goal - 160, def.r + 20) ?? cave.randomOpen(rng, goal - 700, goal - 120, def.r + 10));
+      if (def && p) {
+        this.spawnEnemy(def, p.x, p.y, null, lv.enemyHp * 4, lv.enemyDmg * 1.35);
+        const e = this.enemies[this.enemies.length - 1];
+        e.elite = true;
+      }
+    }
+  }
+
   /** Coloca un enemigo (o un banco, si caza en grupo) en un tramo vertical. */
   private spawnOne(def: EnemyDef, y0: number, y1: number, hp: number, dmg: number, rng: Rng): void {
     const cave = this.cave;
@@ -1118,7 +1159,7 @@ export class DiveScene extends Phaser.Scene {
     const e: Enemy = {
       def, x, y, vx: 0, vy: 0, angle: this.rng.chance(0.5) ? 0 : Math.PI, phase: this.rng.range(0, 6), hp: Math.round(def.hp * hpMult * 10) / 10, maxHp: Math.round(def.hp * hpMult * 10) / 10, dmgMult,
       state: def.kind === 'eel' || def.ambush ? 'hide' : 'patrol', t: 0, homeX: x, homeY: y, tx: x, ty: y, mouth: 0, flash: 0, extend: 0,
-      ldx: 0, ldy: 0, ax: 0, ay: 0, anx: 0, any: 0, reach: 0, lostT: 0, stun: 0, freeze: 0, group: -1, revealed: !def.ambush, cloudT: 3, invisCd: 6, invisT: 0,
+      ldx: 0, ldy: 0, ax: 0, ay: 0, anx: 0, any: 0, reach: 0, lostT: 0, stun: 0, freeze: 0, group: -1, revealed: !def.ambush, cloudT: 3, invisCd: 6, invisT: 0, elite: false,
     };
     if (a) {
       e.ax = a.x;
@@ -3281,6 +3322,7 @@ export class DiveScene extends Phaser.Scene {
         const m = makeEnemyModel(e.def);
         if (m) {
           c = m;
+          if (e.elite) m.obj.scale.multiplyScalar(1.3);
           (e.def.move === 'anchored' ? this.world3dBack : this.world3d).scene.add(m.obj);
           this.enemy3d.set(e, m);
           m.update({ ...pose, freeze: 0 }, 0);
@@ -3290,6 +3332,10 @@ export class DiveScene extends Phaser.Scene {
         c.obj.visible = true;
         c.update({ ...pose, freeze: e.freeze }, dt);
         if (e.def.ambush) setModelAlpha(c, e.revealed ? 1 : this.sonarT > 0 ? 0.55 : 0.16);
+        if (e.elite && e.state !== 'dead') {
+          this.glow(e.x, e.y, e.def.r * 2.6, 0xffd23f, 0.35 + 0.12 * Math.sin(t * 4));
+          this.glow(e.x, e.y, e.def.r * 1.4, 0xfff3b0, 0.25);
+        }
         if (e.def.kind === 'blueRing') {
           const inv = e.invisT > 0 && e.state !== 'dead';
           setModelAlpha(c, inv ? (this.sonarT > 0 ? 0.45 : 0.06) : 1);
