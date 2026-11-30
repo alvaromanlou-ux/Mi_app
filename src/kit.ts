@@ -190,72 +190,117 @@ export function pill(scene: Phaser.Scene, x: number, y: number, w: number, h: nu
   return c;
 }
 
-/** Cabecera blanca: atrás, título centrado, monedas y ajustes. */
+/** Texto claro sobre el fondo del océano (con sombra suave para que se lea). */
+export function lt(scene: Phaser.Scene, x: number, y: number, str: string, size = 18, color = '#ffffff', weight: 600 | 700 | 800 | 900 = 900): Phaser.GameObjects.Text {
+  return label(scene, x, y, str, size, color, weight).setShadow(0, 2, 'rgba(2,12,30,0.45)', 4, false, true);
+}
+
+/** Colores claros para texto sobre el océano. */
+export const L = { white: '#ffffff', soft: '#cdeeff', gold: '#ffe066', green: '#86efac' };
+
+/** Panel translúcido oscuro con borde fino (las tarjetas sobre el océano). */
+export function glass(scene: Phaser.Scene, x: number, y: number, w: number, h: number, r = 24, alpha = 0.42): Phaser.GameObjects.Graphics {
+  const g = scene.add.graphics();
+  g.fillStyle(0x021a33, alpha);
+  g.fillRoundedRect(x, y, w, h, r);
+  g.lineStyle(1.5, 0xffffff, 0.2);
+  g.strokeRoundedRect(x, y, w, h, r);
+  return g;
+}
+
+/** Fondo del océano con siluetas, cáusticas, burbujas y peces nadando. Devuelve la función que anima los peces. */
+export function oceanBg(scene: Phaser.Scene, biome: { surface: number; rockDark: number; decor: string }, deep: number, fish: { def: unknown; draw: (g: Phaser.GameObjects.Graphics, x: number, y: number, a: number, ph: number) => void }[] = []): (dt: number) => void {
+  const bg = scene.add.graphics();
+  bg.fillGradientStyle(biome.surface, biome.surface, deep, deep, 1);
+  bg.fillRect(0, 0, GAME_W, GAME_H);
+  scene.add.tileSprite(0, 0, GAME_W, GAME_H, `bg-far-${biome.decor}`).setOrigin(0).setTint(biome.rockDark).setAlpha(0.35);
+  scene.add.tileSprite(0, 0, GAME_W, GAME_H, `bg-mid-${biome.decor}`).setOrigin(0).setTint(biome.rockDark).setAlpha(0.7);
+  scene.add.tileSprite(0, 0, GAME_W, GAME_H, 'caustics').setOrigin(0).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.1).setTileScale(1.8);
+  const fg = scene.add.graphics().setAlpha(0.6);
+  scene.add.particles(0, 0, 'bubble', {
+    x: { min: 0, max: GAME_W }, y: GAME_H + 10, speedY: { min: -40, max: -90 }, speedX: { min: -8, max: 8 },
+    scale: { min: 0.4, max: 1.1 }, alpha: { start: 0.6, end: 0 }, lifespan: 9000, frequency: 400,
+  });
+  const sw = fish.map((f, i) => ({ f, x: Math.random() * GAME_W, y: 240 + i * 110, vx: (i % 2 ? -1 : 1) * (25 + Math.random() * 30), ph: i }));
+  return (dt: number) => {
+    fg.clear();
+    for (const s of sw) {
+      s.x += s.vx * dt;
+      s.ph += dt * 7;
+      if (s.x > GAME_W + 60) s.x = -60;
+      if (s.x < -60) s.x = GAME_W + 60;
+      s.f.draw(fg, s.x, s.y + Math.sin(s.ph * 0.2) * 6, s.vx > 0 ? 0 : Math.PI, s.ph);
+    }
+  };
+}
+
+/** Cabecera sobre el océano: atrás, título, monedas y ajustes. */
 export function header(
   scene: Phaser.Scene,
   title: string,
   o: { back?: () => void; coins?: number; gear?: () => void } = {},
 ): { coins?: Phaser.GameObjects.Text } {
-  const g = scene.add.graphics().setDepth(50);
-  g.fillStyle(0xffffff);
-  g.fillRect(0, 0, GAME_W, 70);
-  g.fillStyle(C.line);
-  g.fillRect(0, 70, GAME_W, 1.5);
-  label(scene, GAME_W / 2 - (o.back ? 0 : 30), 36, title, 21, C.ink, 900).setDepth(51);
+  if (title) lt(scene, GAME_W / 2, 38, title, 23, '#ffffff', 900).setDepth(51);
   if (o.back) {
-    const b = scene.add.container(40, 36).setDepth(51);
+    const b = scene.add.container(40, 38).setDepth(51);
     const bg = scene.add.graphics();
-    bg.fillStyle(C.soft);
-    bg.fillCircle(0, 0, 26);
-    bg.lineStyle(3.5, C.inkN);
+    bg.fillStyle(0xffffff, 0.22);
+    bg.fillCircle(0, 0, 25);
+    bg.lineStyle(1.5, 0xffffff, 0.4);
+    bg.strokeCircle(0, 0, 25);
+    bg.lineStyle(3.5, 0xffffff);
     bg.beginPath();
-    bg.moveTo(5, -10);
+    bg.moveTo(5, -9);
     bg.lineTo(-5, 0);
-    bg.lineTo(5, 10);
+    bg.lineTo(5, 9);
     bg.strokePath();
     b.add(bg);
-    tappable(scene, b, 56, 56, o.back);
+    tappable(scene, b, 54, 54, o.back);
   }
   let coins: Phaser.GameObjects.Text | undefined;
   if (o.coins !== undefined) {
-    const cx = GAME_W - (o.gear ? 112 : 64);
+    const cx = GAME_W - (o.gear ? 116 : 70);
     const pg = scene.add.graphics().setDepth(51);
-    pg.fillStyle(C.indigoBg);
-    pg.fillRoundedRect(cx - 56, 14, 112, 44, 22);
-    scene.add.image(cx - 30, 36, 'coin').setScale(0.95).setDepth(51);
-    coins = label(scene, cx + 10, 37, `${o.coins}`, 18, C.indigo, 900).setDepth(51);
+    pg.fillStyle(0x021a33, 0.45);
+    pg.fillRoundedRect(cx - 58, 16, 116, 44, 22);
+    pg.lineStyle(1.5, 0xffffff, 0.25);
+    pg.strokeRoundedRect(cx - 58, 16, 116, 44, 22);
+    scene.add.image(cx - 32, 38, 'coin').setScale(0.95).setDepth(51);
+    coins = label(scene, cx + 10, 39, `${o.coins}`, 18, L.gold, 900).setDepth(51);
   }
   if (o.gear) {
-    const gc = scene.add.container(GAME_W - 34, 36).setDepth(51);
+    const gc = scene.add.container(GAME_W - 36, 38).setDepth(51);
     const gg = scene.add.graphics();
-    gg.lineStyle(3, 0x374151);
+    gg.fillStyle(0xffffff, 0.22);
+    gg.fillCircle(0, 0, 25);
+    gg.lineStyle(3, 0xffffff);
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2;
-      gg.lineBetween(Math.cos(a) * 9, Math.sin(a) * 9, Math.cos(a) * 14, Math.sin(a) * 14);
+      gg.lineBetween(Math.cos(a) * 8, Math.sin(a) * 8, Math.cos(a) * 12.5, Math.sin(a) * 12.5);
     }
-    gg.strokeCircle(0, 0, 10);
-    gg.strokeCircle(0, 0, 4.5);
+    gg.strokeCircle(0, 0, 8.5);
+    gg.strokeCircle(0, 0, 3.5);
     gc.add(gg);
-    tappable(scene, gc, 48, 48, o.gear);
+    tappable(scene, gc, 52, 52, o.gear);
   }
   return { coins };
 }
 
-/** Control segmentado tipo píldora. */
+/** Control segmentado tipo píldora (sobre el océano). */
 export function segmented(scene: Phaser.Scene, x: number, y: number, w: number, options: string[], active: number, onPick: (i: number) => void, h = 46): void {
   const g = scene.add.graphics();
-  g.fillStyle(C.soft);
+  g.fillStyle(0x021a33, 0.45);
   g.fillRoundedRect(x - w / 2, y - h / 2, w, h, h / 2);
+  g.lineStyle(1.5, 0xffffff, 0.2);
+  g.strokeRoundedRect(x - w / 2, y - h / 2, w, h, h / 2);
   const sw = (w - 8) / options.length;
   options.forEach((opt, i) => {
     const cx = x - w / 2 + 4 + sw * i + sw / 2;
     if (i === active) {
-      g.fillStyle(0x000000, 0.08);
-      g.fillRoundedRect(cx - sw / 2, y - h / 2 + 6, sw, h - 8, (h - 8) / 2);
       g.fillStyle(0xffffff);
       g.fillRoundedRect(cx - sw / 2, y - h / 2 + 4, sw, h - 8, (h - 8) / 2);
     }
-    label(scene, cx, y, opt, 15, i === active ? C.ink : C.grey, 900);
+    label(scene, cx, y, opt, 15, i === active ? C.ink : L.soft, 900);
     if (i !== active) {
       const z = scene.add.zone(cx, y, sw, h).setInteractive({ useHandCursor: true });
       z.on('pointerup', () => {

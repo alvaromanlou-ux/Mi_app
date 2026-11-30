@@ -4,10 +4,17 @@ import { ENDLESS_DARK_M, ENDLESS_LEVEL, GAME_H, GAME_W, LEVELS, LEVELS_PER_OCEAN
 import { achCtx, getMeta, getSave, persist } from '../save';
 import { checkAchievements, fishGoal, relicInfo, starCount } from '../meta';
 import { setupCamera } from '../ui';
-import { C, GRAD, label, panel, pill, whiteBg } from '../kit';
+import { C, GRAD, label, panel, pill } from '../kit';
+import { menuOcean } from '../menuBg';
 import type { DiveResult } from './DiveScene';
 
 export class ResultScene extends Phaser.Scene {
+  private animFish: (dt: number) => void = () => undefined;
+
+  update(_t: number, dms: number): void {
+    this.animFish(dms / 1000);
+  }
+
   constructor() {
     super('Result');
   }
@@ -53,7 +60,7 @@ export class ResultScene extends Phaser.Scene {
     persist();
     audio.setMusic('menu');
 
-    whiteBg(this);
+    this.animFish = menuOcean(this, r.endless ? 0 : level.ocean);
     const win = r.reachedGoal;
     const grad = r.endless ? GRAD.purple : win ? [0x10b981, 0x065f46] : GRAD.red;
     const glow = r.endless ? 0xc084fc : win ? 0x6ee7b7 : 0xf87171;
@@ -137,7 +144,7 @@ export class ResultScene extends Phaser.Scene {
     const next = unlockedNew ? 'Siguiente nivel  →' : r.endless ? 'Bucear otra vez  →' : 'Reintentar  ↻';
     pill(this, GAME_W / 2, top + H - 128, GAME_W - 100, 52, '🔧 Ir al taller', () => this.scene.start('Upgrades'), { outline: 0xffffff, color: '#ffffff', size: 18 });
     pill(this, GAME_W / 2, top + H - 62, GAME_W - 100, 60, next, () => this.scene.start('Dive', { level: r.endless ? 0 : save.level }), { color: win ? '#065f46' : r.endless ? '#6d28d9' : '#991b1b', size: 19 });
-    pill(this, GAME_W / 2, top + H + 50, 220, 50, '🏠 Menú', () => this.scene.start('Shop'), { fill: C.soft, color: C.ink, size: 17 });
+    pill(this, GAME_W / 2, top + H + 50, 220, 50, '🏠 Menú', () => this.scene.start('Shop'), { outline: 0xffffff, color: '#ffffff', size: 17 });
 
     // Logros nuevos: cartel oscuro que baja desde arriba
     freshAch.forEach((a, i) => {

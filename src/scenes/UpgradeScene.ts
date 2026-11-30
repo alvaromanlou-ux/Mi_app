@@ -4,7 +4,8 @@ import { audio } from '../audio';
 import { ENDLESS_DARK_M, GAME_W, LEVELS, UPGRADES, UpgradeDef, upgradeCost, upgradeTier } from '../config';
 import { makeDroneModel } from '../creatures3d';
 import { drawBoat } from '../draw';
-import { C, header, label, panel, pill, segmented, whiteBg, whiteCard } from '../kit';
+import { L, glass, header, label, panel, pill, segmented } from '../kit';
+import { menuOcean } from '../menuBg';
 import { cosmeticColor } from '../meta';
 import { Diver3D } from '../models3d';
 import { currentEquip, getMeta, getMode, getSave, lightUnlocked, persist } from '../save';
@@ -39,6 +40,7 @@ export class UpgradeScene extends Phaser.Scene {
   private diver: Diver3D | null = null;
   private drone: ReturnType<typeof makeDroneModel> | null = null;
   private t = 0;
+  private animFish: (dt: number) => void = () => undefined;
   private spin = 0;
   private busy = false;
 
@@ -55,7 +57,7 @@ export class UpgradeScene extends Phaser.Scene {
     this.diver = null;
     this.drone = null;
     setupCamera(this);
-    whiteBg(this);
+    this.animFish = menuOcean(this, Math.floor(getSave().level / 12), false);
     audio.setMusic('menu');
     const save = getSave();
 
@@ -98,12 +100,13 @@ export class UpgradeScene extends Phaser.Scene {
     this.maxScroll = Math.max(0, UPGRADES.length * CARD_STEP - (VIEW_BOT - VIEW_TOP) + 10);
     this.setupScroll();
 
-    pill(this, GAME_W / 2, 904, GAME_W - 40, 62, '¡A BUCEAR!  →', () => this.scene.start(getMode() === 'endless' ? 'Dive' : 'Levels', { level: getMode() === 'endless' ? 0 : save.level }), { fill: C.inkN, size: 21 });
+    pill(this, GAME_W / 2, 904, GAME_W - 40, 62, '¡A BUCEAR!  →', () => this.scene.start('Dive', { level: getMode() === 'endless' ? 0 : save.level }), { size: 21 });
     this.refresh();
   }
 
   update(_t: number, dms: number): void {
     const dt = dms / 1000;
+    this.animFish(dt);
     this.t += dt;
     // Gira despacio, como en un expositor
     this.pivot.rotation.y = this.t * 0.7 + this.spin;
@@ -208,14 +211,14 @@ export class UpgradeScene extends Phaser.Scene {
     const save = getSave();
     const y = i * CARD_STEP;
     const color = UP_COLOR[def.id] ?? 0x2563eb;
-    const card = whiteCard(this, 20, y, GAME_W - 40, CARD_H, 22);
+    const card = glass(this, 20, y, GAME_W - 40, CARD_H, 22, 0.5);
     const ic = this.add.graphics();
-    ic.fillStyle(color, 0.14);
+    ic.fillStyle(color, 0.35);
     ic.fillCircle(56, y + 40, 25);
-    const icon = label(this, 56, y + 41, def.icon, 25, C.ink, 800);
-    const name = label(this, 94, y + 22, '', 17, C.ink, 900).setOrigin(0, 0.5);
-    const tier = label(this, 94, y + 43, '', 13, Phaser.Display.Color.IntegerToColor(color).rgba, 900).setOrigin(0, 0.5);
-    const effect = label(this, 94, y + 62, '', 12, C.grey, 700).setOrigin(0, 0.5);
+    const icon = label(this, 56, y + 41, def.icon, 25, '#ffffff', 800);
+    const name = label(this, 94, y + 22, '', 17, '#ffffff', 900).setOrigin(0, 0.5);
+    const tier = label(this, 94, y + 43, '', 13, L.gold, 900).setOrigin(0, 0.5);
+    const effect = label(this, 94, y + 62, '', 12, L.soft, 700).setOrigin(0, 0.5);
     const bar = this.add.graphics();
     const btn = this.add.graphics();
     const btnT = label(this, GAME_W - 92, y + 38, '', 16, '#ffffff', 900);
@@ -232,7 +235,7 @@ export class UpgradeScene extends Phaser.Scene {
         name.setText(`${def.name}  🔒`);
         tier.setText(getMode() === 'endless' ? `Se desbloquea a ${ENDLESS_DARK_M} m` : 'Se desbloquea en el Mar de Hielo');
         effect.setText('donde empieza la oscuridad');
-        btn.fillStyle(C.soft);
+        btn.fillStyle(0xffffff, 0.18);
         btn.fillRoundedRect(GAME_W - 150, y + 18, 116, 42, 21);
         btnT.setText('🔒');
         return;
@@ -247,16 +250,16 @@ export class UpgradeScene extends Phaser.Scene {
       const filled = maxed ? segs : lvl % 10;
       const sw = (GAME_W - 270) / segs;
       for (let k = 0; k < segs; k++) {
-        bar.fillStyle(k < filled ? color : C.soft, 1);
+        bar.fillStyle(k < filled ? color : 0xffffff, k < filled ? 1 : 0.18);
         bar.fillRoundedRect(94 + k * sw, y + CARD_H - 15, sw - 3, 6, 3);
       }
       const cost = upgradeCost(def, lvl);
       const can = !maxed && save.coins >= cost;
       btn.fillStyle(0x000000, 0.1);
       btn.fillRoundedRect(GAME_W - 150, y + 21, 116, 42, 21);
-      btn.fillStyle(maxed ? 0x9ca3af : can ? 0x22c55e : 0xd1d5db);
+      btn.fillStyle(maxed ? 0x9ca3af : can ? 0x22c55e : 0x3a5a6a);
       btn.fillRoundedRect(GAME_W - 150, y + 17, 116, 42, 21);
-      btnT.setText(maxed ? 'MAX' : `🪙 ${cost}`).setColor(can || maxed ? '#ffffff' : '#6b7280');
+      btnT.setText(maxed ? 'MAX' : `🪙 ${cost}`).setColor(can || maxed ? '#ffffff' : '#a9c2cf');
     });
   }
 

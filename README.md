@@ -43,11 +43,10 @@ Cada océano tiene su paleta, peces, enemigos, armas y peligros. El nivel 12 de 
   con batería mientras luchas contra él.
 
 ### Interfaz
-Los menús siguen el estilo de las otras apps del estudio: fondo blanco, cabecera con monedas y ajustes,
-letra Nunito muy gruesa, tarjetas grandes con degradado y círculos decorativos, botones en píldora y
-modales oscuros con borde brillante (pausa y resultados). El inicio tiene la tarjeta del modo elegido
-(Océanos o Infinito) y accesos a Taller, Armería, Álbum y Bestiario; la selección de niveles va en su
-propia pantalla.
+El menú principal tiene el océano elegido de fondo, con sus peces nadando, y la cuadrícula de 12 niveles
+como siempre. Los botones, tarjetas y letra (Nunito) siguen el estilo de las apps del estudio: botones en
+píldora blancos, tarjetas translúcidas redondeadas, casillas de nivel con degradado y modales con borde
+brillante en la pausa y los resultados. Taller, Armería y Álbum usan el mismo fondo de océano.
 
 ### Taller visual
 El taller muestra el barco con su lanzador y **el mismo buceador 3D del juego** girando como en un

@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { audio } from '../audio';
 import { ENEMIES, EnemyKind, FISH_POOLS, GAME_H, GAME_W, GOLD_FISH, OCEANS } from '../config';
 import { drawEnemy, drawFish } from '../draw';
-import { C, header, label, panel, segmented, whiteBg, whiteCard } from '../kit';
+import { C, L, glass, header, label, panel, segmented } from '../kit';
+import { menuOcean } from '../menuBg';
 import {
   ACHIEVEMENTS, BESTIARY, COLLECTIONS, COSMETICS, CosmeticSlot, checkAchievements, collectionCount, cosmeticColor,
 } from '../meta';
@@ -18,6 +19,11 @@ const VIEW_BOT = GAME_H;
 /** Álbum: logros, bestiario, colecciones y aspectos del buceador. */
 export class AlbumScene extends Phaser.Scene {
   private tab: Tab = 'ach';
+  private animFish: (dt: number) => void = () => undefined;
+
+  update(_t: number, dms: number): void {
+    this.animFish(dms / 1000);
+  }
   private content!: Phaser.GameObjects.Container;
   private scrollY = 0;
   private maxScroll = 0;
@@ -30,7 +36,7 @@ export class AlbumScene extends Phaser.Scene {
 
   create(data: { tab?: Tab; scroll?: number }): void {
     setupCamera(this);
-    whiteBg(this);
+    this.animFish = menuOcean(this, Math.floor(getSave().level / 12), false);
     audio.setMusic('menu');
     this.tab = data?.tab ?? 'ach';
     this.taps = [];
@@ -55,8 +61,8 @@ export class AlbumScene extends Phaser.Scene {
 
     // Cabecera y pestañas, por encima del contenido
     const bar = this.add.graphics().setDepth(40);
-    bar.fillStyle(0xffffff);
-    bar.fillRect(0, 70, GAME_W, VIEW_TOP - 70);
+    bar.fillStyle(0x021a33, 0.7);
+    bar.fillRect(0, 0, GAME_W, VIEW_TOP);
     header(this, 'Álbum', { back: () => this.scene.start('Shop'), coins: getSave().coins });
     const tabs: Tab[] = ['ach', 'beasts', 'items', 'looks'];
     const segY = 102;
@@ -107,7 +113,7 @@ export class AlbumScene extends Phaser.Scene {
     this.content.add(o);
   }
 
-  private t(x: number, y: number, s: string, size = 17, color: string = C.ink, weight: 600 | 700 | 800 | 900 = 900): Phaser.GameObjects.Text {
+  private t(x: number, y: number, s: string, size = 17, color: string = '#ffffff', weight: 600 | 700 | 800 | 900 = 900): Phaser.GameObjects.Text {
     const o = label(this, x, y, s, size, color, weight);
     this.add2(o);
     return o;
@@ -122,30 +128,36 @@ export class AlbumScene extends Phaser.Scene {
   private buildAchievements(): number {
     const meta = getMeta();
     const ctx = achCtx();
-    this.t(24, 22, `${meta.achDone.length} de ${ACHIEVEMENTS.length} conseguidos`, 16, C.grey, 800).setOrigin(0, 0.5);
+    this.t(24, 22, `${meta.achDone.length} de ${ACHIEVEMENTS.length} conseguidos`, 16, L.soft, 800).setOrigin(0, 0.5);
     ACHIEVEMENTS.forEach((a, i) => {
       const y = 44 + i * 100;
       const isDone = meta.achDone.includes(a.id);
       const claimed = meta.achClaimed.includes(a.id);
       const [v, max] = a.progress(meta, ctx);
-      this.add2(panel(this, 18, y, GAME_W - 36, 88, [0xffffff, 0xffffff], { radius: 22, shadow: true, border: isDone && !claimed ? 0xfbbf24 : 0xeef0f4, flat: isDone ? 0xf0fdf4 : 0xffffff }));
+      this.add2(glass(this, 18, y, GAME_W - 36, 88, 22, isDone ? 0.55 : 0.45));
+      if (isDone && !claimed) {
+        const ring = this.add.graphics();
+        ring.lineStyle(3, 0xfbbf24);
+        ring.strokeRoundedRect(18, y, GAME_W - 36, 88, 22);
+        this.add2(ring);
+      }
       const g = this.add.graphics();
       this.add2(g);
       g.fillStyle(isDone ? 0x22c55e : 0x9ca3af, 0.15);
       g.fillCircle(56, y + 44, 25);
-      this.t(56, y + 45, a.icon, 24, C.ink, 800).setAlpha(isDone ? 1 : 0.55);
+      this.t(56, y + 45, a.icon, 24, '#ffffff', 800).setAlpha(isDone ? 1 : 0.55);
       this.t(92, y + 22, a.name, 17).setOrigin(0, 0.5);
-      this.t(92, y + 44, a.desc, 12, C.grey, 700).setOrigin(0, 0.5);
+      this.t(92, y + 44, a.desc, 12, L.soft, 700).setOrigin(0, 0.5);
       const reward = `🪙 ${a.coins}${a.reward ? `  +  ${COSMETICS.find((c) => c.id === a.reward)?.name}` : ''}`;
-      this.t(92, y + 66, reward, 12, '#b45309', 900).setOrigin(0, 0.5);
+      this.t(92, y + 66, reward, 12, L.gold, 900).setOrigin(0, 0.5);
       if (!isDone) {
-        g.fillStyle(C.soft);
+        g.fillStyle(0xffffff, 0.18);
         g.fillRoundedRect(GAME_W - 148, y + 38, 110, 10, 5);
         g.fillStyle(0x4f46e5);
         g.fillRoundedRect(GAME_W - 148, y + 38, Math.max(8, (110 * Math.min(v, max)) / max), 10, 5);
-        this.t(GAME_W - 93, y + 62, `${Math.min(v, max)}/${max}`, 12, C.grey, 800);
+        this.t(GAME_W - 93, y + 62, `${Math.min(v, max)}/${max}`, 12, L.soft, 800);
       } else if (claimed) {
-        this.t(GAME_W - 93, y + 44, '✔', 28, '#16a34a');
+        this.t(GAME_W - 93, y + 44, '✔', 28, L.green);
       } else {
         g.fillStyle(0x000000, 0.1);
         g.fillRoundedRect(GAME_W - 150, y + 26, 114, 42, 21);
@@ -171,7 +183,7 @@ export class AlbumScene extends Phaser.Scene {
   private buildBestiary(): number {
     const meta = getMeta();
     const seen = new Set(meta.seen);
-    this.t(24, 22, `${BESTIARY.filter((b) => seen.has(b.key)).length} de ${BESTIARY.length} criaturas descubiertas`, 16, C.grey, 800).setOrigin(0, 0.5);
+    this.t(24, 22, `${BESTIARY.filter((b) => seen.has(b.key)).length} de ${BESTIARY.length} criaturas descubiertas`, 16, L.soft, 800).setOrigin(0, 0.5);
     const cw = 158;
     const ch = 158;
     const gap = (GAME_W - 36 - cw * 3) / 2;
@@ -181,7 +193,7 @@ export class AlbumScene extends Phaser.Scene {
       const known = seen.has(b.key);
       this.add2(known
         ? panel(this, cx, cy, cw, ch, OCEAN_GRAD[b.ocean], { radius: 24, circles: true, shadow: true })
-        : panel(this, cx, cy, cw, ch, [C.soft, C.soft], { radius: 24, flat: C.soft }));
+        : glass(this, cx, cy, cw, ch, 24, 0.5));
       if (b.boss && known) this.t(cx + cw - 22, cy + 22, '👑', 18, '#ffffff', 800);
       const art = this.add.graphics();
       this.add2(art);
@@ -195,7 +207,7 @@ export class AlbumScene extends Phaser.Scene {
         drawFish(art, def, 0, 0, 0, 1, Math.min(2.2, 110 / def.len));
       }
       if (!known) art.setAlpha(0.08);
-      this.t(cx + cw / 2, cy + ch - 30, known ? b.name : '???', 14, known ? '#ffffff' : '#9ca3af').setWordWrapWidth(cw - 14);
+      this.t(cx + cw / 2, cy + ch - 30, known ? b.name : '???', 14, known ? '#ffffff' : L.soft).setWordWrapWidth(cw - 14);
       if (known && b.kind === 'enemy') this.t(cx + cw / 2, cy + ch - 12, `⚔ ${meta.kills[b.key.slice(2)] ?? 0}`, 12, 'rgba(255,255,255,0.85)', 800);
       this.taps.push({ x0: cx, x1: cx + cw, y0: cy, y1: cy + ch, fn: () => known && this.beastPopup(b.key) });
     });
@@ -238,28 +250,28 @@ export class AlbumScene extends Phaser.Scene {
   private buildCollections(): number {
     const meta = getMeta();
     const owned = new Set(meta.items);
-    this.t(24, 22, 'Una pieza escondida en cada nivel y cada 400 m del infinito', 13, C.grey, 800).setOrigin(0, 0.5);
+    this.t(24, 22, 'Una pieza escondida en cada nivel y cada 400 m del infinito', 13, L.soft, 800).setOrigin(0, 0.5);
     let y = 44;
     for (const col of COLLECTIONS) {
       const n = collectionCount(meta, col.id);
-      this.add2(whiteCard(this, 18, y, GAME_W - 36, 336, 24));
+      this.add2(glass(this, 18, y, GAME_W - 36, 336, 24, 0.5));
       this.t(40, y + 30, `${col.icon} ${col.name}`, 19).setOrigin(0, 0.5);
-      this.t(GAME_W - 40, y + 30, `${n}/${col.items.length}`, 17, n === col.items.length ? '#16a34a' : C.indigo).setOrigin(1, 0.5);
+      this.t(GAME_W - 40, y + 30, `${n}/${col.items.length}`, 17, n === col.items.length ? L.green : L.gold).setOrigin(1, 0.5);
       const rewards = COSMETICS.filter((c) => c.how.includes(col.name) || c.how.includes(col.name.split(' ')[0].toLowerCase()));
-      this.t(40, y + 56, `Recompensas: ${rewards.map((r) => r.name).join(' · ')}`, 12, C.grey, 700).setOrigin(0, 0.5);
+      this.t(40, y + 56, `Recompensas: ${rewards.map((r) => r.name).join(' · ')}`, 12, L.soft, 700).setOrigin(0, 0.5);
       const g = this.add.graphics();
       this.add2(g);
       col.items.forEach((name, i) => {
         const cx = 70 + (i % 5) * 100;
         const cy = y + 104 + Math.floor(i / 5) * 60;
         const has = owned.has(`${col.id}-${i}`);
-        g.fillStyle(has ? col.color : C.soft);
+        g.fillStyle(has ? col.color : 0xffffff, has ? 1 : 0.15);
         g.fillCircle(cx, cy, 25);
         if (has) {
           g.lineStyle(3, 0xffffff, 1);
           g.strokeCircle(cx, cy, 25);
         }
-        this.t(cx, cy, has ? col.icon : '?', has ? 22 : 17, has ? C.ink : '#9ca3af', 900);
+        this.t(cx, cy, has ? col.icon : '?', has ? 22 : 17, has ? C.ink : L.soft, 900);
         this.taps.push({ x0: cx - 28, x1: cx + 28, y0: cy - 28, y1: cy + 28, fn: () => this.toast(has ? name : `${name}: aún no la has encontrado`) });
       });
       y += 352;
@@ -314,17 +326,23 @@ export class AlbumScene extends Phaser.Scene {
       for (const c of COSMETICS.filter((x) => x.slot === slot)) {
         const un = c.unlocked(meta);
         const eq = meta.cosmetics[slot] === c.id;
-        this.add2(panel(this, 18, y, GAME_W - 36, 62, [0xffffff, 0xffffff], { radius: 20, shadow: un, border: eq ? 0x22c55e : 0xeef0f4, flat: un ? 0xffffff : C.soft }));
+        this.add2(glass(this, 18, y, GAME_W - 36, 62, 20, un ? 0.5 : 0.3));
+        if (eq) {
+          const ring = this.add.graphics();
+          ring.lineStyle(3, 0x4ade80);
+          ring.strokeRoundedRect(18, y, GAME_W - 36, 62, 20);
+          this.add2(ring);
+        }
         const sg = this.add.graphics();
         this.add2(sg);
         sg.fillStyle(c.color >= 0 ? c.color : suitC, un ? 1 : 0.35);
         sg.fillCircle(52, y + 31, 17);
         sg.lineStyle(2, 0xe5e7eb, 1);
         sg.strokeCircle(52, y + 31, 17);
-        this.t(82, y + 21, `${un ? '' : '🔒 '}${c.name}`, 16, un ? C.ink : '#9ca3af').setOrigin(0, 0.5);
-        this.t(82, y + 42, c.how, 12, C.grey, 700).setOrigin(0, 0.5);
-        if (eq) this.t(GAME_W - 74, y + 31, '✔ Puesto', 14, '#16a34a');
-        else if (un) this.t(GAME_W - 74, y + 31, 'Ponerse', 14, C.indigo);
+        this.t(82, y + 21, `${un ? '' : '🔒 '}${c.name}`, 16, un ? '#ffffff' : '#9fb8c8').setOrigin(0, 0.5);
+        this.t(82, y + 42, c.how, 12, L.soft, 700).setOrigin(0, 0.5);
+        if (eq) this.t(GAME_W - 74, y + 31, '✔ Puesto', 14, L.green);
+        else if (un) this.t(GAME_W - 74, y + 31, 'Ponerse', 14, L.gold);
         const yy = y;
         this.taps.push({
           x0: 18, x1: GAME_W - 18, y0: yy, y1: yy + 62, fn: () => {
