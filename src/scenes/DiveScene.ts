@@ -104,6 +104,7 @@ interface Enemy {
   group: number;
   revealed: boolean;
   elite: boolean; // guardia de élite: más grande y duro
+  stones: number; // nutria: piedras que le quedan
   cloudT: number; // pulpo de anillos azules: próxima nube de veneno
   invisT: number; // tiempo que le queda invisible
   invisCd: number;
@@ -294,6 +295,11 @@ export class DiveScene extends Phaser.Scene {
   private whirls: Whirl[] = [];
   private clouds: { x: number; y: number; r: number; t: number; life: number }[] = [];
   private knock: { vx: number; vy: number; t: number } | null = null;
+  private stones: { x: number; y: number; vx: number; vy: number; dmg: number; spin: number }[] = [];
+  private inks: { x: number; y: number; r: number; t: number; life: number }[] = [];
+  private inkT = 0;
+  private inkWas = false;
+  private fxLate: { x: number; y: number; r: number; c: number }[] = [];
   private mines: Mine[] = [];
   private boulders: Boulder[] = [];
   private groupSeq = 0;
@@ -463,6 +469,9 @@ export class DiveScene extends Phaser.Scene {
     this.whirls = [];
     this.clouds = [];
     this.knock = null;
+    this.stones = [];
+    this.inks = [];
+    this.inkT = 0;
     this.mines = [];
     this.boulders = [];
     this.groupSeq = 0;
@@ -1159,7 +1168,7 @@ export class DiveScene extends Phaser.Scene {
     const e: Enemy = {
       def, x, y, vx: 0, vy: 0, angle: this.rng.chance(0.5) ? 0 : Math.PI, phase: this.rng.range(0, 6), hp: Math.round(def.hp * hpMult * 10) / 10, maxHp: Math.round(def.hp * hpMult * 10) / 10, dmgMult,
       state: def.kind === 'eel' || def.ambush ? 'hide' : 'patrol', t: 0, homeX: x, homeY: y, tx: x, ty: y, mouth: 0, flash: 0, extend: 0,
-      ldx: 0, ldy: 0, ax: 0, ay: 0, anx: 0, any: 0, reach: 0, lostT: 0, stun: 0, freeze: 0, group: -1, revealed: !def.ambush, cloudT: 3, invisCd: 6, invisT: 0, elite: false,
+      ldx: 0, ldy: 0, ax: 0, ay: 0, anx: 0, any: 0, reach: 0, lostT: 0, stun: 0, freeze: 0, group: -1, revealed: !def.ambush, cloudT: 3, invisCd: 6, invisT: 0, elite: false, stones: 3,
     };
     if (a) {
       e.ax = a.x;
@@ -1840,8 +1849,11 @@ export class DiveScene extends Phaser.Scene {
 
     // Oscuridad y música
     const depthF = this.py / this.cave.goalPx;
-    if (this.level.darkness > 0 || this.level.bands) {
-      const a = this.darkAt(Math.max(0, this.py));
+    if (this.level.darkness > 0 || this.level.bands || this.inkT > 0 || this.inkWas) {
+      // La tinta del pulpo deja casi a ciegas: solo se ve un poco alrededor del buceador
+      const ink = this.inkT > 0 ? Math.min(0.93, 0.55 + this.inkT * 0.2) : 0;
+      this.inkWas = this.inkT > 0;
+      const a = Math.max(this.level.darkness > 0 || this.level.bands ? this.darkAt(Math.max(0, this.py)) : 0, ink);
       // El haz sale de la cabeza y se alarga con la mejora de linterna
       const sc = 0.45 + (this.stats.light - 1) * 0.55;
       const hx = this.px + Math.cos(this.facing) * 20;
@@ -1850,8 +1862,13 @@ export class DiveScene extends Phaser.Scene {
       this.dark.clear();
       if (a > 0.01) {
         this.dark.fill(0x000000, a);
-        this.lightMask.setPosition(hx - cam.scrollX, hy - cam.scrollY).setRotation(this.facing).setScale(sc);
-        this.dark.erase(this.lightMask);
+        if (ink > 0.3) {
+          this.droneLight.setPosition(this.px - cam.scrollX, this.py - cam.scrollY).setScale(1.5);
+          this.dark.erase(this.droneLight);
+        } else {
+          this.lightMask.setPosition(hx - cam.scrollX, hy - cam.scrollY).setRotation(this.facing).setScale(sc);
+          this.dark.erase(this.lightMask);
+        }
         if (this.drone && this.phase !== 'aim') {
           this.droneLight.setPosition(this.drone.x - cam.scrollX, this.drone.y - cam.scrollY).setScale(1.8 + this.droneLvl * 0.05);
           this.dark.erase(this.droneLight);
@@ -2212,6 +2229,82 @@ export class DiveScene extends Phaser.Scene {
     }
   }
 
+  /** Nutria marina: mantiene la distancia y lanza piedras; tras tres, baja al fondo a por más (y es vulnerable). */
+  private otterAI(e: Enemy, dt: number, dx: number, dy: number, dist: number, sees: boolean): { x: number; y: number; face: boolean } {
+    const def = e.def;
+    const nx = dx / dist;
+    const ny = dy / dist;
+    e.extend = Math.max(0, e.extend - dt * 2);
+    if (e.state === 'recover') {
+      // Bucea hasta el suelo, recoge piedras y vuelve
+      e.mouth = 0;
+      if (e.t <= 0) {
+        e.stones = 3;
+        e.state = sees ? 'chase' : 'patrol';
+        e.cloudT = 0.8;
+        this.floatText(e.x, e.y - 40, '🪨🪨🪨', '#ffffff', 18, 900);
+      }
+      return { x: Math.sin(this.time0 * 2) * 20, y: def.chaseSpeed * 0.8, face: false };
+    }
+    if (!sees) {
+      e.state = 'patrol';
+      e.mouth = 0;
+      return { x: Math.cos(e.phase * 0.2) * def.speed * 0.6, y: Math.sin(e.phase * 0.15) * 30, face: false };
+    }
+    if (e.state === 'windup') {
+      e.mouth = Math.min(1, e.mouth + dt * 3);
+      if (e.t <= 0) {
+        // Lanza en parábola apuntando un poco por delante del buceador
+        const T = Math.max(0.5, Math.min(1.2, dist / 430));
+        const tx = this.px + this.vx * T * 0.5;
+        const ty = this.py + this.vy * T * 0.5;
+        const g = 320;
+        const hx = e.x + Math.cos(e.angle) * def.len * 0.3;
+        const hy = e.y - def.h * 0.4;
+        this.stones.push({ x: hx, y: hy, vx: (tx - hx) / T, vy: (ty - hy) / T - 0.5 * g * T, dmg: def.damage * e.dmgMult, spin: 0 });
+        audio.slash();
+        e.extend = 1;
+        e.mouth = 0;
+        e.stones--;
+        e.cloudT = 1.4;
+        if (e.stones <= 0) {
+          e.state = 'recover';
+          e.t = 3.2;
+        } else e.state = 'chase';
+      }
+      return { x: -nx * 30, y: -ny * 30, face: true };
+    }
+    e.state = 'chase';
+    e.mouth = 0;
+    e.cloudT -= dt;
+    if (e.cloudT <= 0 && e.stones > 0 && dist < def.aggro) {
+      e.state = 'windup';
+      e.t = 0.45;
+    }
+    // Se mantiene a media distancia: huye si te acercas, se acerca si te alejas, si no, rodea
+    if (dist < 200) return { x: -nx * def.chaseSpeed * 1.2, y: -ny * def.chaseSpeed * 1.2, face: true };
+    if (dist > 400) return { x: nx * def.chaseSpeed * 0.8, y: ny * def.chaseSpeed * 0.8, face: true };
+    return { x: -ny * def.speed, y: nx * def.speed * 0.6, face: true };
+  }
+
+  /** Pulpo del kelp: tentáculo de largo alcance (ver biteReach) y nubes de tinta que ciegan. */
+  private inkOctoTick(e: Enemy, dt: number, dist: number): void {
+    if (e.state === 'dead') return;
+    e.cloudT -= dt;
+    if (e.cloudT <= 0 && dist < e.def.aggro) {
+      e.cloudT = 7;
+      this.inks.push({ x: e.x, y: e.y, r: 20, t: 0, life: 6 });
+      // Chorro de huida
+      const l = Math.hypot(e.x - this.px, e.y - this.py) || 1;
+      e.vx = ((e.x - this.px) / l) * 320;
+      e.vy = ((e.y - this.py) / l) * 320;
+      e.state = 'recover';
+      e.t = 1;
+      audio.pop();
+      this.bubbles.explode(12, e.x, e.y);
+    }
+  }
+
   /** Camarón mantis: un golpe con muchísimo empuje. Si te estampa contra la roca, duele más. */
   private mantisPunch(e: Enemy, dx: number, dy: number, dist: number): void {
     e.extend = 1;
@@ -2247,6 +2340,30 @@ export class DiveScene extends Phaser.Scene {
       if (c.t < c.life - 0.6 && this.hurtT <= 0 && Math.hypot(c.x - this.px, c.y - this.py) < c.r * 0.85) this.hurt(1.5, '¡Veneno!');
     }
     this.clouds = this.clouds.filter((c) => c.t < c.life);
+    // Piedras de la nutria: caen en parábola y se rompen contra la roca
+    for (const st of this.stones) {
+      st.vy += 320 * dt;
+      st.x += st.vx * dt;
+      st.y += st.vy * dt;
+      st.spin += dt * 8;
+      if (this.hurtT <= 0 && Math.hypot(st.x - this.px, st.y - this.py) < 12 + DIVER_R) {
+        this.hurt(st.dmg, '¡Pedrada!', true);
+        this.knock = { vx: st.vx * 0.5, vy: st.vy * 0.5, t: 0.3 };
+        st.dmg = -1;
+      } else if (this.cave.sample(st.x, st.y) > 0 || st.y > this.cave.H) {
+        this.bubbles.explode(5, st.x, st.y);
+        st.dmg = -1;
+      }
+    }
+    this.stones = this.stones.filter((st) => st.dmg >= 0);
+    // Tinta: si te metes dentro, te quedas casi a ciegas unos segundos
+    this.inkT = Math.max(0, this.inkT - dt);
+    for (const c of this.inks) {
+      c.t += dt;
+      c.r = Math.min(150, c.r + dt * 160);
+      if (c.t < c.life - 0.8 && Math.hypot(c.x - this.px, c.y - this.py) < c.r * 0.85) this.inkT = Math.max(this.inkT, 2.6);
+    }
+    this.inks = this.inks.filter((c) => c.t < c.life);
     for (const m of this.mines) {
       if (m.state === 'gone') continue;
       const d = Math.hypot(m.x - this.px, m.y - this.py);
@@ -2496,6 +2613,7 @@ export class DiveScene extends Phaser.Scene {
         continue;
       }
       if (def.kind === 'blueRing' && active) this.blueRingTick(e, dt, dist);
+      if (def.kind === 'inkOcto' && active) this.inkOctoTick(e, dt, dist);
       if (def.style === 'mantis') e.extend = Math.max(0, e.extend - dt * 2.5);
       const sees = active && dist < def.aggro && (def.boss || this.cave.lineOfSight(e.x, e.y, this.px, this.py));
       let tvx = 0;
@@ -2505,6 +2623,11 @@ export class DiveScene extends Phaser.Scene {
       if (stunned) {
         e.stun -= dt;
         e.mouth = 0.2;
+      } else if (def.style === 'otter') {
+        const v = this.otterAI(e, dt, dx, dy, dist, sees);
+        tvx = v.x;
+        tvy = v.y;
+        faceDiver = v.face;
       } else if (def.attack === 'spikes') {
         // Pez león: se acerca despacio; sus espinas hacen daño al tocarlo
         if (sees) {
@@ -2688,6 +2811,7 @@ export class DiveScene extends Phaser.Scene {
   private biteReach(e: Enemy): number {
     const d = e.def;
     if (d.style === 'plesio') return d.len * (0.72 + e.extend * 0.35);
+    if (d.kind === 'inkOcto') return d.len * (0.45 + e.extend * 3.1);
     if (d.attack === 'grab') return d.len * (0.45 + e.extend * 0.9);
     if (d.style === 'crab' || d.style === 'isopod') return d.len * 0.55;
     return d.len * 0.45;
@@ -2866,6 +2990,8 @@ export class DiveScene extends Phaser.Scene {
 
   private damage(e: Enemy, dmg: number): void {
     if (e.state === 'dead') return;
+    if (e.def.style === 'otter' && e.state === 'recover') dmg *= 1.5; // buscando piedras en el fondo: vulnerable
+    if (e.def.kind === 'inkOcto' && e.hp - dmg > 0 && Math.floor((e.hp - dmg) / (e.maxHp / 3)) < Math.floor(e.hp / (e.maxHp / 3))) e.cloudT = 0; // suelta tinta al perder un tercio de vida
     if (dmg >= 1.5 || e.def.boss) this.hitStop = Math.max(this.hitStop, e.def.boss ? 0.05 : 0.04);
     e.revealed = true;
     if (e.group >= 0) for (const o of this.enemies) if (o.group === e.group && o.state === 'patrol') o.state = 'chase';
@@ -3145,6 +3271,23 @@ export class DiveScene extends Phaser.Scene {
       cg.fillRect(v.x - 18, v.y - v.h, 36, v.h);
       this.glow(v.x, v.y - 6, 40, 0xff6a1a, 0.45 + Math.sin(t * 5 + v.phase) * 0.1);
     }
+    // Tinta del pulpo: nubes muy oscuras
+    for (const c of this.inks) {
+      if (!vis(c.x, c.y, c.r + 20)) continue;
+      const fade = Math.min(1, (c.life - c.t) / 0.8) * Math.min(1, c.t / 0.25);
+      for (let k = 0; k < 7; k++) {
+        const a = k * 0.9 + c.t * 0.4;
+        cg.fillStyle(k % 2 ? 0x0b0614 : 0x1e1033, 0.5 * fade);
+        cg.fillCircle(c.x + Math.cos(a) * c.r * 0.45, c.y + Math.sin(a) * c.r * 0.35, c.r * 0.55);
+      }
+    }
+    // Piedras de la nutria
+    for (const st of this.stones) {
+      cg.fillStyle(0x6b7078);
+      cg.fillCircle(st.x, st.y, 9);
+      cg.fillStyle(0xa4aab2);
+      cg.fillCircle(st.x - 3 + Math.cos(st.spin) * 1.5, st.y - 3 + Math.sin(st.spin) * 1.5, 3.5);
+    }
     // Nubes de veneno del pulpo de anillos azules
     for (const c of this.clouds) {
       if (!vis(c.x, c.y, c.r + 20)) continue;
@@ -3336,6 +3479,20 @@ export class DiveScene extends Phaser.Scene {
           this.glow(e.x, e.y, e.def.r * 2.6, 0xffd23f, 0.35 + 0.12 * Math.sin(t * 4));
           this.glow(e.x, e.y, e.def.r * 1.4, 0xfff3b0, 0.25);
         }
+        if (e.def.kind === 'inkOcto' && e.extend > 0.05 && e.state !== 'dead') {
+          // Tentáculo largo que se estira hacia el buceador
+          const reach = this.biteReach(e);
+          const ex = e.x + Math.cos(e.angle) * reach;
+          const ey = e.y + Math.sin(e.angle) * reach;
+          const n = Math.max(16, Math.round(reach / 9));
+          for (let k = 0; k < n; k++) {
+            const f = k / n;
+            const wob = Math.sin(f * 6 + this.time0 * 8) * 6 * (1 - f);
+            const x = e.x + (ex - e.x) * f - Math.sin(e.angle) * wob;
+            const y = e.y + (ey - e.y) * f + Math.cos(e.angle) * wob;
+            this.fxLate.push({ x, y, r: 10 - f * 6, c: k % 4 === 0 ? 0xf0b090 : 0xb5532a });
+          }
+        }
         if (e.def.kind === 'blueRing') {
           const inv = e.invisT > 0 && e.state !== 'dead';
           setModelAlpha(c, inv ? (this.sonarT > 0 ? 0.45 : 0.06) : 1);
@@ -3444,6 +3601,12 @@ export class DiveScene extends Phaser.Scene {
     this.updateShots(dt);
     const fx = this.fxG;
     fx.clear();
+    // Tentáculos largos (por encima de los modelos)
+    for (const p of this.fxLate) {
+      fx.fillStyle(p.c, 1);
+      fx.fillCircle(p.x, p.y, p.r);
+    }
+    this.fxLate = [];
     for (const s of this.shots) {
       const l = Math.hypot(s.vx, s.vy) || 1;
       const ux = s.vx / l;
