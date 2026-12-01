@@ -376,6 +376,7 @@ export class DiveScene extends Phaser.Scene {
   private abilBtns: { def: AbilityDef; x: number; y: number; icon: Phaser.GameObjects.Text }[] = [];
   private dashT = 0;
   private dashDir = 0;
+  private dashHinted = false;
   private sonarT = 0;
   private sonarRing = -1;
   private shieldT = 0;
@@ -1804,8 +1805,14 @@ export class DiveScene extends Phaser.Scene {
     let dvy = 0;
     if (this.dashT > 0) {
       this.dashT -= dt;
-      dvx = Math.cos(this.dashDir) * 560;
-      dvy = Math.sin(this.dashDir) * 560;
+      // Dentro de una corriente el agua frena el acelerón: no sirve para saltarse las murallas
+      const dashV = nowIn ? 200 : 560;
+      dvx = Math.cos(this.dashDir) * dashV;
+      dvy = Math.sin(this.dashDir) * dashV;
+      if (nowIn && !this.dashHinted && !this.hint.visible) {
+        this.dashHinted = true;
+        this.flashHint('La corriente frena el acelerón', 1200);
+      }
       if (Math.random() < 0.8) this.bubbles.explode(1, this.px - Math.cos(this.dashDir) * 20, this.py - Math.sin(this.dashDir) * 20);
     }
     // Empujón del camarón mantis
@@ -2013,6 +2020,7 @@ export class DiveScene extends Phaser.Scene {
     if (id === 'dash') {
       this.tutDash = true;
       this.dashT = def.dur;
+      this.dashHinted = false;
       this.dashDir = Math.hypot(this.lastIx, this.lastIy) > 0.2 ? Math.atan2(this.lastIy, this.lastIx) : this.facing;
       this.boostV = Math.max(0, this.boostV * 0.5);
       audio.dash();

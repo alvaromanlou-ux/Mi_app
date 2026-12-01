@@ -535,7 +535,8 @@ function buildLevels(): LevelDef[] {
         biome,
         goalM,
         worldW: Math.round(900 + d * 800),
-        coinMult: +(1 + v * 0.25 + v * v * 0.008).toFixed(2),
+        // Multiplicador de monedas por dificultad: ×1 al principio, ~×5 al final del Océano Esmeralda
+        coinMult: +(1 + v * 0.15 + v * v * 0.0025).toFixed(2),
         reward: Math.round(100 * Math.pow(1.13, v)),
         enemyHp: +(1 + o * 0.3).toFixed(2),
         enemyDmg: +(1 + o * 0.18).toFixed(2),
