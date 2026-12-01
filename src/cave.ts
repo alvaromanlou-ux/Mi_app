@@ -27,7 +27,7 @@ export interface DynDecor {
 
 export type DecorKind =
   | 'starfish' | 'shell' | 'pebbles' | 'coral' | 'brain' | 'fan' | 'urchinRock'
-  | 'icicle' | 'iceCrystal' | 'snowMound' | 'chimney' | 'stalactite' | 'crystal' | 'mushroom';
+  | 'icicle' | 'iceCrystal' | 'snowMound' | 'chimney' | 'stalactite' | 'crystal' | 'mushroom' | 'glassSponge';
 
 export interface StaticDecor {
   kind: DecorKind;
@@ -542,6 +542,11 @@ export class Cave {
         if (floor && rng.chance(0.55)) dyn('kelp', rng.range(100, 240), rng.pick([0x3f9e4f, 0x5bb04a, 0x6a9a2a]));
         else if (floor && rng.chance(0.4)) add('urchinRock');
         else if (floor) dyn('grass', rng.range(16, 30), 0x5bb04a);
+      } else if (decor === 'sponge') {
+        // Arrecife de esponjas de cristal: jarrones translúcidos en el suelo y alguno en las paredes
+        if (floor && rng.chance(0.6)) add('glassSponge');
+        else if (!ceil && rng.chance(0.3)) add('glassSponge');
+        else if (floor) add('pebbles');
       } else if (decor === 'ice') {
         if (ceil && rng.chance(0.7)) add('icicle');
         else if (floor && rng.chance(0.5)) add('iceCrystal');

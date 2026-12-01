@@ -76,7 +76,7 @@ export class ArmoryScene extends Phaser.Scene {
     // Comprar / equipar
     const y0 = 472;
     if (!unlocked) {
-      const req = getMode() === 'endless' ? `Llega a ${item.unlockDepth} m en el modo infinito` : `Se desbloquea en el nivel ${item.unlockLevel + 1} (${OCEANS[LEVELS[item.unlockLevel].ocean].name})`;
+      const req = getMode() === 'endless' ? `Llega a ${item.unlockDepth} m en el modo infinito` : (item.unlockLevel >= LEVELS.length ? 'Próximamente, en otros océanos' : `Se desbloquea en el nivel ${item.unlockLevel + 1} (${OCEANS[LEVELS[item.unlockLevel].ocean].name})`);
       label(this, GAME_W / 2, y0, `🔒 ${req}`, 16, L.gold, 900).setShadow(0, 2, 'rgba(0,0,0,0.4)', 4);
     } else if (!owned) {
       pill(this, GAME_W / 2, y0, 300, 56, `Comprar  ·  🪙 ${item.price}`, () => {

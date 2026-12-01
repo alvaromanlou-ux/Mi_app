@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../audio';
-import { ENDLESS_DARK_M, ENDLESS_LEVEL, GAME_W, LEVELS, LEVELS_PER_OCEAN, OCEANS, UPGRADES } from '../config';
+import { ENDLESS_BAND_M, ENDLESS_DARK_M, ENDLESS_LEVEL, GAME_W, LEVELS, LEVELS_PER_OCEAN, OCEANS, UPGRADES } from '../config';
 import { C, GRAD, L, glass, header, iconBadge, label, lt, modal, panel, pill, pinToScreen, segmented, tappable } from '../kit';
 import { menuOcean } from '../menuBg';
 import { fishGoal, starCount } from '../meta';
@@ -110,6 +110,7 @@ export class ShopScene extends Phaser.Scene {
         if (!ok) {
           audio.denied();
           if (o >= 0 && o < OCEANS.length) this.toast('Completa el océano anterior');
+          else if (o >= OCEANS.length) this.toast('Más océanos, próximamente');
           return;
         }
         save.level = Math.min(save.unlocked, o * LEVELS_PER_OCEAN + LEVELS_PER_OCEAN - 1);
@@ -191,7 +192,7 @@ export class ShopScene extends Phaser.Scene {
       lt(this, 74, y, `${OCEANS[bd.ocean].icon} ${bd.biome.name}`, 13, reached ? '#ffffff' : '#9fb8c8', 800).setOrigin(0, 0.5);
       lt(this, GAME_W - 74, y, `${bd.fromM}–${bd.toM} m`, 13, reached ? '#ffffff' : '#9fb8c8', 800).setOrigin(1, 0.5);
     }
-    lt(this, GAME_W / 2, 712, `Pasados 3000 m el ciclo se repite, más oscuro y difícil.\nMinijefe cada 1000 m · linterna desde ${ENDLESS_DARK_M} m`, 12, L.soft, 700);
+    lt(this, GAME_W / 2, 712, `Pasados ${ENDLESS_BAND_M * OCEANS.length * 2} m el ciclo se repite, más oscuro y difícil.\nMinijefe cada 1000 m · linterna desde ${ENDLESS_DARK_M} m`, 12, L.soft, 700);
   }
 
   private toast(msg: string): void {

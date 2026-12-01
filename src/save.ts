@@ -1,4 +1,4 @@
-import { AbilityDef, ENDLESS_DARK_M, LIGHT_UNLOCK_LEVEL, Quality, UpgradeId, WeaponKind, WeaponStat } from './config';
+import { AbilityDef, ENDLESS_DARK_M, LEVELS, LIGHT_UNLOCK_LEVEL, Quality, UpgradeId, WeaponKind, WeaponStat } from './config';
 
 import { AchCtx, Meta, freshMeta } from './meta';
 import type { Equip } from './models3d';
@@ -55,7 +55,11 @@ function freshProfile(): Omit<SaveData, 'muted'> {
 function normalize(p: Partial<Omit<SaveData, 'muted'>> | undefined): Omit<SaveData, 'muted'> {
   const f = freshProfile();
   if (!p) return f;
-  return { ...f, ...p, upgrades: { ...f.upgrades, ...(p.upgrades ?? {}) }, best: p.best ?? [], weapons: { ...f.weapons, ...(p.weapons ?? {}) } };
+  const n = { ...f, ...p, upgrades: { ...f.upgrades, ...(p.upgrades ?? {}) }, best: p.best ?? [], weapons: { ...f.weapons, ...(p.weapons ?? {}) } };
+  // Si se retiraron océanos, no apuntar a niveles que ya no existen
+  n.unlocked = Math.min(n.unlocked, LEVELS.length - 1);
+  n.level = Math.min(n.level, n.unlocked);
+  return n;
 }
 
 let root: Root | null = null;

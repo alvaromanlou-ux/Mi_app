@@ -233,7 +233,7 @@ export class UpgradeScene extends Phaser.Scene {
       btn.clear();
       if (locked) {
         name.setText(`${def.name}  🔒`);
-        tier.setText(getMode() === 'endless' ? `Se desbloquea a ${ENDLESS_DARK_M} m` : 'Se desbloquea en el Mar de Hielo');
+        tier.setText(getMode() === 'endless' ? `Se desbloquea a ${ENDLESS_DARK_M} m` : 'Se desbloquea en el Mar de Cristal');
         effect.setText('donde empieza la oscuridad');
         btn.fillStyle(0xffffff, 0.18);
         btn.fillRoundedRect(GAME_W - 150, y + 18, 116, 42, 21);

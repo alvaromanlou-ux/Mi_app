@@ -299,6 +299,50 @@ export function paintDecorItem(ctx: CanvasRenderingContext2D, d: StaticDecor, bm
       }
       break;
     }
+    case 'glassSponge': {
+      // Esponja de cristal: jarrón translúcido con una trama de celosía, mirando hacia el agua
+      ctx.rotate(ang + Math.PI / 2);
+      const h = rng.range(34, 70);
+      const w = h * rng.range(0.32, 0.45);
+      const lean = rng.range(-0.15, 0.15);
+      ctx.rotate(lean);
+      const body = new Path2D();
+      body.moveTo(-w * 0.35, 4);
+      body.quadraticCurveTo(-w * 0.8, -h * 0.5, -w * 0.55, -h);
+      body.lineTo(w * 0.55, -h);
+      body.quadraticCurveTo(w * 0.8, -h * 0.5, w * 0.35, 4);
+      body.closePath();
+      const g = ctx.createLinearGradient(-w, 0, w, 0);
+      g.addColorStop(0, 'rgba(210,235,250,0.55)');
+      g.addColorStop(0.5, 'rgba(250,253,255,0.8)');
+      g.addColorStop(1, 'rgba(170,205,230,0.5)');
+      ctx.fillStyle = g;
+      ctx.fill(body);
+      ctx.save();
+      ctx.clip(body);
+      ctx.strokeStyle = 'rgba(120,160,190,0.45)';
+      ctx.lineWidth = 1;
+      for (let k = -6; k <= 6; k++) {
+        ctx.beginPath();
+        ctx.moveTo(k * 7, 6);
+        ctx.lineTo(k * 7 + h * 0.5, -h);
+        ctx.moveTo(k * 7, 6);
+        ctx.lineTo(k * 7 - h * 0.5, -h);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 2;
+      ctx.stroke(body);
+      // Boca del jarrón (oscura por dentro)
+      ctx.fillStyle = 'rgba(40,70,100,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(0, -h, w * 0.55, w * 0.16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.stroke();
+      break;
+    }
   }
   ctx.restore();
 }

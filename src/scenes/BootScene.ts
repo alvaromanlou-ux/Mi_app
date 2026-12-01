@@ -103,7 +103,7 @@ export class BootScene extends Phaser.Scene {
   private makeBackdrops(): void {
     const W = 540;
     const H = 1024;
-    for (const theme of ['sand', 'reef', 'kelp', 'ice', 'volcano', 'abyss']) {
+    for (const theme of ['sand', 'reef', 'kelp', 'ice', 'volcano', 'abyss', 'sponge']) {
       for (const layer of ['far', 'mid']) {
         const tex = this.textures.createCanvas(`bg-${layer}-${theme}`, W, H)!;
         const c = tex.getContext();
@@ -174,6 +174,23 @@ export class BootScene extends Phaser.Scene {
         }
       };
       branch(rng.range(-30, 30), -20, -Math.PI / 2, 40, 3);
+      return;
+    }
+    if (theme === 'sponge') {
+      // Siluetas de esponjas de cristal: jarrones de distintos tamaños
+      const n = rng.int(2, 4);
+      for (let k = 0; k < n; k++) {
+        const bx = rng.range(-90, 90);
+        const h = rng.range(80, 200);
+        const w = h * rng.range(0.3, 0.42);
+        c.beginPath();
+        c.moveTo(bx - w * 0.35, 150);
+        c.quadraticCurveTo(bx - w * 0.85, 150 - h * 0.5, bx - w * 0.55, 150 - h);
+        c.lineTo(bx + w * 0.55, 150 - h);
+        c.quadraticCurveTo(bx + w * 0.85, 150 - h * 0.5, bx + w * 0.35, 150);
+        c.closePath();
+        c.fill();
+      }
       return;
     }
     if (theme === 'ice') {

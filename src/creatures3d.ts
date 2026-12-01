@@ -402,7 +402,9 @@ class CrabModel implements Model3D {
     }
     const open = 0.2 + p.mouth * 0.7;
     this.claws.forEach((c, i) => {
-      c.arm.rotation.z = 0.25 + p.mouth * 0.35 + Math.sin(p.phase + i) * 0.05;
+      // extend: estira las pinzas hacia arriba y hacia fuera (ataque del cangrejo de caja)
+      c.arm.rotation.z = 0.25 + p.mouth * 0.35 + Math.sin(p.phase + i) * 0.05 + p.extend * 1.1;
+      c.arm.scale.x = 1 + p.extend * 0.6;
       (c.top as unknown as THREE.Group).rotation.z = open;
     });
     setFx(this.mats, p.flash, p.freeze);
@@ -706,15 +708,30 @@ class MantisModel implements Model3D {
       this.body.add(eg);
       this.eyes.push(eg);
     }
-    // Antenas
+    const prawn = def.kind === 'spotPrawn';
+    // Antenas (larguísimas en el camarón moteado)
     for (const s of [1, -1]) {
-      const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.8, L * 0.5, 4), orange);
-      ant.position.set(L * 0.62, H * 0.15, s * H * 0.12);
-      ant.rotation.set(s * 0.3, 0, -1.25);
+      const al = L * (prawn ? 1.2 : 0.5);
+      const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.8, al, 4), orange);
+      ant.position.set(L * 0.36 + al * 0.45, H * 0.15, s * H * 0.12);
+      ant.rotation.set(s * 0.3, 0, prawn ? -1.45 : -1.25);
       this.body.add(ant);
     }
-    // Mazos (apéndices raptores) plegados bajo la cabeza
-    for (const s of [1, -1]) {
+    // Camarón moteado: motas blancas en el caparazón y un rostro afilado
+    if (prawn) {
+      const white = mat(0xffffff);
+      for (let k = 0; k < 10; k++) {
+        const sp = new THREE.Mesh(new THREE.SphereGeometry(H * 0.08, 6, 4), white);
+        sp.position.set(L * (-0.35 + k * 0.075), H * (0.3 + (k % 2) * 0.08), (k % 2 ? 1 : -1) * H * 0.25);
+        this.body.add(sp);
+      }
+      const rostrum = new THREE.Mesh(new THREE.ConeGeometry(H * 0.12, L * 0.3, 5), dark);
+      rostrum.rotation.z = -Math.PI / 2;
+      rostrum.position.set(L * 0.56, H * 0.22, 0);
+      this.body.add(rostrum);
+    }
+    // Mazos (apéndices raptores) plegados bajo la cabeza (solo el mantis)
+    for (const s of prawn ? [] : [1, -1]) {
       const club = new THREE.Group();
       club.position.set(L * 0.38, -H * 0.3, s * H * 0.3);
       const arm = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.8, L * 0.22, 6), red);

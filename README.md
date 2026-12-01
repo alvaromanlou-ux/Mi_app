@@ -15,16 +15,20 @@ Cuevas más anchas que la pantalla, generadas a partir de un campo de densidad:
 pozo de entrada vertical, camino principal en zigzag, **callejones sin salida** con tesoros o armas al final,
 **grietas** estrechas que sirven de atajo y cámaras amplias.
 
-## Océanos (5 × 12 niveles = 60)
-Cada océano tiene su paleta, peces, enemigos, armas y peligros. El nivel 12 de cada océano tiene un **jefe** que guarda el cofre: hay que derrotarlo para terminar.
+## Océanos (3 × 12 niveles = 36, por ahora)
+Biomas reales, uno tras otro. Cada océano tiene su paleta, peces, enemigos, armas y peligros, dos **guardianes**
+(niveles 4 y 8) y un **jefe de arena** tras una puerta en el nivel 12.
+Vamos océano a océano, ajustando la progresión según se juega.
 
 | Océano | Enemigos | Armas | Peligros | Jefe |
 |--------|----------|-------|----------|------|
 | 🐠 Mar Turquesa | Barracuda, pez león, tiburón, morena | Arpón, burbujas | Medusas | Tiburón tigre colosal |
-| 🌿 Océano Esmeralda | Morena, cangrejo gigante, raya eléctrica, martillo, pez espada | Arpón, triple, ballesta | Medusas | Pulpo gigante |
-| 🧊 Mar de Hielo | Foca leopardo, narval, orca, gran blanco | Arpón, hielo, ballesta, triple | Carámbanos | Orca alfa |
-| 🌋 Océano Volcánico | Isópodo gigante, raya, tiburón duende, martillo, serpiente | Ballesta, tridente, hielo, torpedo | Fumarolas | Serpiente de magma |
-| 🦑 Abismo Eterno | Rape gigante, tiburón duende, calamar gigante, serpiente, plesiosaurio | Todas | Oscuridad | Kraken |
+| 🌿 Océano Esmeralda (bosques de kelp) | Morena, cangrejo gigante, raya eléctrica, martillo, pez espada | Arpón, triple, ballesta | Medusas | Fronda, el dragón de mar foliáceo |
+| 💠 Mar de Cristal (arrecifes de esponjas de cristal) | Cangrejo real, quimera, pez lobo, pulpo camuflado, tiburón de seis branquias | Arpón, hielo, ballesta, triple | Oscuridad | Acorazado, el cangrejo de caja |
+
+**Océanos retirados** (de momento solo queda la idea del jefe, por si se recuperan):
+🧊 Mar de Hielo, con la orca alfa *Témpano*; 🌋 Océano Volcánico, con la serpiente de magma *Magmora*;
+🦑 Abismo Eterno, con el kraken *Abisario*. Están en `RETIRED_OCEANS` (`src/config.ts`).
 
 ### Pausa, ajustes y tutorial
 - **⏸ Pausa** durante la inmersión (botón arriba a la izquierda, o automática al salir de la app):
@@ -113,6 +117,12 @@ según el daño hecho y el resultado muestra cuánta vida le quedaba («Guijarro
     tras tres lanzamientos baja al fondo a por más, y ahí es lenta y recibe más daño.
   - **Tintaoscura, el pulpo del kelp** (nivel 8): ataca con un tentáculo de largo alcance y suelta nubes de
     tinta; si entras en una, te quedas casi a ciegas unos segundos.
+- **Mar de Cristal:**
+  - **Pedrusco, el pez roca** (nivel 4): al llegar parece que no hay nadie, pero el cofre no se abre. La cámara
+    enfoca entonces una «roca» del fondo: es él. Lento, con muchísima vida y poco daño, un tanque.
+  - **Centella, el camarón moteado** (nivel 8): muy rápido; dispara **chorros de agua** que te empujan y que a él
+    lo impulsan hacia atrás, lejos de ti. Con poca vida baja a **enterrarse en la arena** y se cura un poco
+    (dos veces como mucho). Si le das mientras está enterrado, sale de golpe.
 - **Cerca del fondo** de cada nivel ya no aparecen criaturas hostiles nuevas (ni medusas), para que el final
   sea casi siempre un uno contra uno. Lo que ya te venía persiguiendo sigue haciéndolo.
 
@@ -133,13 +143,27 @@ cadenas y un cartel de **«PELIGRO · TIBURONES»**. Al cruzarla:
 
 ### Jefe de arena: Fronda, el dragón de las algas
 Nivel 12 del Océano Esmeralda. Puerta cubierta de algas con un cartel de **«CUIDADO · ALGAS VIVAS»**.
-- **Arma:** **red lastrada** (🕸️). Se dirige sola a lo que tengas a la vista; lo que atrapa queda enredado
+- **Arma:** **red lastrada** (🕸️). Se lanza adonde tocas; lo que atrapa queda enredado
   unos segundos y no puede escapar. También revienta burbujas.
 - **Guarida:** bosque de kelp con campos de algas en la arena. Fronda se esconde entre ellas y **solo se le ve,
   y se le puede dar, mientras ataca**. Antes de salir, las algas se agitan.
 - **Ataques:** si estás cerca de unas algas, sale disparado y da un **coletazo** que te lanza contra la roca;
   si estás lejos, asoma y **escupe burbujas** que te persiguen.
 - Tres fases: en la 2 otras algas se agitan para despistar; en la 3 escupe más burbujas y se esconde menos.
+
+### Jefe de arena: Acorazado, el cangrejo de caja
+Nivel 12 del Mar de Cristal. Puerta enmarcada por esponjas de cristal, con arañazos de pinza en la roca y un
+cartel de **«CUIDADO · PINZAS»**.
+- **Arma:** **lanza de picado** (🔱). Al tocar, el buceador se lanza en picado hacia ese punto con la lanza por
+  delante; lo que es duro le devuelve hacia arriba.
+- **Guarida:** una sala amplia con un bosque de esponjas de cristal al fondo. Tú estás arriba; Acorazado avanza de
+  lado, despacio, por la arena, en su **postura defensiva**: las dos pinzas planas plegadas delante de la cara,
+  como un escudo. Bajar en picado contra el caparazón o las pinzas solo da un «¡Clonk!».
+- **Ataque:** un arco rojo marca el alcance; estira las pinzas y **barre** por encima de él. Si te pilla, te lanza
+  lejos y pierdes oxígeno. Si lo esquivas, se queda unos instantes con las pinzas estiradas y **la cara al
+  descubierto**: ese es el momento de caer en picado sobre ella.
+- Tres fases (3 golpes cada una): en la 2 barre dos veces seguidas (ida y vuelta); en la 3 avisa menos,
+  se mueve más deprisa y se queda menos tiempo expuesto.
 
 ### Peligros y enemigos especiales
 - **Remolinos:** arrastran en espiral hacia el centro; hay que nadar con fuerza para salir.
@@ -153,7 +177,7 @@ Nivel 12 del Océano Esmeralda. Puerta cubierta de algas con un cartel de **«CU
 ## Modos de juego
 En el menú principal se elige **🗺️ Niveles** o **♾️ Infinito**. Cada modo tiene **sus propias monedas, mejoras y progreso**.
 
-- **Niveles:** 5 océanos × 12 niveles con jefes.
+- **Niveles:** 3 océanos × 12 niveles con guardianes y jefes de arena.
 - **Infinito:** una inmersión sin fin (hasta 4000 m) que cambia de océano cada 300 m: bioma, peces,
   enemigos, armas y peligros de cada océano, con dificultad, oscuridad y recompensas crecientes.
   Se guarda el récord de profundidad. La linterna se desbloquea al llegar a 1200 m.
@@ -165,12 +189,12 @@ y en cada océano los enemigos tienen más vida (×1 → ×2,2) y hacen más da�
 Las monedas se multiplican según la dificultad real del nivel.
 
 ## Linterna
-Desde el Mar de Hielo los niveles profundos son oscuros de verdad: solo ves lo que ilumina el haz
+En el Mar de Cristal los niveles profundos son oscuros de verdad: solo ves lo que ilumina el haz
 de la linterna (en la dirección en que nadas) y lo que brilla por sí mismo. La mejora alarga el haz.
-En el taller está bloqueada hasta llegar al Mar de Hielo.
+En el taller está bloqueada hasta llegar al Mar de Cristal.
 
 ## Armas
-Se ven en las manos del buceador y apuntan solas al enemigo más cercano. El cuchillo siempre está disponible.
+Se ven en las manos del buceador. Se apunta tocando la pantalla (con una pequeña ayuda hacia el enemigo visible más cercano). El cuchillo siempre está disponible.
 - **Fusil de arpones**, **arpón triple** (abanico), **ballesta perforante** (atraviesa enemigos),
   **pistola de burbujas** (aturde y empuja), **cañón de hielo** (congela), **tridente eléctrico** (rayo en cadena),
   **torpedo** (teledirigido, explota en área).
