@@ -1217,7 +1217,7 @@ export class DiveScene extends Phaser.Scene {
       const y0 = Math.max(goal - 420, wallEnd + 40);
       const p = def && (cave.randomOpen(rng, y0, goal - 120, def.r + 20) ?? cave.randomOpen(rng, Math.max(goal - 700, wallEnd + 20), goal - 100, def.r + 10));
       if (def && p) {
-        this.spawnEnemy(def, p.x, p.y, null, lv.enemyHp * 4, lv.enemyDmg * 1.35);
+        this.spawnEnemy(def, p.x, p.y, null, lv.enemyHp * 3, lv.enemyDmg * 1.1);
         const e = this.enemies[this.enemies.length - 1];
         e.elite = true;
       }
