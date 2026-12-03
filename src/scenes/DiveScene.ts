@@ -40,6 +40,7 @@ import * as THREE from 'three';
 import { World3D } from '../three3d';
 import { Creature3D, Diver3D, fishGeometry } from '../models3d';
 import { makeRockDecoy } from '../bosses3d';
+import { BOT, DiveBot } from '../bot/bot';
 import { JellyModel, Model3D, makeBoulderModel, makeDroneModel, makeEnemyModel, makeFishSquid, makeMineModel, setModelAlpha } from '../creatures3d';
 
 type Phase = 'aim' | 'air' | 'water' | 'over';
@@ -198,6 +199,7 @@ interface Current {
   h: number;
   vx: number;
   vy: number;
+  wall?: boolean;
 }
 
 export interface DiveResult {
@@ -399,6 +401,7 @@ export class DiveScene extends Phaser.Scene {
   private introLayer: Phaser.GameObjects.Container | null = null;
   // Pausa y tutorial
   private paused = false;
+  private bot: DiveBot | null = null;
   private pauseLayer: Phaser.GameObjects.Container | null = null;
   private pauseBtn!: Phaser.GameObjects.Text;
   private tutStep = -1;
@@ -864,6 +867,7 @@ export class DiveScene extends Phaser.Scene {
   /** Cruza la puerta: empieza la batalla en la arena, con lo conseguido hasta aquí. */
   private enterArena(): void {
     if (this.phase === 'over') return;
+    if (BOT.on) BOT.last = { ...(this.bot?.stats ?? {}), arena: true, reason: 'door', o2Left: this.oxygen };
     this.phase = 'over';
     this.joyActive = false;
     audio.setBoss(false);
@@ -1045,7 +1049,7 @@ export class DiveScene extends Phaser.Scene {
     const nW = Math.round((hz2('whirlpools', midY) * spanM) / 100);
     for (let k = 0; k < nW; k++) {
       const p = cave.randomOpen(rng, Math.max(600, top), goal - 200, 90);
-      if (p) this.whirls.push({ x: p.x, y: p.y, r: rng.range(110, 160), s: rng.range(200, 300), phase: rng.range(0, 6) });
+      if (p) this.whirls.push({ x: p.x, y: p.y, r: rng.range(110, 160), s: this.whirlPull(rng), phase: rng.range(0, 6) });
     }
     const nM = Math.round((hz2('mines', midY) * spanM) / 100);
     for (let k = 0; k < nM; k++) {
@@ -1148,11 +1152,13 @@ export class DiveScene extends Phaser.Scene {
       let vx = 0;
       let vy = 0;
       const r = rng.next();
-      if (r < c.lateralChance) vx = rng.sign() * rng.range(c.lateralMs.min, c.lateralMs.max) * PX_PER_M;
+      // Las corrientes normales nunca superan al traje que pide el nivel (las murallas son el reto de traje)
+      const ex = lv.bands ? 99 : lv.expectSpeed;
+      if (r < c.lateralChance) vx = rng.sign() * Math.min(rng.range(c.lateralMs.min, c.lateralMs.max), ex * rng.range(0.5, 0.85)) * PX_PER_M;
       else if (r < c.lateralChance + c.downChance) vy = rng.range(3, 6) * PX_PER_M;
       else {
         const up = bandAt(lv, cy)?.upMs ?? c.upMs;
-        vy = -rng.range(up.min, up.max) * PX_PER_M;
+        vy = -Math.min(rng.range(up.min, up.max), ex * rng.range(0.3, 0.55)) * PX_PER_M;
       }
       const cur = { x: cx - w / 2, y: cy - h / 2, w, h, vx, vy };
       this.currents.push(cur);
@@ -1165,6 +1171,16 @@ export class DiveScene extends Phaser.Scene {
     if (this.minimap?.scene) this.minimap.setTexture('minimap');
   }
 
+  private inWall(y: number, pad: number): boolean {
+    return this.currents.some((c) => c.wall && y > c.y - pad && y < c.y + c.h + pad);
+  }
+
+  /** Fuerza de un remolino: siempre por debajo de la velocidad del traje que pide el nivel, para que se pueda salir nadando. */
+  private whirlPull(rng: Rng): number {
+    if (this.level.bands) return rng.range(160, 230);
+    return rng.range(0.45, 0.62) * this.level.expectSpeed * PX_PER_M;
+  }
+
   /** Retos de los niveles normales: muralla de corriente, remolinos y guardia de élite cerca de la meta. */
   private placeTwists(goal: number, rng: Rng): void {
     const lv = this.level;
@@ -1172,23 +1188,25 @@ export class DiveScene extends Phaser.Scene {
     if (lv.twists.includes('wall')) {
       // Corriente hacia arriba de lado a lado: hay que llevar el traje que pide el nivel (el acelerón ayuda)
       // Con el traje esperado se avanza a ~1,6 m/s; con mucho menos, cuesta demasiado oxígeno
-      const up = Math.max(1.5, lv.expectSpeed - 1.6);
-      const h = 520;
+      const up = Math.max(1.5, lv.expectSpeed - 2.4);
+      const h = 420;
       const y0 = Math.max(cave.path[1]?.y ?? 400, goal - 300 - h);
-      this.currents.push({ x: 0, y: y0, w: cave.W, h, vx: 0, vy: -up * PX_PER_M });
+      this.currents.push({ x: 0, y: y0, w: cave.W, h, vx: 0, vy: -up * PX_PER_M, wall: true });
       const p = cave.path.reduce((b, q) => (Math.abs(q.y - (y0 + h / 2)) < Math.abs(b.y - (y0 + h / 2)) ? q : b), cave.path[0]);
       text(this, p.x, y0 + 18, `⬆ ${up.toFixed(1)} m/s · muralla de corriente`, 15, '#dffcff', true).setAlpha(0.85).setDepth(3);
     }
     if (lv.twists.includes('whirl')) {
       // Remolinos cerrando el camino hacia la meta
-      const pts = cave.path.filter((q) => q.y > goal - 900 && q.y < goal - 250);
+      const pts = cave.path.filter((q) => q.y > goal - 900 && q.y < goal - 250 && !this.inWall(q.y, 220));
       for (let k = 0; k < 3 && pts.length; k++) {
         const q = rng.pick(pts);
         const x = q.x + rng.range(-60, 60);
         const y = q.y + rng.range(-40, 40);
-        if (cave.isOpen(x, y, 60)) this.whirls.push({ x, y, r: rng.range(120, 170), s: rng.range(240, 320), phase: rng.range(0, 6) });
+        if (cave.isOpen(x, y, 60)) this.whirls.push({ x, y, r: rng.range(120, 170), s: this.whirlPull(rng) * 1.1, phase: rng.range(0, 6) });
       }
     }
+    // Un remolino dentro de una muralla de corriente la haría imposible: fuera
+    this.whirls = this.whirls.filter((w) => !this.inWall(w.y, w.r + 40));
     if (lv.twists.includes('elite')) {
       // El enemigo más duro del océano, más grande y fuerte, guardando el tramo final
       const pool = lv.enemies.map((e) => ENEMIES[e.kind]).filter((d) => d.move === 'swim' && !d.ambush && !d.group);
@@ -1668,6 +1686,11 @@ export class DiveScene extends Phaser.Scene {
 
     if (this.phase === 'aim') {
       this.meterT += dt;
+      if (BOT.on && this.meterT > 0.6 && Math.abs((Math.sin(this.meterT * 3.2) + 1) / 2 - 0.5) < BOT.launchTol * (0.5 + Math.random())) {
+        this.bot = new DiveBot();
+        this.launch();
+        return;
+      }
       this.drawMeter();
       this.py = this.startPos.y + this.boat.y;
       this.facing = 0;
@@ -1752,6 +1775,16 @@ export class DiveScene extends Phaser.Scene {
     if (k.RIGHT.isDown || k.D.isDown) ix = 1;
     if (k.UP.isDown || k.W.isDown) iy = -1;
     if (k.DOWN.isDown || k.S.isDown) iy = 1;
+    if (BOT.on && this.bot) {
+      const o = this.bot.think(this, dt);
+      ix = o.ix;
+      iy = o.iy;
+      if (o.shoot) {
+        this.pendingShot = o.shoot;
+        this.marks.push({ x: o.shoot.x, y: o.shoot.y, t: 0 });
+      }
+      if (o.dash && this.abilCd.dash <= 0) this.useAbility('dash');
+    }
     const im = Math.min(1, Math.hypot(ix, iy));
     if (im > 1e-3 && Math.hypot(ix, iy) > 1) {
       const l = Math.hypot(ix, iy);
@@ -1786,8 +1819,10 @@ export class DiveScene extends Phaser.Scene {
     // Corrientes
     let cx = 0;
     let cy = 0;
+    let inWall = false;
     for (const c of this.currents) {
       if (this.px > c.x && this.px < c.x + c.w && this.py > c.y && this.py < c.y + c.h) {
+        if (c.wall) inWall = true;
         // Bordes suaves
         const ex = Math.min(this.px - c.x, c.x + c.w - this.px) / 40;
         const ey = Math.min(this.py - c.y, c.y + c.h - this.py) / 30;
@@ -1803,8 +1838,8 @@ export class DiveScene extends Phaser.Scene {
       const d = Math.hypot(wx, wy);
       if (d < w.r && d > 1) {
         const f = (1 - d / w.r) * w.s;
-        cx += (wx / d) * f - (wy / d) * f * 0.8;
-        cy += (wy / d) * f + (wx / d) * f * 0.8;
+        cx += (wx / d) * f - (wy / d) * f * 0.6;
+        cy += (wy / d) * f + (wx / d) * f * 0.6;
       }
     }
     const nowIn = Math.abs(cx) + Math.abs(cy) > 20;
@@ -1817,11 +1852,11 @@ export class DiveScene extends Phaser.Scene {
     let dvy = 0;
     if (this.dashT > 0) {
       this.dashT -= dt;
-      // Dentro de una corriente el agua frena el acelerón: no sirve para saltarse las murallas
-      const dashV = nowIn ? 200 : 560;
+      // Dentro de una muralla de corriente el agua frena el acelerón: no sirve para saltársela
+      const dashV = inWall ? 200 : 560;
       dvx = Math.cos(this.dashDir) * dashV;
       dvy = Math.sin(this.dashDir) * dashV;
-      if (nowIn && !this.dashHinted && !this.hint.visible) {
+      if (inWall && !this.dashHinted && !this.hint.visible) {
         this.dashHinted = true;
         this.flashHint('La corriente frena el acelerón', 1200);
       }
@@ -4142,6 +4177,7 @@ export class DiveScene extends Phaser.Scene {
 
   private finish(reason: 'oxygen' | 'goal'): void {
     if (this.phase === 'over') return;
+    if (BOT.on) BOT.last = { ...(this.bot?.stats ?? {}), arena: false, reason, o2Left: this.oxygen, bossAlive: !!this.boss && this.boss.state !== 'dead' };
     this.phase = 'over';
     audio.setBoss(false);
     this.joyActive = false;

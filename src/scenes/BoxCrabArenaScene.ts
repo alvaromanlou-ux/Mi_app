@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { BOT, BoxCrabBot } from '../bot/bot';
 import { audio } from '../audio';
 import { ENEMIES, GAME_H, GAME_W, LEVELS, PX_PER_M, RES, UPGRADES } from '../config';
 import { GRAD, label, lt, modal, pill, pinToScreen } from '../kit';
@@ -116,12 +117,15 @@ export class BoxCrabArenaScene extends Phaser.Scene {
   private paused = false;
   private fighting = false;
 
+  private bot: BoxCrabBot | null = null;
+
   constructor() {
     super('BoxCrabArena');
   }
 
   init(data: { carry: DiveResult }): void {
     this.carry = data.carry;
+    this.bot = null;
     const up = getSave().upgrades;
     const val = (id: string) => UPGRADES.find((u) => u.id === id)!.value(up[id as keyof typeof up] ?? 0);
     this.maxO2 = val('oxygen') + 15;
@@ -456,6 +460,13 @@ export class BoxCrabArenaScene extends Phaser.Scene {
       ix /= l;
       iy /= l;
     }
+    if (BOT.on) {
+      this.bot ??= new BoxCrabBot();
+      const o = this.bot.think(this, dt);
+      ix = o.ix;
+      iy = o.iy;
+      if (o.fire) this.startDive(o.fire);
+    }
     if (Math.hypot(ix, iy) > 0.2) this.joy = { x: ix, y: iy };
     const im = Math.min(1, Math.hypot(ix, iy));
     if (this.dive) {
@@ -629,6 +640,11 @@ export class BoxCrabArenaScene extends Phaser.Scene {
     audio.pickup();
     vibrate([20, 40, 20]);
     this.cameras.main.flash(250, 220, 240, 255);
+    if (BOT.on) {
+      this.showHud(true);
+      this.startFight();
+      return;
+    }
     this.paused = true;
     const layer = modal(this, GAME_W - 60, 400, GRAD.night, 0x7dd3fc, 160);
     const y0 = (GAME_H - 400) / 2;
@@ -1029,6 +1045,10 @@ export class BoxCrabArenaScene extends Phaser.Scene {
   // ---------------------------------------------------------------- final
 
   private win(): void {
+    if (BOT.on) {
+      BOT.arenaLog.push({ scene: this.scene.key, win: true, hpFrac: 0 });
+      BOT.arenaTries = 0;
+    }
     this.over = true;
     this.cState = 'dying';
     audio.setBoss(false);
@@ -1060,6 +1080,18 @@ export class BoxCrabArenaScene extends Phaser.Scene {
   private lose(): void {
     if (this.over) return;
     this.over = true;
+    if (BOT.on) {
+      BOT.arenaTries++;
+      BOT.arenaLog.push({ scene: this.scene.key, win: false, hpFrac: this.hp / MAX_HP });
+      this.time.delayedCall(300, () => {
+        if (BOT.arenaTries < 3) this.scene.restart({ carry: this.carry });
+        else {
+          BOT.arenaTries = 0;
+          this.giveUp();
+        }
+      });
+      return;
+    }
     this.oxygen = 0;
     audio.outOfAir();
     audio.setBoss(false);

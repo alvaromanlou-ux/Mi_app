@@ -57,4 +57,10 @@ void (async () => {
 
   // Acceso para depurar desde la consola del navegador.
   (window as unknown as { __game: Phaser.Game }).__game = game;
+
+  // Bot de pruebas (solo con ?bot en la dirección): campaña simulada
+  if (location.search.includes('bot')) {
+    const m = await import('./bot/campaign');
+    (window as unknown as { __campaign: unknown }).__campaign = { run: (o?: object) => m.runCampaign(game, o), turbo: (k?: number) => m.turbo(game, k) };
+  }
 })();
