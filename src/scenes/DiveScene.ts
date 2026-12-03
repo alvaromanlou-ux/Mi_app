@@ -1212,7 +1212,10 @@ export class DiveScene extends Phaser.Scene {
       // El enemigo más duro del océano, más grande y fuerte, guardando el tramo final
       const pool = lv.enemies.map((e) => ENEMIES[e.kind]).filter((d) => d.move === 'swim' && !d.ambush && !d.group);
       const def = pool.sort((a, b) => b.hp * b.damage - a.hp * a.damage)[0];
-      const p = def && (cave.randomOpen(rng, goal - 420, goal - 160, def.r + 20) ?? cave.randomOpen(rng, goal - 700, goal - 120, def.r + 10));
+      // Nunca dentro de una muralla de corriente: ahí no hay forma de esquivarla
+      const wallEnd = Math.max(0, ...this.currents.filter((c) => c.wall).map((c) => c.y + c.h));
+      const y0 = Math.max(goal - 420, wallEnd + 40);
+      const p = def && (cave.randomOpen(rng, y0, goal - 120, def.r + 20) ?? cave.randomOpen(rng, Math.max(goal - 700, wallEnd + 20), goal - 100, def.r + 10));
       if (def && p) {
         this.spawnEnemy(def, p.x, p.y, null, lv.enemyHp * 4, lv.enemyDmg * 1.35);
         const e = this.enemies[this.enemies.length - 1];
