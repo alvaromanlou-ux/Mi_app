@@ -44,7 +44,7 @@ export class DiveBot {
   private prevO2 = -1;
   private dodgeT = 0;
   private shootT = 0;
-  readonly stats = { t: 0, stuck: 0, wall: 0, upCur: 0, whirl: 0, hitLoss: 0, dashes: 0, bossT: 0, progress: 0, airTaken: 0, maxO2: 0 };
+  readonly stats = { t: 0, stuck: 0, wall: 0, upCur: 0, whirl: 0, hitLoss: 0, dashes: 0, bossT: 0, progress: 0, airTaken: 0, maxO2: 0, hurtBy: {} as Record<string, number> };
 
   private build(s: any): void {
     const cave = s.cave;

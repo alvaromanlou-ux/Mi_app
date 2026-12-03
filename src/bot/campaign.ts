@@ -50,6 +50,7 @@ export interface Attempt {
   o2Left: number;
   arena: { win: boolean; hpFrac: number }[];
   skip?: boolean;
+  hurtBy?: Record<string, number>;
 }
 
 function costOf(id: UpgradeId): number {
@@ -176,6 +177,7 @@ export async function runCampaign(game: Phaser.Game, opts: { from?: number; to?:
         hitLoss: last?.hitLoss ?? 0, dashes: last?.dashes ?? 0, progress: last?.progress ?? 0, bossT: last?.bossT ?? 0, o2Left: last?.o2Left ?? 0,
         arena: BOT.arenaLog.map((x) => ({ win: x.win, hpFrac: +x.hpFrac.toFixed(2) })),
         skip: !!last?.skip,
+        hurtBy: last?.hurtBy ?? {},
       };
       log.push(a);
       opts.onAttempt?.(a);

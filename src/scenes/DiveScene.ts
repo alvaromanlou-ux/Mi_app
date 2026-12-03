@@ -2677,6 +2677,7 @@ export class DiveScene extends Phaser.Scene {
     // La armadura reduce el daño
     const seconds = Math.round(raw * this.stats.armor * 10) / 10;
     this.oxygen -= seconds;
+    if (this.bot) this.bot.stats.hurtBy[label] = (this.bot.stats.hurtBy[label] ?? 0) + seconds;
     this.hurtT = 1.2;
     this.flash = 1;
     if (bite) audio.bite();
