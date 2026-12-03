@@ -95,7 +95,8 @@ function purchase(kind: string, lv: number, bought: string[]): void {
   const cheaper = (a: UpgradeId, b: UpgradeId) => (costOf(a) <= costOf(b) ? a : b);
   switch (kind) {
     case 'current':
-      buyUp('suit', bought);
+      // Si el traje ya llega a lo que pide el nivel, lo que falta es aire para cruzar
+      buyUp(suitSpeed() < L.expectSpeed + 0.4 ? 'suit' : 'oxygen', bought);
       break;
     case 'oxygen':
       buyUp(suitSpeed() < L.expectSpeed ? 'suit' : 'oxygen', bought);
