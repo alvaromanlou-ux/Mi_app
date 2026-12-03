@@ -8,6 +8,7 @@ import { currentEquip, getMeta, getSave, getSettings, persist, vibrate } from '.
 import { setupCamera } from '../ui';
 import { World3D } from '../three3d';
 import type { DiveResult } from './DiveScene';
+import { BOXCRAB, BoxCrabFrontModel, CrabArm } from '../bosses3d';
 
 /**
  * Guarida de Acorazado, el cangrejo de caja (jefe final del Mar de Cristal).
@@ -21,7 +22,6 @@ const WH = 1260;
 const GATE_X = 420;
 const MAX_HP = 9;
 const DIVER_R = 15;
-const REACH = 250;
 const BTN = { x: GAME_W - 74, y: GAME_H - 104, r: 50 };
 const PAUSE = { x: 40, y: 122 };
 
@@ -40,13 +40,22 @@ function floorAt(x: number): number {
   return 1080 + 14 * Math.sin(x * 0.008) + 8 * Math.sin(x * 0.021);
 }
 
-type CState = 'idle' | 'guard' | 'windup' | 'sweep' | 'exposed' | 'dying';
+type CState = 'idle' | 'guard' | 'windup' | 'sweep' | 'exposed' | 'jab' | 'dying';
+type Attack = 'sweepR' | 'sweepL' | 'scissor' | 'jab';
+interface ArmState {
+  fold: number; // 1 = plegada delante de la cara
+  ang: number; // ángulo en pantalla cuando está estirada
+  ext: number; // 0–1, cuánto se estira
+  open: number;
+  from: number;
+  to: number;
+  active: boolean; // ataca en este golpe
+}
 
 export class BoxCrabArenaScene extends Phaser.Scene {
   private carry!: DiveResult;
   private world!: World3D;
   private diver!: Diver3D;
-  private crabG!: Phaser.GameObjects.Graphics;
   private g!: Phaser.GameObjects.Graphics;
   private fx!: Phaser.GameObjects.Graphics;
   private hud!: Phaser.GameObjects.Graphics;
@@ -85,14 +94,15 @@ export class BoxCrabArenaScene extends Phaser.Scene {
   private cT = 0;
   private hp = MAX_HP;
   private cFlash = 0;
-  private extend = 0;
-  private sweepA = 0; // ángulo actual de las pinzas (rad, 0 = derecha, PI = izquierda)
-  private sweepFrom = Math.PI;
-  private sweepTo = 0;
-  private sweepsLeft = 0;
+  private arms: [ArmState, ArmState] = [BoxCrabArenaScene.arm(0), BoxCrabArenaScene.arm(1)];
+  private attack: Attack = 'sweepR';
+  private queue: Attack[] = [];
   private hitThisSweep = false;
   private phaseShown = 1;
-  private faceRight = false;
+  private hoverT = 0;
+  private eyes = 0;
+  private dead = 0;
+  private model!: BoxCrabFrontModel;
   private walk = 0;
 
   private air: { x: number; y: number; t: number }[] = [];
@@ -119,25 +129,66 @@ export class BoxCrabArenaScene extends Phaser.Scene {
     this.armor = val('armor');
     Object.assign(this, {
       px: 110, py: floorAt(110) - 200, vx: 0, vy: 0, facing: 0, oxygen: this.maxO2, hurtT: 0, flash: 0, knock: null, dive: null, diveCd: 0, dazed: 0, hasWeapon: false, joyPtr: null, tapStart: null,
-      cx: 1000, cState: 'idle', cT: 0, hp: MAX_HP, cFlash: 0, extend: 0, sweepA: Math.PI / 2, sweepsLeft: 0, hitThisSweep: false, phaseShown: 1, faceRight: false,
+      cx: 1000, cState: 'idle', cT: 0, hp: MAX_HP, cFlash: 0, arms: [BoxCrabArenaScene.arm(0), BoxCrabArenaScene.arm(1)], queue: [], hitThisSweep: false, phaseShown: 1, hoverT: 0, eyes: 0, dead: 0, walk: 0,
       air: [], airT: 5, gateY: 0, camTarget: null, hitStop: 0, t: 0, over: false, paused: false, fighting: false,
     });
   }
 
-  /** Centro del caparazón, la cara (punto débil) y la base de las pinzas. */
+  private static arm(i: number): ArmState {
+    const s = i === 0 ? 1 : -1;
+    return { fold: 1, ang: -Math.PI / 2 + s * 0.1, ext: 0, open: 0, from: 0, to: 0, active: false };
+  }
+
+  /** Arena bajo el cangrejo, centro del cuerpo y cara (el punto débil, entre las pinzas). */
+  private base(): number {
+    return floorAt(this.cx);
+  }
   private cy(): number {
-    return floorAt(this.cx) - 70;
+    return this.base() - 90;
   }
   private face(): { x: number; y: number } {
-    return { x: this.cx + (this.faceRight ? 104 : -104), y: this.cy() - 6 };
+    return { x: this.cx, y: this.base() - BOXCRAB.faceY };
   }
-  private shoulder(): { x: number; y: number } {
-    return { x: this.cx + (this.faceRight ? 80 : -80), y: this.cy() - 22 };
+  /** La cara queda al descubierto cuando alguna pinza no está plegada delante. */
+  private exposed(): boolean {
+    return this.cState !== 'dying' && this.arms.some((a) => a.fold < 0.35);
   }
-  private clawTip(): { x: number; y: number } {
-    const s = this.shoulder();
-    const r = REACH * (0.35 + this.extend * 0.65) + 25;
-    return { x: s.x + Math.cos(this.sweepA) * r, y: s.y - Math.sin(this.sweepA) * r };
+
+  /** Posición de cada brazo en el mundo: mezcla entre plegado (escudo) y estirado (ataque). */
+  private armPose(i: number): CrabArm {
+    const a = this.arms[i];
+    const s = i === 0 ? 1 : -1;
+    const b = this.base();
+    const sx = this.cx + s * BOXCRAB.shoulderX;
+    const sy = b - BOXCRAB.shoulderY;
+    const l1 = 70 + 50 * a.ext;
+    const l2 = 70 + 50 * a.ext;
+    const dx = Math.cos(a.ang);
+    const dy = Math.sin(a.ang);
+    const exE = { x: sx + dx * l1, y: sy + dy * l1 - 18 };
+    const exW = { x: sx + dx * (l1 + l2), y: sy + dy * (l1 + l2) };
+    const fE = { x: this.cx + s * 80, y: b - 42 };
+    const fW = { x: this.cx + s * 16, y: b - 22 };
+    const fAng = -Math.PI / 2 + s * 0.1;
+    const f = a.fold;
+    const L = (u: number, v: number) => u + (v - u) * f;
+    return { sx, sy, ex: L(exE.x, fE.x), ey: L(exE.y, fE.y), wx: L(exW.x, fW.x), wy: L(exW.y, fW.y), ang: L(a.ang, fAng), z: L(135, 150), open: a.open };
+  }
+
+  private armTip(p: CrabArm): { x: number; y: number } {
+    return { x: p.wx + Math.cos(p.ang) * BOXCRAB.palmLen, y: p.wy + Math.sin(p.ang) * BOXCRAB.palmLen };
+  }
+
+  /** Distancia del buceador al brazo (hombro–codo–muñeca–punta de la pinza). */
+  private armDist(p: CrabArm, x: number, y: number): number {
+    const t = this.armTip(p);
+    const seg = (ax: number, ay: number, bx: number, by: number, r: number) => {
+      const vx = bx - ax;
+      const vy = by - ay;
+      const u = Phaser.Math.Clamp(((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy || 1), 0, 1);
+      return Math.hypot(ax + vx * u - x, ay + vy * u - y) - r;
+    };
+    return Math.min(seg(p.sx, p.sy, p.ex, p.ey, 16), seg(p.ex, p.ey, p.wx, p.wy, 14), seg(p.wx, p.wy, t.x, t.y, 30));
   }
 
   create(): void {
@@ -160,7 +211,8 @@ export class BoxCrabArenaScene extends Phaser.Scene {
     const suit = sc >= 0 ? sc : [0xd9573e, 0xd97a2e, 0x2fa866, 0x2f7fbf, 0x8455a8, 0x30353d][Math.min(5, Math.floor(getSave().upgrades.suit / 5))];
     this.diver = new Diver3D(suit, cosmeticColor(meta, 'helmet'), cosmeticColor(meta, 'fins'), currentEquip());
     this.world.scene.add(this.diver.root);
-    this.crabG = this.add.graphics().setDepth(8);
+    this.model = new BoxCrabFrontModel();
+    this.world.scene.add(this.model.obj);
 
     const btnBg = this.add.graphics().setDepth(100).setScrollFactor(0);
     btnBg.fillStyle(0x000000, 0.25);
@@ -450,12 +502,13 @@ export class BoxCrabArenaScene extends Phaser.Scene {
     }
     // El caparazón es sólido: no se puede atravesar al cangrejo
     if (this.cState !== 'idle') {
-      const ex = (this.px - this.cx) / 125;
-      const ey = (this.py - this.cy()) / 70;
+      const ex = (this.px - this.cx) / 172;
+      const ey = (this.py - this.cy()) / 88;
       const e = Math.hypot(ex, ey);
-      if (e < 1 && e > 0.001) {
-        this.px = this.cx + (ex / e) * 125;
-        this.py = this.cy() + (ey / e) * 70;
+      const faceCol = this.exposed() && Math.abs(this.px - this.cx) < 70 && this.py < this.face().y + 20;
+      if (e < 1 && e > 0.001 && !faceCol) {
+        this.px = this.cx + (ex / e) * 172;
+        this.py = this.cy() + (ey / e) * 88;
       }
     }
     this.kick += dt * (4 + Math.hypot(this.vx, this.vy) / 30);
@@ -484,23 +537,24 @@ export class BoxCrabArenaScene extends Phaser.Scene {
     vibrate(15);
   }
 
-  /** Durante el picado: la cara (si está al descubierto) recibe daño; el caparazón te devuelve hacia arriba. */
+  /** Durante el picado: la cara (si está al descubierto) recibe daño; el caparazón o las pinzas te devuelven. */
   private checkDiveHit(): void {
     if (!this.dive || !this.fighting || this.cState === 'dying') return;
     const tipX = this.px + Math.cos(this.facing) * 24;
     const tipY = this.py + Math.sin(this.facing) * 24;
     const f = this.face();
-    const exposed = this.cState === 'exposed' || this.cState === 'sweep';
-    if (exposed && Math.hypot(tipX - f.x, tipY - f.y) < 52) {
+    if (this.exposed() && Math.hypot(tipX - f.x, tipY - f.y) < 50) {
       this.dive = null;
       this.hitCrab();
       this.knock = { vx: -Math.cos(this.facing) * 300, vy: -480, t: 0.5 };
       return;
     }
-    const ex = (tipX - this.cx) / 132;
-    const ey = (tipY - this.cy()) / 78;
-    if (Math.hypot(ex, ey) < 1) {
-      // ¡Clonk! contra el caparazón (o contra las pinzas que le tapan la cara)
+    const ex = (tipX - this.cx) / 178;
+    const ey = (tipY - this.cy()) / 94;
+    const palm = [0, 1].some((i) => this.arms[i].fold > 0.6 && this.armDist(this.armPose(i), tipX, tipY) < 6);
+    const faceCol = this.exposed() && Math.abs(tipX - this.cx) < 70 && tipY < f.y + 20;
+    if ((Math.hypot(ex, ey) < 1 && !faceCol) || palm) {
+      // ¡Clonk! contra el caparazón o contra el escudo de las pinzas
       this.dive = null;
       this.dazed = 0.4;
       this.knock = { vx: ex * 260, vy: -520, t: 0.5 };
@@ -526,7 +580,9 @@ export class BoxCrabArenaScene extends Phaser.Scene {
     }
     // Se repliega en su caja
     this.cState = 'guard';
-    this.cT = 1.6;
+    this.cT = 1.8;
+    this.queue = [];
+    this.arms.forEach((a) => (a.active = false));
     if (this.phase() !== this.phaseShown) {
       this.phaseShown = this.phase();
       audio.bossIntro();
@@ -618,97 +674,167 @@ export class BoxCrabArenaScene extends Phaser.Scene {
 
   // ------------------------------------------------------------- Acorazado
 
+  /** Elige el siguiente ataque según la fase y dónde estás. */
+  private pickAttack(): Attack[] {
+    const ph = this.phase();
+    const right = this.px > this.cx;
+    const above = Math.abs(this.px - this.cx) < 150 && this.py < this.cy() && this.cy() - this.py < 420;
+    if (ph >= 2 && above && this.hoverT > 1.2) return ['jab'];
+    const first: Attack = right ? 'sweepR' : 'sweepL';
+    const second: Attack = right ? 'sweepL' : 'sweepR';
+    if (ph === 1) return [first];
+    if (ph === 2) return [first, second];
+    return Math.random() < 0.5 ? ['scissor'] : [first, second];
+  }
+
+  private beginAttack(a: Attack): void {
+    const ph = this.phase();
+    this.attack = a;
+    this.cState = 'windup';
+    this.cT = a === 'jab' ? 0.5 : ph === 3 ? 0.55 : 0.8;
+    const [R, Lf] = this.arms;
+    R.active = a === 'sweepR' || a === 'scissor' || a === 'jab';
+    Lf.active = a === 'sweepL' || a === 'scissor' || a === 'jab';
+    // Ángulos en pantalla (y hacia abajo): la derecha barre de abajo-derecha hacia arriba-izquierda y al revés
+    if (a === 'jab') {
+      // Las dos pinzas se cierran por encima de su cabeza
+      R.from = R.to = -Math.PI / 2 - 0.34;
+      Lf.from = Lf.to = -Math.PI / 2 + 0.34;
+    } else if (a === 'scissor') {
+      R.from = 0.15;
+      R.to = -Math.PI / 2 - 0.35;
+      Lf.from = -Math.PI - 0.15;
+      Lf.to = -Math.PI / 2 + 0.35;
+    } else {
+      R.from = 0.2;
+      R.to = -Math.PI + 0.5;
+      Lf.from = -Math.PI - 0.2;
+      Lf.to = -0.5;
+    }
+    audio.growl();
+  }
+
   private updateCrab(dt: number): void {
     this.cT -= dt;
     this.cFlash = Math.max(0, this.cFlash - dt * 3);
     const ph = this.phase();
+    const approach = (v: number, to: number, sp: number) => v + Phaser.Math.Clamp(to - v, -sp * dt, sp * dt);
+    const above = Math.abs(this.px - this.cx) < 150 && this.py < this.cy();
+    this.hoverT = above ? this.hoverT + dt : Math.max(0, this.hoverT - dt * 2);
+    for (const a of this.arms) a.open = approach(a.open, 0, 2);
     switch (this.cState) {
       case 'idle':
-        this.extend = 0;
-        this.sweepA = Math.PI / 2;
         break;
       case 'guard': {
-        // Postura defensiva: pinzas recogidas delante de la cara, avanza de lado muy despacio
-        this.extend = Math.max(0, this.extend - dt * 2);
-        this.faceRight = this.px > this.cx;
-        const sp = ph === 3 ? 70 : 34;
-        const dir = Math.sign(this.px - this.cx);
-        if (Math.abs(this.px - this.cx) > 60) {
-          this.cx += dir * sp * dt;
-          this.walk += dt * sp * 0.12;
+        // Postura defensiva: las dos pinzas plegadas delante de la cara; anda de lado, despacio, hacia ti
+        for (const a of this.arms) {
+          a.fold = approach(a.fold, 1, 2.6);
+          a.ext = approach(a.ext, 0, 2);
+          a.active = false;
         }
-        this.cx = Phaser.Math.Clamp(this.cx, GATE_X + 220, WW - 170);
-        if (this.cT <= 0 && this.fighting && Math.abs(this.px - this.cx) < 520) {
-          this.cState = 'windup';
-          this.cT = ph === 3 ? 0.5 : 0.75;
-          this.sweepsLeft = ph >= 2 ? 2 : 1;
-          // Barre de fuera hacia dentro del lado donde estás
-          this.sweepFrom = this.faceRight ? 0.15 : Math.PI - 0.15;
-          this.sweepTo = this.faceRight ? Math.PI - 0.5 : 0.5;
-          this.sweepA = this.sweepFrom;
-          audio.growl();
+        this.eyes = approach(this.eyes, 0.5, 2);
+        const sp = ph === 3 ? 70 : 36;
+        if (Math.abs(this.px - this.cx) > 50) {
+          this.cx += Math.sign(this.px - this.cx) * sp * dt;
+          this.walk += dt * sp * 0.1;
+        }
+        this.cx = Phaser.Math.Clamp(this.cx, GATE_X + 300, WW - 250);
+        if (this.cT <= 0 && this.fighting && this.arms.every((a) => a.fold > 0.95)) {
+          if (!this.queue.length) this.queue = this.pickAttack();
+          this.beginAttack(this.queue.shift()!);
         }
         break;
       }
       case 'windup': {
-        this.extend = Math.min(0.5, this.extend + dt);
+        // Saca la pinza (o las dos) y la lleva a la posición de salida
+        for (const a of this.arms) {
+          if (!a.active) continue;
+          a.fold = approach(a.fold, 0, 3.5);
+          a.ang = a.from;
+          a.ext = approach(a.ext, this.attack === 'jab' ? 0.15 : 0.55, 2);
+          a.open = approach(a.open, 1, 3);
+        }
+        this.eyes = approach(this.eyes, 1, 3);
         if (this.cT <= 0) {
-          this.cState = 'sweep';
-          this.cT = ph === 3 ? 0.6 : 0.8;
+          this.cState = this.attack === 'jab' ? 'jab' : 'sweep';
+          this.cT = this.attack === 'jab' ? 0.3 : ph === 3 ? 0.6 : 0.85;
           this.hitThisSweep = false;
           audio.slash();
         }
         break;
       }
-      case 'sweep': {
-        this.extend = Math.min(1, this.extend + dt * 6);
-        const dur = ph === 3 ? 0.6 : 0.8;
+      case 'sweep':
+      case 'jab': {
+        const dur = this.cState === 'jab' ? 0.3 : ph === 3 ? 0.6 : 0.85;
         const f = Phaser.Math.Clamp(1 - this.cT / dur, 0, 1);
-        this.sweepA = this.sweepFrom + (this.sweepTo - this.sweepFrom) * (f * f * (3 - 2 * f));
-        // Golpe de las pinzas: la punta y el brazo hacen daño
+        const e = f * f * (3 - 2 * f);
+        for (const a of this.arms) {
+          if (!a.active) {
+            // La otra pinza se aparta a medias: la guardia se abre
+            a.fold = approach(a.fold, 0.55, 2);
+            continue;
+          }
+          a.fold = 0;
+          a.ang = a.from + (a.to - a.from) * e;
+          a.ext = this.cState === 'jab' ? 0.15 + 0.85 * Math.min(1, f * 2.2) : Math.min(1, a.ext + dt * 5);
+          a.open = 1;
+        }
+        // Golpe de los brazos y las pinzas
         if (!this.hitThisSweep && this.hurtT <= 0) {
-          const s = this.shoulder();
-          const tip = this.clawTip();
-          const vx = tip.x - s.x;
-          const vy = tip.y - s.y;
-          const u = Phaser.Math.Clamp(((this.px - s.x) * vx + (this.py - s.y) * vy) / (vx * vx + vy * vy), 0, 1);
-          if (Math.hypot(s.x + vx * u - this.px, s.y + vy * u - this.py) < 34 + DIVER_R) {
-            this.hitThisSweep = true;
-            this.hurt(5, '¡Pinzazo!', true);
-            const l = Math.hypot(this.px - s.x, this.py - s.y) || 1;
-            this.knock = { vx: ((this.px - s.x) / l) * 700, vy: ((this.py - s.y) / l) * 700 - 200, t: 0.5 };
-            this.dive = null;
+          for (let i = 0; i < 2; i++) {
+            if (!this.arms[i].active) continue;
+            const p = this.armPose(i);
+            if (this.armDist(p, this.px, this.py) < DIVER_R) {
+              this.hitThisSweep = true;
+              this.hurt(5, '¡Pinzazo!', true);
+              const l = Math.hypot(this.px - p.sx, this.py - p.sy) || 1;
+              this.knock = { vx: ((this.px - p.sx) / l) * 700, vy: ((this.py - p.sy) / l) * 700 - 200, t: 0.5 };
+              this.dive = null;
+              break;
+            }
           }
         }
         if (this.cT <= 0) {
-          this.sweepsLeft--;
-          if (this.sweepsLeft > 0) {
-            // Segundo barrido de vuelta
-            const a = this.sweepFrom;
-            this.sweepFrom = this.sweepTo;
-            this.sweepTo = a;
-            this.cT = dur;
-            this.hitThisSweep = false;
-            audio.slash();
+          if (this.queue.length) {
+            // Siguiente barrido sin volver a guardia: la primera pinza se recoge mientras sale la otra
+            const prev = this.arms.map((a) => a.active);
+            this.beginAttack(this.queue.shift()!);
+            this.arms.forEach((a, i) => {
+              if (prev[i] && !a.active) a.fold = 0.2;
+            });
           } else {
             this.cState = 'exposed';
-            this.cT = ph === 3 ? 1.0 : 1.35;
+            this.cT = [0, 1.45, 1.25, 1.05][ph];
           }
         }
         break;
       }
       case 'exposed': {
-        // Las pinzas quedan estiradas y bajas: la cara está al descubierto
-        this.extend = Math.max(0.6, this.extend - dt * 0.3);
-        this.sweepA += ((this.faceRight ? 0.2 : Math.PI - 0.2) - this.sweepA) * Math.min(1, dt * 3);
+        // Las pinzas quedan estiradas, apoyadas en la arena (o en alto tras el pinchazo): cara al descubierto
+        for (let i = 0; i < 2; i++) {
+          const a = this.arms[i];
+          if (!a.active) {
+            a.fold = approach(a.fold, 0.55, 2);
+            continue;
+          }
+          const s = i === 0 ? 1 : -1;
+          const rest = this.attack === 'jab' ? a.to : s > 0 ? 0.3 : -Math.PI - 0.3;
+          a.ang += (rest - a.ang) * Math.min(1, dt * 4);
+          a.ext = approach(a.ext, 0.8, 1);
+        }
+        this.eyes = approach(this.eyes, 1, 3);
         if (this.cT <= 0) {
           this.cState = 'guard';
-          this.cT = [0, 3.2, 2.6, 2.0][ph];
+          this.cT = [0, 3.0, 2.4, 1.9][ph];
         }
         break;
       }
       case 'dying':
-        this.extend = Math.max(0, this.extend - dt);
+        this.dead = Math.min(1, this.dead + dt * 0.6);
+        for (const a of this.arms) {
+          a.fold = approach(a.fold, 0.6, 1);
+          a.ext = approach(a.ext, 0.2, 1);
+        }
         break;
     }
   }
@@ -791,23 +917,45 @@ export class BoxCrabArenaScene extends Phaser.Scene {
 
     const fx = this.fx;
     fx.clear();
-    // Aviso del barrido: arco de alcance de las pinzas
+    // Aviso: por dónde va a pasar la pinza (sector rojo) o columna del pinchazo
     if (this.cState === 'windup') {
-      const s = this.shoulder();
-      const al = 0.25 + 0.2 * Math.sin(t * 30);
-      fx.lineStyle(26, 0xff4d3a, al);
-      fx.beginPath();
-      fx.arc(s.x, s.y, REACH, -Math.max(this.sweepFrom, this.sweepTo), -Math.min(this.sweepFrom, this.sweepTo), false);
-      fx.strokePath();
+      const al = 0.16 + 0.12 * Math.sin(t * 30);
+      for (let i = 0; i < 2; i++) {
+        const a = this.arms[i];
+        if (!a.active) continue;
+        const sx = this.cx + (i === 0 ? 1 : -1) * BOXCRAB.shoulderX;
+        const sy = this.base() - BOXCRAB.shoulderY;
+        const R = 240 + BOXCRAB.palmLen + 20;
+        if (this.attack === 'jab') {
+          const dx = Math.cos(a.to);
+          const dy = Math.sin(a.to);
+          const w = 40;
+          fx.fillStyle(0xff4d3a, al + 0.06);
+          fx.fillPoints([
+            new Phaser.Geom.Point(sx - dy * w, sy + dx * w), new Phaser.Geom.Point(sx + dy * w, sy - dx * w),
+            new Phaser.Geom.Point(sx + dx * R + dy * w, sy + dy * R - dx * w), new Phaser.Geom.Point(sx + dx * R - dy * w, sy + dy * R + dx * w),
+          ], true);
+        } else {
+          const pts: Phaser.Geom.Point[] = [new Phaser.Geom.Point(sx, sy)];
+          for (let k = 0; k <= 24; k++) {
+            const ang = a.from + ((a.to - a.from) * k) / 24;
+            pts.push(new Phaser.Geom.Point(sx + Math.cos(ang) * R, sy + Math.sin(ang) * R));
+          }
+          fx.fillStyle(0xff4d3a, al);
+          fx.fillPoints(pts, true);
+          fx.lineStyle(4, 0xff6b4a, 0.5 + al);
+          fx.strokePoints(pts.slice(1), false);
+        }
+      }
     }
     // Cara al descubierto: brilla
-    if ((this.cState === 'exposed' || this.cState === 'sweep') && !this.over) {
+    if (this.exposed() && this.fighting && !this.over) {
       const f = this.face();
       const pulse = 0.5 + 0.5 * Math.sin(t * 10);
-      fx.fillStyle(0xffe066, 0.25 * pulse);
-      fx.fillCircle(f.x, f.y, 34);
+      fx.fillStyle(0xffe066, 0.22 * pulse);
+      fx.fillCircle(f.x, f.y, 44);
       fx.lineStyle(3, 0xffe066, 0.6 + 0.4 * pulse);
-      fx.strokeCircle(f.x, f.y, 26 + pulse * 6);
+      fx.strokeCircle(f.x, f.y, 34 + pulse * 6);
     }
     // Picado: estela
     if (this.dive) {
@@ -828,151 +976,8 @@ export class BoxCrabArenaScene extends Phaser.Scene {
       x: this.px, y: this.py, angle: this.facing, kick: this.kick, kickAmp: this.dive ? 0.1 : 0.5, weapon: this.hasWeapon ? 'trident' : 'knife', ammo: 1,
       aim: this.facing, slash: 0, flash: this.flash, boost: this.dive ? 1 : 0, dt,
     });
-    this.drawCrab();
+    this.model.update({ x: this.cx, base: this.base(), walk: this.walk, arms: [this.armPose(0), this.armPose(1)], flash: this.cFlash, eyes: this.eyes, dead: this.dead }, t);
     this.drawHud();
-  }
-
-  /** Acorazado dibujado a mano: caparazón abombado con tubérculos y pinzas planas con cresta. */
-  private drawCrab(): void {
-    const g = this.crabG;
-    g.clear();
-    const s = this.faceRight ? 1 : -1;
-    const fl = floorAt(this.cx);
-    const dying = this.cState === 'dying';
-    const cx = this.cx;
-    const base = fl - 24;
-    const SHELL = 0xc9773a;
-    const LIGHT = 0xe8a060;
-    const DARK = 0x7a3f1c;
-    const BUMP = 0xf2c286;
-    const P = (x: number, y: number) => new Phaser.Geom.Point(cx + s * x, base + y);
-    // Patas (cuatro pares asomando bajo el caparazón)
-    for (let k = 0; k < 4; k++) {
-      const lx = -90 + k * 34;
-      const ph = this.walk * 2 + k * 1.3;
-      const lift = Math.max(0, Math.sin(ph)) * 8;
-      const kx = lx - 26 + Math.cos(ph) * 6;
-      g.lineStyle(9, DARK);
-      g.lineBetween(cx + s * lx, base - 8, cx + s * kx, base - 26 - lift);
-      g.lineStyle(7, SHELL);
-      g.lineBetween(cx + s * kx, base - 26 - lift, cx + s * (kx - 14), fl + 2 - lift * 0.3);
-    }
-    // Sombra
-    g.fillStyle(0x000000, 0.25);
-    g.fillEllipse(cx, fl + 2, 270, 18);
-    // Caparazón: cúpula ancha, más alta por delante
-    const dome: Phaser.Geom.Point[] = [];
-    for (let k = 0; k <= 20; k++) {
-      const a = Math.PI - (k / 20) * Math.PI;
-      const r = 1 + 0.08 * Math.sin(k * 1.7);
-      dome.push(P(Math.cos(a) * 128 * r, -Math.sin(a) * (118 + 10 * Math.cos(a)) * r));
-    }
-    dome.push(P(118, 6), P(-118, 6));
-    g.fillStyle(DARK);
-    g.fillPoints(dome.map((q) => new Phaser.Geom.Point(q.x, q.y + 5)), true);
-    g.fillStyle(SHELL);
-    g.fillPoints(dome, true);
-    g.fillStyle(LIGHT, 0.7);
-    g.fillEllipse(cx + s * 10, base - 80, 150, 50);
-    // Tubérculos y surcos
-    for (let k = 0; k < 18; k++) {
-      const a = 0.35 + (k % 6) * 0.47;
-      const rr = 0.45 + Math.floor(k / 6) * 0.2;
-      const x = Math.cos(a) * 120 * rr;
-      const y = -Math.sin(a) * 112 * rr - 14;
-      g.fillStyle(DARK, 0.5);
-      g.fillCircle(cx + s * x + 1, base + y + 2, 5 + (k % 3));
-      g.fillStyle(BUMP);
-      g.fillCircle(cx + s * x, base + y, 4 + (k % 3));
-    }
-    g.lineStyle(3, DARK, 0.6);
-    g.beginPath();
-    g.arc(cx, base + 10, 96, Math.PI + 0.3, -0.3);
-    g.strokePath();
-    // Borde serrado delante
-    g.fillStyle(SHELL);
-    for (let k = 0; k < 5; k++) g.fillTriangle(cx + s * (100 + k * 4), base - 30 - k * 16, cx + s * (122 + k * 3), base - 34 - k * 16, cx + s * (104 + k * 4), base - 44 - k * 16);
-    // Ojos con pedúnculo
-    for (const ex of [74, 92]) {
-      g.lineStyle(4, DARK);
-      g.lineBetween(cx + s * ex, base - 88, cx + s * (ex + 6), base - 108);
-      g.fillStyle(0x111111);
-      g.fillCircle(cx + s * (ex + 6), base - 110, 5);
-      g.fillStyle(0xffffff, 0.8);
-      g.fillCircle(cx + s * (ex + 7), base - 112, 1.6);
-    }
-    // Cara: piezas bucales (solo se ven con las pinzas fuera)
-    const f = this.face();
-    g.fillStyle(0x8a2f3a);
-    g.fillEllipse(f.x, f.y, 30, 40);
-    g.fillStyle(0x5a1a24);
-    for (let k = -1; k <= 1; k++) g.fillRect(f.x - 2 + k * 7, f.y - 12, 3, 24);
-    // Pinzas
-    const sh = this.shoulder();
-    const claw = (ox: number, oy: number, ang: number, len: number, open: number, fold: number) => {
-      // Brazo (dos segmentos) desde el hombro hasta la palma
-      const ux = Math.cos(ang);
-      const uy = Math.sin(ang);
-      const px = sh.x + ox + ux * len;
-      const py = sh.y + oy + uy * len;
-      if (fold < 1) {
-        const ex = sh.x + ox + ux * len * 0.5 - uy * 20 * s;
-        const ey = sh.y + oy + uy * len * 0.5 + ux * 20 * s;
-        g.lineStyle(16, DARK);
-        g.lineBetween(sh.x + ox, sh.y + oy, ex, ey);
-        g.lineBetween(ex, ey, px, py);
-        g.lineStyle(10, SHELL);
-        g.lineBetween(sh.x + ox, sh.y + oy, ex, ey);
-        g.lineBetween(ex, ey, px, py);
-      }
-      // Palma plana con cresta dentada
-      const W = 46;
-      const L = 92;
-      const nx = -uy;
-      const ny = ux;
-      const Q = (a: number, b: number) => new Phaser.Geom.Point(px + ux * a + nx * b, py + uy * a + ny * b);
-      const palm = [Q(-20, 0), Q(-8, W * 0.55), Q(L * 0.5, W * 0.6), Q(L * 0.82, W * 0.35), Q(L * 0.9, 0), Q(L * 0.7, -W * 0.45), Q(L * 0.2, -W * 0.5)];
-      g.fillStyle(DARK);
-      g.fillPoints(palm.map((q) => new Phaser.Geom.Point(q.x + 2, q.y + 4)), true);
-      g.fillStyle(SHELL);
-      g.fillPoints(palm, true);
-      g.fillStyle(LIGHT, 0.8);
-      g.fillPoints([Q(0, -W * 0.1), Q(L * 0.5, -W * 0.3), Q(L * 0.7, -W * 0.05), Q(L * 0.3, W * 0.15)], true);
-      for (let k = 0; k < 6; k++) {
-        const a = k * 13;
-        g.fillStyle(BUMP);
-        g.fillTriangle(Q(a - 6, W * 0.55).x, Q(a - 6, W * 0.55).y, Q(a + 6, W * 0.58).x, Q(a + 6, W * 0.58).y, Q(a, W * 0.8).x, Q(a, W * 0.8).y);
-      }
-      // Dedos en la punta (se abren al atacar)
-      const ta = ang - open * s;
-      const tb = ang + open * 0.6 * s;
-      const tx = Q(L * 0.85, 0);
-      g.lineStyle(11, DARK);
-      g.lineBetween(tx.x, tx.y, tx.x + Math.cos(ta) * 34, tx.y + Math.sin(ta) * 34);
-      g.lineBetween(tx.x, tx.y, tx.x + Math.cos(tb) * 28, tx.y + Math.sin(tb) * 28);
-      g.fillStyle(0x3a1a08);
-      g.fillCircle(tx.x + Math.cos(ta) * 34, tx.y + Math.sin(ta) * 34, 5);
-      g.fillCircle(tx.x + Math.cos(tb) * 28, tx.y + Math.sin(tb) * 28, 4);
-    };
-    if (this.extend < 0.05) {
-      // Postura defensiva: las dos pinzas plegadas tapando la cara, como un escudo
-      const breathe = Math.sin(this.t * 1.5) * 2;
-      const a = this.faceRight ? -Math.PI / 2 - 0.15 : -Math.PI / 2 + 0.15;
-      claw(s * 34, 74 + breathe, a, 0, 0.05, 1);
-      claw(s * 46, 66 + breathe, a + 0.12 * s, 0, 0.05, 1);
-    } else {
-      // Estiradas: siguen el ángulo del barrido
-      const ang = -this.sweepA;
-      const len = REACH * (0.35 + this.extend * 0.65) - 80;
-      const open = this.cState === 'sweep' ? 0.55 : this.cState === 'windup' ? 0.35 : 0.15;
-      claw(-s * 12, 10, ang + 0.16, Math.max(10, len - 30), open, 0);
-      claw(0, 0, ang, Math.max(10, len), open, 0);
-    }
-    if (this.cFlash > 0) {
-      g.fillStyle(0xffffff, this.cFlash * 0.5);
-      g.fillPoints(dome, true);
-    }
-    g.setAlpha(dying ? Math.max(0.35, g.alpha - 0.01) : 1);
   }
 
   private drawHud(): void {

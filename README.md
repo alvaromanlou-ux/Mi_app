@@ -118,11 +118,13 @@ según el daño hecho y el resultado muestra cuánta vida le quedaba («Guijarro
   - **Tintaoscura, el pulpo del kelp** (nivel 8): ataca con un tentáculo de largo alcance y suelta nubes de
     tinta; si entras en una, te quedas casi a ciegas unos segundos.
 - **Mar de Cristal:**
-  - **Pedrusco, el pez roca** (nivel 4): al llegar parece que no hay nadie, pero el cofre no se abre. La cámara
-    enfoca entonces una «roca» del fondo: es él. Lento, con muchísima vida y poco daño, un tanque.
-  - **Centella, el camarón moteado** (nivel 8): muy rápido; dispara **chorros de agua** que te empujan y que a él
-    lo impulsan hacia atrás, lejos de ti. Con poca vida baja a **enterrarse en la arena** y se cura un poco
-    (dos veces como mucho). Si le das mientras está enterrado, sale de golpe.
+  - **Pedrusco, el pez roca** (nivel 4): junto a la meta hay varias rocas iguales, con esponjas encima.
+    Al llegar parece que no hay nadie, pero el cofre no se abre: una de las rocas tiembla, suelta polvo, abre
+    unos ojos amarillos, la boca y las aletas, y se levanta. Lento, con muchísima vida y poco daño, un tanque.
+  - **Centella, el camarón moteado** (nivel 8): modelo propio de camarón (lomo arqueado, rostro dentado, antenas
+    larguísimas y las motas blancas de la especie). Muy rápido; dispara **chorros de agua** que te empujan y
+    a él lo lanzan hacia atrás con un coletazo (el abdomen se cierra en C). Con poca vida baja a **enterrarse
+    en la arena** y se cura un poco (dos veces como mucho). Si le das mientras está enterrado, sale de golpe.
 - **Cerca del fondo** de cada nivel ya no aparecen criaturas hostiles nuevas (ni medusas), para que el final
   sea casi siempre un uno contra uno. Lo que ya te venía persiguiendo sigue haciéndolo.
 
@@ -156,14 +158,17 @@ Nivel 12 del Mar de Cristal. Puerta enmarcada por esponjas de cristal, con arañ
 cartel de **«CUIDADO · PINZAS»**.
 - **Arma:** **lanza de picado** (🔱). Al tocar, el buceador se lanza en picado hacia ese punto con la lanza por
   delante; lo que es duro le devuelve hacia arriba.
-- **Guarida:** una sala amplia con un bosque de esponjas de cristal al fondo. Tú estás arriba; Acorazado avanza de
-  lado, despacio, por la arena, en su **postura defensiva**: las dos pinzas planas plegadas delante de la cara,
-  como un escudo. Bajar en picado contra el caparazón o las pinzas solo da un «¡Clonk!».
-- **Ataque:** un arco rojo marca el alcance; estira las pinzas y **barre** por encima de él. Si te pilla, te lanza
-  lejos y pierdes oxígeno. Si lo esquivas, se queda unos instantes con las pinzas estiradas y **la cara al
-  descubierto**: ese es el momento de caer en picado sobre ella.
-- Tres fases (3 golpes cada una): en la 2 barre dos veces seguidas (ida y vuelta); en la 3 avisa menos,
-  se mueve más deprisa y se queda menos tiempo expuesto.
+- **Guarida:** una sala amplia con un bosque de esponjas de cristal al fondo. Acorazado es enorme y **mira a cámara**:
+  caparazón abombado lleno de tubérculos y, en su **postura defensiva**, las dos pinzas planas con cresta
+  plegadas delante de la cara como un escudo, con los ojos asomando por encima. Avanza de lado, despacio.
+  Bajar en picado contra el caparazón o el escudo solo da un «¡Clonk!».
+- **Barrido frontal:** un sector rojo marca por dónde pasará la pinza; la saca y la **barre de frente**, de abajo
+  a un lado hasta arriba al otro. Si te pilla, te lanza lejos y pierdes oxígeno. Al atacar se le abre la guardia:
+  si lo esquivas, se queda unos instantes con la pinza apoyada en la arena y **la cara al descubierto**
+  (brilla): ese es el momento de caer en picado sobre ella.
+- **Si te quedas encima de él** (fases 2 y 3), cierra las dos pinzas por encima de su cabeza (aviso con dos franjas rojas).
+- Tres fases (3 golpes cada una): en la 2 barre dos veces seguidas (una pinza y luego la otra); en la 3 a veces
+  hace **tijera** con las dos a la vez, avisa menos, anda más deprisa y se queda menos tiempo expuesto.
 
 ### Peligros y enemigos especiales
 - **Remolinos:** arrastran en espiral hacia el centro; hay que nadar con fuerza para salir.

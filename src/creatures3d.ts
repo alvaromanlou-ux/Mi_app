@@ -6,6 +6,7 @@ import {
   BodySpec, Creature3D, JAW_Y, bodyGeometry, eelP, enemyGeometry, enemyHas3D, eyes, fishP, merge, mouthParts, orient, shapeFin, sphereGeo, cylGeo, swimMaterial,
 } from './models3d';
 import { addRim, toonGradient } from './three3d';
+import { RockPalette, RockfishModel, SpotPrawnModel } from './bosses3d';
 
 export interface Pose3D {
   x: number;
@@ -27,13 +28,13 @@ export interface Model3D {
 
 const col = (c: number) => new THREE.Color(c);
 
-function vcMat(opts: THREE.MeshToonMaterialParameters = {}): THREE.MeshToonMaterial {
+export function vcMat(opts: THREE.MeshToonMaterialParameters = {}): THREE.MeshToonMaterial {
   const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), side: THREE.DoubleSide, ...opts });
   addRim(m, undefined, opts.transparent ? 'rim-t' : 'rim');
   return m;
 }
 
-function setFx(mats: THREE.MeshToonMaterial[], flash: number, freeze: number, base?: THREE.Color[]): void {
+export function setFx(mats: THREE.MeshToonMaterial[], flash: number, freeze: number, base?: THREE.Color[]): void {
   mats.forEach((m, i) => {
     const b = base?.[i];
     if (flash > 0) m.emissive.setRGB(flash, flash, flash);
@@ -43,7 +44,7 @@ function setFx(mats: THREE.MeshToonMaterial[], flash: number, freeze: number, ba
   });
 }
 
-function disposeObj(o: THREE.Object3D): void {
+export function disposeObj(o: THREE.Object3D): void {
   o.removeFromParent();
   o.traverse((x) => {
     const m = x as THREE.Mesh;
@@ -54,7 +55,7 @@ function disposeObj(o: THREE.Object3D): void {
   });
 }
 
-function paint(g: THREE.BufferGeometry, fn: (x: number, y: number, z: number) => THREE.Color): THREE.BufferGeometry {
+export function paint(g: THREE.BufferGeometry, fn: (x: number, y: number, z: number) => THREE.Color): THREE.BufferGeometry {
   const p = g.attributes.position;
   const arr = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
@@ -68,7 +69,7 @@ function paint(g: THREE.BufferGeometry, fn: (x: number, y: number, z: number) =>
 // ------------------------------------------------------- tubos (tentáculos)
 
 /** Conjunto de tubos que se estrechan, con posiciones recalculadas cada fotograma. */
-class Tubes {
+export class Tubes {
   readonly mesh: THREE.Mesh;
   private pos: Float32Array;
   constructor(private n: number, private segs: number, private sides: number, private radius: (t: number, i: number) => number, color: (t: number, i: number, a: number) => THREE.Color, mat: THREE.Material) {
@@ -1098,7 +1099,9 @@ export function makeBoulderModel(r: number, color: number, seed: number): THREE.
 
 // ----------------------------------------------------------------- fábrica
 
-export function makeEnemyModel(def: EnemyDef): Model3D | null {
+export function makeEnemyModel(def: EnemyDef, pal?: RockPalette): Model3D | null {
+  if (def.kind === 'spotPrawn') return new SpotPrawnModel(def);
+  if (def.kind === 'rockfish') return new RockfishModel(def, pal ?? { rock: 0x6a7a8a, rockLight: 0xb8c8d8, rockDark: 0x2f3a48 });
   if (enemyHas3D(def)) {
     const amp = def.style === 'serpent' ? 0.13 : def.style === 'seal' ? 0.07 : 0.09;
     return new BodyModel(enemyGeometry(def), def.len, amp, def.h);

@@ -39,6 +39,7 @@ import { setupCamera, text } from '../ui';
 import * as THREE from 'three';
 import { World3D } from '../three3d';
 import { Creature3D, Diver3D, fishGeometry } from '../models3d';
+import { makeRockDecoy } from '../bosses3d';
 import { JellyModel, Model3D, makeBoulderModel, makeDroneModel, makeEnemyModel, makeFishSquid, makeMineModel, setModelAlpha } from '../creatures3d';
 
 type Phase = 'aim' | 'air' | 'water' | 'over';
@@ -263,6 +264,7 @@ export class DiveScene extends Phaser.Scene {
   private rockBuf!: ImageData;
   private boss: Enemy | null = null;
   private miniBosses: Enemy[] = [];
+  private rockDecoys: { x: number; y: number; seed: number; obj: THREE.Object3D | null }[] = [];
   private bossHintT = 0;
   private boostTau = 2;
   private facing = 0;
@@ -501,6 +503,7 @@ export class DiveScene extends Phaser.Scene {
     this.jelly3d = new Map();
     this.boss = null;
     this.miniBosses = [];
+    this.rockDecoys = [];
     this.bossHintT = 0;
     this.rays = [];
   }
@@ -992,6 +995,15 @@ export class DiveScene extends Phaser.Scene {
         const floors = cave.anchors.filter((a) => a.ny < -0.8 && Math.abs(a.y - cave.floorY) < 140 && Math.abs(a.x - cave.goal.x) > 120 && Math.abs(a.x - cave.goal.x) < 340);
         const a = floors.length ? rng.pick(floors) : { x: cave.goal.x + 200, y: cave.floorY };
         this.spawnEnemy(gd, a.x, a.y - gd.h * 0.45, null);
+        // Otras rocas iguales alrededor: no se sabe cuál es hasta que se mueve
+        const near = cave.anchors.filter((q) => q.ny < -0.8 && Math.abs(q.y - cave.floorY) < 220 && Math.abs(q.x - cave.goal.x) > 110 && Math.abs(q.x - cave.goal.x) < 520);
+        const used = [a, { x: cave.goal.x, y: cave.floorY }];
+        for (let k = 0; k < 40 && this.rockDecoys.length < 4 && near.length; k++) {
+          const q = rng.pick(near);
+          if (used.some((u) => Math.hypot(u.x - q.x, u.y - q.y) < 150)) continue;
+          used.push(q);
+          this.rockDecoys.push({ x: q.x, y: q.y - gd.h * 0.45, seed: 11 + k * 7, obj: null });
+        }
       } else this.spawnEnemy(gd, cave.goal.x, cave.goalPx - 160, null);
       this.boss = this.enemies[this.enemies.length - 1];
       this.miniBosses.push(this.boss);
@@ -2440,6 +2452,7 @@ export class DiveScene extends Phaser.Scene {
         e.vx = -nx * 520;
         e.vy = -ny * 520;
         e.mouth = 0;
+        e.extend = 1; // coletazo: el abdomen se cierra en C
         e.state = 'chase';
         e.cloudT = 1.3 + Math.random() * 0.6;
         audio.pop();
@@ -2788,6 +2801,10 @@ export class DiveScene extends Phaser.Scene {
           if (def.kind === 'rockfish' && !this.introDone.has(e)) {
             e.revealed = true;
             e.state = 'chase';
+            // La roca se sacude y suelta polvo y piedrecitas
+            this.blasts.push({ x: e.x, y: e.y, r: 110, life: 0.6, color: this.level.biome.rockLight });
+            this.bubbles.explode(20, e.x, e.y);
+            this.cameras.main.shake(700, 0.01);
             this.flashHint('El cofre no se abre…', 1400);
             this.startIntro(e);
             continue;
@@ -3694,6 +3711,17 @@ export class DiveScene extends Phaser.Scene {
       if (dark > 0.3) this.glow(j.x, j.y, j.size * 2, j.color, dark * 0.35);
     }
 
+    // Rocas señuelo junto al pez roca
+    for (const d of this.rockDecoys) {
+      if (!d.obj) {
+        d.obj = makeRockDecoy(ENEMIES.rockfish.len, ENEMIES.rockfish.h, this.level.biome, d.seed);
+        d.obj.rotation.y = d.seed % 2 ? Math.PI * 0.85 : Math.PI * 1.1;
+        this.world3d.scene.add(d.obj);
+      }
+      d.obj.position.set(d.x, -d.y, 0);
+      d.obj.visible = vis(d.x, d.y, 200);
+    }
+
     // Enemigos
     const eg = this.enemyG;
     eg.clear();
@@ -3708,10 +3736,12 @@ export class DiveScene extends Phaser.Scene {
       if (!vis(e.x, e.y, 200)) continue;
       if (e.revealed && e.state !== 'dead' && vis(e.x, e.y, 0)) this.markSeen(`e:${e.def.kind}`);
       const shake = e.state === 'windup' ? Math.sin(t * 60) * 2 : 0;
-      const pose = { x: e.x + shake, y: e.y, angle: e.angle, phase: e.freeze > 0 ? e.phase : e.phase, mouth: e.mouth, flash: e.flash, extend: e.extend, dead: e.state === 'dead' };
+      if (e.def.kind === 'rockfish') e.extend = e.revealed ? Math.min(1, e.extend + (1 / 60) * 0.9) : 0;
+      const buried = e.def.kind === 'spotPrawn' && e.healT > 0 ? e.def.h * 0.9 : 0;
+      const pose = { x: e.x + shake, y: e.y + buried, angle: e.angle, phase: e.freeze > 0 ? e.phase : e.phase, mouth: e.mouth, flash: e.flash, extend: e.extend, dead: e.state === 'dead' };
       let c = this.enemy3d.get(e);
       if (!c) {
-        const m = makeEnemyModel(e.def);
+        const m = makeEnemyModel(e.def, this.level.biome);
         if (m) {
           c = m;
           if (e.elite) m.obj.scale.multiplyScalar(1.3);
@@ -3728,7 +3758,7 @@ export class DiveScene extends Phaser.Scene {
           this.glow(e.x, e.y, e.def.r * 2.6, 0xffd23f, 0.35 + 0.12 * Math.sin(t * 4));
           this.glow(e.x, e.y, e.def.r * 1.4, 0xfff3b0, 0.25);
         }
-        if (e.def.kind === 'spotPrawn') setModelAlpha(c, e.healT > 0 ? 0.3 : 1);
+        if (e.def.kind === 'spotPrawn') setModelAlpha(c, e.healT > 0 ? 0.55 : 1);
         if (e.def.kind === 'inkOcto' && e.extend > 0.05 && e.state !== 'dead') {
           // Tentáculo largo que se estira hacia el buceador
           const reach = this.biteReach(e);
