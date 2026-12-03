@@ -342,6 +342,7 @@ export class DiveBot {
       for (const c of s.clouds ?? []) avoid(c.x, c.y, c.r + 50, 2.2);
       for (const c of s.inks ?? []) avoid(c.x, c.y, c.r + 40, 1.8);
       for (const m of s.mines ?? []) if (m.state !== 'gone') avoid(m.x, m.y, 110, 2);
+      for (const j of s.jellies ?? []) avoid(j.x, j.y, (j.size ?? 20) + 60, 1.8);
       for (const j of [...(s.jets ?? []), ...(s.stones ?? [])]) {
         // Proyectil que viene hacia él: apartarse de lado
         const dx = s.px - j.x;
