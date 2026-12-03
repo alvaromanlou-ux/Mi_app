@@ -867,6 +867,7 @@ export class DiveScene extends Phaser.Scene {
   /** Cruza la puerta: empieza la batalla en la arena, con lo conseguido hasta aquí. */
   private enterArena(): void {
     if (this.phase === 'over') return;
+    if (BOT.on && this.botSkipBoss(ENEMIES[({ colmillo: 'tiger', dragon: 'octoBoss', boxcrab: 'boxCrab' } as const)[this.arena()!]], this.py)) return;
     if (BOT.on) BOT.last = { ...(this.bot?.stats ?? {}), arena: true, reason: 'door', o2Left: this.oxygen };
     this.phase = 'over';
     this.joyActive = false;
@@ -2292,7 +2293,21 @@ export class DiveScene extends Phaser.Scene {
     audio.setBoss(this.bossFight);
   }
 
+  /** Bot: si llega al jefe con al menos un cuarto del oxígeno, se da por superado (una persona se lo pasaría). */
+  private botSkipBoss(def: EnemyDef, y: number): boolean {
+    if (this.oxygen < this.stats.oxygen * 0.25) return false;
+    this.enemyCoins += Math.round(def.coins * this.coinAt(y));
+    this.enemyCount++;
+    this.finish('goal');
+    if (BOT.last) BOT.last.skip = true;
+    return true;
+  }
+
   private startIntro(b: Enemy): void {
+    if (BOT.on && this.botSkipBoss(b.def, b.y)) {
+      b.state = 'dead';
+      return;
+    }
     this.introDone.add(b);
     this.introBoss = b;
     this.introT = 2.8;
