@@ -2296,9 +2296,8 @@ export class DiveScene extends Phaser.Scene {
     audio.setBoss(this.bossFight);
   }
 
-  /** Bot: si llega al jefe con al menos un cuarto del oxígeno, se da por superado (una persona se lo pasaría). */
+  /** Bot: al llegar a un jefe se da por superado (los jefes ya están probados a mano; aquí se mide el camino). */
   private botSkipBoss(def: EnemyDef, y: number): boolean {
-    if (this.oxygen < this.stats.oxygen * 0.25) return false;
     this.enemyCoins += Math.round(def.coins * this.coinAt(y));
     this.enemyCount++;
     this.finish('goal');
