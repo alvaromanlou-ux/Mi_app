@@ -62,12 +62,17 @@ function costOf(id: UpgradeId): number {
 
 function buyUp(id: UpgradeId, bought: string[]): boolean {
   const s = getSave();
-  const c = costOf(id);
-  if (s.coins < c) return false;
-  s.coins -= c;
-  s.upgrades[id] = (s.upgrades[id] ?? 0) + 1;
-  bought.push(`${id}→${s.upgrades[id]}`);
-  return true;
+  let n = 0;
+  // Como una persona: si le sobra dinero, compra varios niveles de golpe (hasta 3)
+  while (n < 3) {
+    const c = costOf(id);
+    if (s.coins < c || (n > 0 && s.coins < c * 2.5)) break;
+    s.coins -= c;
+    s.upgrades[id] = (s.upgrades[id] ?? 0) + 1;
+    n++;
+  }
+  if (n) bought.push(`${id}→${s.upgrades[id]}`);
+  return n > 0;
 }
 
 function suitSpeed(): number {
@@ -153,6 +158,8 @@ export async function runCampaign(game: Phaser.Game, opts: { from?: number; to?:
     for (let att = 1; ; att++) {
       const bought: string[] = [];
       if (pendingKind) purchase(pendingKind, lv, bought);
+      // El arpón es lo primero que compra cualquiera en cuanto puede
+      if (getSave().weapons.equipped === 'knife' && getSave().coins >= (WEAPON_SHOP[0].price)) buyWeapon(bought);
       const s = getSave();
       s.level = lv;
       persist();

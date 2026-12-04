@@ -240,3 +240,9 @@ npm install
 npm run dev      # servidor local
 npm run build    # compilación de producción en dist/
 ```
+
+## Bot de pruebas
+Con `?bot` en la dirección se carga un bot que juega solo (`window.__campaign.run()`), para medir la dificultad y la
+economía: sigue el camino de la cueva, dispara con error humano, esquiva peligros, coge aire y cofres cercanos,
+se salta los jefes al llegar a ellos y solo compra mejoras cuando falla (según el motivo del fallo).
+`window.__campaign.turbo()` ejecuta la lógica unas 30 veces más rápido sin pintar. Código en `src/bot/`.

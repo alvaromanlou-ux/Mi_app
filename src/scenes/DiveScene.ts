@@ -1190,7 +1190,8 @@ export class DiveScene extends Phaser.Scene {
       // Corriente hacia arriba de lado a lado: hay que llevar el traje que pide el nivel (el acelerón ayuda)
       // Con el traje esperado se avanza a ~1,6 m/s; con mucho menos, cuesta demasiado oxígeno
       const up = Math.max(1.5, lv.expectSpeed - 2.4);
-      const h = 420;
+      // La primera muralla del juego, más corta
+      const h = lv.ocean === 0 && lv.local < 6 ? 300 : 420;
       const y0 = Math.max(cave.path[1]?.y ?? 400, goal - 300 - h);
       this.currents.push({ x: 0, y: y0, w: cave.W, h, vx: 0, vy: -up * PX_PER_M, wall: true });
       const p = cave.path.reduce((b, q) => (Math.abs(q.y - (y0 + h / 2)) < Math.abs(b.y - (y0 + h / 2)) ? q : b), cave.path[0]);
@@ -1282,6 +1283,11 @@ export class DiveScene extends Phaser.Scene {
   }
 
   private spawnEnemy(def: EnemyDef, x: number, y: number, a: { x: number; y: number; nx: number; ny: number } | null, hpMult = this.level.enemyHp, dmgMult = this.level.enemyDmg): void {
+    // Los enemigos normales persiguen algo más rápido que el traje que pide el nivel, pero no muchísimo más
+    if (!def.boss && !this.level.bands) {
+      const cap = this.level.expectSpeed * 1.3 * PX_PER_M;
+      if (def.chaseSpeed > cap || def.speed > cap) def = { ...def, chaseSpeed: Math.min(def.chaseSpeed, cap), speed: Math.min(def.speed, cap) };
+    }
     const e: Enemy = {
       def, x, y, vx: 0, vy: 0, angle: this.rng.chance(0.5) ? 0 : Math.PI, phase: this.rng.range(0, 6), hp: Math.round(def.hp * hpMult * 10) / 10, maxHp: Math.round(def.hp * hpMult * 10) / 10, dmgMult,
       state: def.kind === 'eel' || def.ambush ? 'hide' : 'patrol', t: 0, homeX: x, homeY: y, tx: x, ty: y, mouth: 0, flash: 0, extend: 0,
