@@ -11,6 +11,7 @@ export interface Settings {
   joystick: 'floating' | 'fixed';
   tutorialDone: boolean;
   aimTip?: boolean;
+  controls?: Partial<import('./controls').Controls>;
 }
 
 const DEFAULT_SETTINGS: Settings = { music: 0.8, sfx: 0.9, vibration: true, sensitivity: 1, joystick: 'floating', tutorialDone: false };

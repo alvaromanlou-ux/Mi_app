@@ -41,6 +41,7 @@ import { World3D } from '../three3d';
 import { Creature3D, Diver3D, fishGeometry } from '../models3d';
 import { makeRockDecoy } from '../bosses3d';
 import { BOT, DiveBot } from '../bot/bot';
+import { abilPos, controls, inJoyZone } from '../controls';
 import { JellyModel, Model3D, makeBoulderModel, makeDroneModel, makeEnemyModel, makeFishSquid, makeMineModel, setModelAlpha } from '../creatures3d';
 
 type Phase = 'aim' | 'air' | 'water' | 'over';
@@ -231,7 +232,6 @@ export function bossShortName(kind: string, fallback: string): string {
 
 const GRAVITY = 900;
 const DIVER_R = 15;
-const JOY_FIXED = { x: 110, y: GAME_H - 190 };
 const TILE_H = 640;
 const MAP_SCALE = 8;
 const ENDLESS_BAND_PX = 300 * PX_PER_M;
@@ -299,7 +299,6 @@ export class DiveScene extends Phaser.Scene {
   // Apuntado manual: disparo pendiente hacia un punto tocado
   private pendingShot: Pt | null = null;
   private aimHold = 0;
-  private tapStart: { t: number; x: number; y: number } | null = null;
   private marks: { x: number; y: number; t: number }[] = [];
 
   private fishes: Fish[] = [];
@@ -655,27 +654,18 @@ export class DiveScene extends Phaser.Scene {
       // ¿Botón de habilidad?
       if (this.phase === 'water') {
         for (const b of this.abilBtns) {
-          if (Math.hypot(x - b.x, y - b.y) < 40) {
+          if (Math.hypot(x - b.x, y - b.y) < abilPos(0).r + 8) {
             this.useAbility(b.def.id);
             return;
           }
         }
       }
-      if (this.joyActive) {
-        // Segundo dedo: dispara hacia ese punto
-        if (this.phase === 'water') this.queueShot(p);
-      } else {
-        const started = this.startJoy(p);
-        if (started) this.tapStart = { t: this.time0, x: p.x, y: p.y };
-        else if (this.phase === 'water') this.queueShot(p); // joystick fijo: tocar fuera de su zona dispara
-      }
+      // El joystick está fijo abajo a la izquierda; tocar fuera de él dispara hacia ese punto
+      if (!this.joyActive && this.startJoy(p)) return;
+      if (this.phase === 'water') this.queueShot(p);
     });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (p === this.joyPtr) {
-        // Un toque rápido sin arrastrar también dispara (para jugar con una mano)
-        const ts = this.tapStart;
-        if (ts && this.phase === 'water' && this.time0 - ts.t < 0.22 && Math.hypot(p.x - ts.x, p.y - ts.y) < 14 * RES) this.queueShot(p);
-        this.tapStart = null;
         this.joyActive = false;
         this.joyPtr = null;
       }
@@ -1437,8 +1427,7 @@ export class DiveScene extends Phaser.Scene {
     document.addEventListener('visibilitychange', onHide);
     this.events.once('shutdown', () => document.removeEventListener('visibilitychange', onHide));
     this.abilBtns = this.abilities.map((def, i) => {
-      const x = GAME_W - 56;
-      const y = GAME_H - 84 - i * 88;
+      const { x, y } = abilPos(i);
       return { def, x, y, icon: text(this, x, y, def.icon, 30, '#ffffff', false).setScrollFactor(0).setDepth(102).setVisible(false) };
     });
   }
@@ -1524,24 +1513,31 @@ export class DiveScene extends Phaser.Scene {
     }
 
     // Botones de habilidad con su recarga
+    this.abilBtns.forEach((btn, i) => {
+      const ap = abilPos(i);
+      btn.x = ap.x;
+      btn.y = ap.y;
+      btn.icon.setPosition(ap.x, ap.y).setScale(ap.r / 34);
+    });
     for (const btn of this.abilBtns) {
       const show = this.phase === 'water';
       btn.icon.setVisible(show);
+      const k = abilPos(0).r / 34;
       if (!show) continue;
       const cd = this.abilCd[btn.def.id];
       const full = btn.def.cd * this.abilMult();
       const active = (btn.def.id === 'dash' && this.dashT > 0) || (btn.def.id === 'sonar' && this.sonarT > 0) || (btn.def.id === 'shield' && this.shieldT > 0);
       g.fillStyle(0x000000, 0.45);
-      g.fillCircle(btn.x, btn.y, 36);
+      g.fillCircle(btn.x, btn.y, 36 * k);
       g.fillStyle(active ? 0x7dffb0 : cd > 0 ? 0x2a3a4a : 0x2e86c1, 0.9);
-      g.fillCircle(btn.x, btn.y, 32);
+      g.fillCircle(btn.x, btn.y, 32 * k);
       if (cd > 0) {
         g.fillStyle(0x000000, 0.55);
-        g.slice(btn.x, btn.y, 32, -Math.PI / 2, -Math.PI / 2 + (cd / full) * Math.PI * 2, false);
+        g.slice(btn.x, btn.y, 32 * k, -Math.PI / 2, -Math.PI / 2 + (cd / full) * Math.PI * 2, false);
         g.fillPath();
       }
       g.lineStyle(3, cd > 0 ? 0x5a6a7a : 0xffffff, 0.8);
-      g.strokeCircle(btn.x, btn.y, 34);
+      g.strokeCircle(btn.x, btn.y, 34 * k);
       btn.icon.setAlpha(cd > 0 ? 0.5 : 1);
     }
     // Sonar: enemigos y minas en el minimapa
@@ -1576,18 +1572,16 @@ export class DiveScene extends Phaser.Scene {
       this.bossText.setVisible(false);
     }
 
-    // Joystick
-    if (getSettings().joystick === 'fixed' && this.phase === 'water' && !this.joyActive) {
-      g.lineStyle(3, 0xffffff, 0.18);
-      g.strokeCircle(JOY_FIXED.x, JOY_FIXED.y, 56);
-      g.fillStyle(0xffffff, 0.12);
-      g.fillCircle(JOY_FIXED.x, JOY_FIXED.y, 24);
-    }
-    if (this.joyActive && this.phase === 'water') {
-      g.lineStyle(3, 0xffffff, 0.35);
-      g.strokeCircle(this.joyOx, this.joyOy, 56);
-      g.fillStyle(0xffffff, 0.25);
-      g.fillCircle(this.joyOx + this.joyX * 56, this.joyOy + this.joyY * 56, 24);
+    // Joystick fijo (siempre visible en el agua)
+    if (this.phase === 'water') {
+      const c = controls();
+      const on = this.joyActive;
+      g.lineStyle(3, 0xffffff, on ? 0.4 : 0.22);
+      g.strokeCircle(c.joyX, c.joyY, c.joyR);
+      g.fillStyle(0xffffff, on ? 0.1 : 0.05);
+      g.fillCircle(c.joyX, c.joyY, c.joyR);
+      g.fillStyle(0xffffff, on ? 0.34 : 0.18);
+      g.fillCircle(c.joyX + (on ? this.joyX : 0) * c.joyR * 0.85, c.joyY + (on ? this.joyY : 0) * c.joyR * 0.85, c.joyR * 0.42);
     }
   }
 
@@ -1634,7 +1628,7 @@ export class DiveScene extends Phaser.Scene {
       this.time.delayedCall(800, () => this.flashHint('Toca la pantalla para disparar\nhacia ese punto', 3200));
     }
     if (this.levelIdx === 0 && !this.endless && !getSettings().tutorialDone) this.startTutorial();
-    else if (this.levelIdx === 0) this.flashHint('Arrastra el dedo para nadar\nen cualquier dirección', 3000);
+    else if (this.levelIdx === 0) this.flashHint('Usa el joystick de abajo a la izquierda\npara nadar en cualquier dirección', 3000);
   }
 
   private splash(x: number, y: number, color: number, n: number): void {
@@ -1662,13 +1656,13 @@ export class DiveScene extends Phaser.Scene {
   }
 
   private startJoy(p: Phaser.Input.Pointer): boolean {
-    const fixed = getSettings().joystick === 'fixed';
-    // Joystick fijo: solo responde en la parte izquierda/baja de la pantalla y su centro no se mueve
-    if (fixed && p.x / RES > GAME_W * 0.62) return false;
+    // Joystick fijo: solo responde en su zona y su centro no se mueve (aunque el dedo se salga, sigue mandando)
+    if (!inJoyZone(p.x / RES, p.y / RES)) return false;
+    const c = controls();
     this.joyActive = true;
     this.joyPtr = p;
-    this.joyOx = fixed ? JOY_FIXED.x : p.x / RES;
-    this.joyOy = fixed ? JOY_FIXED.y : p.y / RES;
+    this.joyOx = c.joyX;
+    this.joyOy = c.joyY;
     this.joyX = 0;
     this.joyY = 0;
     return true;
@@ -1761,13 +1755,8 @@ export class DiveScene extends Phaser.Scene {
       let dy = p.y / RES - this.joyOy;
       const l = Math.hypot(dx, dy);
       // Más sensibilidad = menos recorrido del dedo para ir a tope
-      const R = 56 / getSettings().sensitivity;
+      const R = (controls().joyR * 0.85) / getSettings().sensitivity;
       if (l > R) {
-        // El centro del joystick flotante sigue al dedo si se aleja mucho
-        if (getSettings().joystick === 'floating') {
-          this.joyOx += (dx / l) * (l - R);
-          this.joyOy += (dy / l) * (l - R);
-        }
         dx = (dx / l) * R;
         dy = (dy / l) * R;
       }
@@ -2194,7 +2183,7 @@ export class DiveScene extends Phaser.Scene {
   // ------------------------------------------------------------- tutorial
 
   private static TUT = [
-    { msg: 'Arrastra el dedo por la pantalla\npara nadar en cualquier dirección', icon: '👆' },
+    { msg: 'Usa el joystick de abajo a la izquierda\npara nadar en cualquier dirección', icon: '🕹️' },
     { msg: 'Acércate a los peces:\ntu red los atrapa sola', icon: '🐟' },
     { msg: 'Vigila el oxígeno (barra de arriba).\nLas burbujas lo recargan', icon: '🫧' },
     { msg: 'Toca 💨 para dar un acelerón\ny esquivar peligros', icon: '💨' },

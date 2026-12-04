@@ -340,7 +340,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = Object.fromEntries(
     // Guardianes del Mar de Cristal
     rockfish: E({ name: 'Pez roca', style: 'stonefish', attack: 'lunge', move: 'swim', hp: 26, len: 130, h: 64, speed: 30, chaseSpeed: 60, aggro: 90, attackR: 120, lungeSpeed: 300, lungeTime: 0.45, damage: 3, r: 44, coins: 1100, top: 0x7a6a5a, belly: 0xb8a890, fin: 0x5a4e40, boss: true, ambush: true }),
     spotPrawn: E({ name: 'Camarón moteado', style: 'mantis', attack: 'lunge', move: 'swim', hp: 13, len: 76, h: 24, speed: 120, chaseSpeed: 230, aggro: 560, attackR: 0, lungeSpeed: 0, lungeTime: 0, damage: 4, r: 22, coins: 1300, top: 0xc0503a, belly: 0xf4e0d0, fin: 0xff8a6a, boss: true }),
-    boxCrab: E({ name: 'Cangrejo de caja', style: 'crab', attack: 'grab', move: 'crawl', hp: 30, len: 240, h: 110, speed: 30, chaseSpeed: 50, aggro: 600, attackR: 220, lungeSpeed: 200, lungeTime: 0.8, damage: 6, r: 90, coins: 1800, top: 0xd9893a, belly: 0xf4d8a8, fin: 0x8a4a1a, boss: true }),
+    boxCrab: E({ name: 'Cangrejo de caja', style: 'crab', attack: 'grab', move: 'crawl', hp: 30, len: 240, h: 110, speed: 30, chaseSpeed: 50, aggro: 600, attackR: 220, lungeSpeed: 200, lungeTime: 0.8, damage: 6, r: 90, coins: 2400, top: 0xd9893a, belly: 0xf4d8a8, fin: 0x8a4a1a, boss: true }),
     kraken: E({ name: 'Kraken', style: 'squid', attack: 'grab', move: 'swim', hp: 70, len: 330, h: 96, speed: 70, chaseSpeed: 170, aggro: 900, attackR: 320, lungeSpeed: 560, lungeTime: 0.6, damage: 18, r: 64, coins: 12000, top: 0x5a1a3a, belly: 0xc0507a, fin: 0x3a0a22, boss: true }),
   }).map(([kind, d]) => [kind, { kind, ...d }]),
 ) as Record<EnemyKind, EnemyDef>;
@@ -535,8 +535,8 @@ function buildLevels(): LevelDef[] {
         biome,
         goalM,
         worldW: Math.round(900 + d * 800),
-        // Multiplicador de monedas por dificultad: ×1 al principio, ~×3 al final del Océano Esmeralda, ~×4 al final
-        coinMult: +(1 + v * 0.07 + v * v * 0.0012).toFixed(2),
+        // Multiplicador de monedas por dificultad (punto medio entre las dos versiones anteriores): ~×6 al final
+        coinMult: +(1 + v * 0.11 + v * v * 0.00185).toFixed(2),
         reward: Math.round(100 * Math.pow(1.13, v)),
         enemyHp: +(1 + o * 0.3).toFixed(2),
         enemyDmg: +(1 + o * 0.1).toFixed(2),

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { arenaBtn, controls, inJoyZone } from '../controls';
 import { BOT, ColmilloBot } from '../bot/bot';
 import { audio } from '../audio';
 import { ENEMIES, GAME_H, GAME_W, LEVELS, PX_PER_M, RES, UPGRADES } from '../config';
@@ -28,7 +29,7 @@ const MAX_HP = 9;
 const DIVER_R = 15;
 const HOOK_RANGE = 430;
 const SIGHT = 760;
-const BTN = { x: GAME_W - 74, y: GAME_H - 104, r: 50 };
+let BTN = arenaBtn();
 const PAUSE = { x: 40, y: 122 };
 
 /** Techo y suelo de la sala (la antesala de la izquierda es más baja). */
@@ -121,7 +122,6 @@ export class ArenaScene extends Phaser.Scene {
   private joyPtr: Phaser.Input.Pointer | null = null;
   private joyO = { x: 0, y: 0 };
   private joy = { x: 0, y: 0 };
-  private tapStart: { t: number; x: number; y: number } | null = null;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
 
   // Colmillo
@@ -251,6 +251,7 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   create(): void {
+    BTN = arenaBtn();
     setupCamera(this);
     this.cameras.main.fadeIn(500, 0, 0, 0);
     audio.setMusic('dive');
@@ -278,8 +279,8 @@ export class ArenaScene extends Phaser.Scene {
     const btnBg = this.add.graphics().setDepth(100).setScrollFactor(0);
     btnBg.fillStyle(0x000000, 0.25);
     btnBg.fillCircle(BTN.x, BTN.y + 4, BTN.r);
-    this.btnIcon = label(this, BTN.x, BTN.y - 2, '⚓', 40, '#ffffff', 800).setDepth(102).setScrollFactor(0);
-    const btnL = label(this, BTN.x, BTN.y + 34, 'ARPÓN', 11, '#ffffff', 900).setDepth(102).setScrollFactor(0).setLetterSpacing(1);
+    this.btnIcon = label(this, BTN.x, BTN.y - 2, '⚓', 40, '#ffffff', 800).setScale(BTN.r / 50).setDepth(102).setScrollFactor(0);
+    const btnL = label(this, BTN.x, BTN.y + BTN.r * 0.68, 'ARPÓN', 11, '#ffffff', 900).setDepth(102).setScrollFactor(0).setLetterSpacing(1);
     const bossName = lt(this, GAME_W / 2, 78, '👑 COLMILLO', 16, '#ffb03a', 900).setDepth(101).setScrollFactor(0);
     this.hudItems = [btnBg, this.btnIcon, btnL, bossName];
     this.showHud(false);
@@ -302,22 +303,18 @@ export class ArenaScene extends Phaser.Scene {
         this.openPause();
         return;
       }
-      if (this.joyPtr) {
-        // Segundo dedo: dispara hacia el punto tocado
-        if (this.hasWeapon) this.fireHarpoon(this.worldPoint(p));
+      // Joystick fijo abajo a la izquierda; tocar fuera de él usa el arma hacia ese punto
+      if (!this.joyPtr && inJoyZone(x, y)) {
+        const c = controls();
+        this.joyPtr = p;
+        this.joyO = { x: c.joyX, y: c.joyY };
+        this.joy = { x: 0, y: 0 };
         return;
       }
-      this.joyPtr = p;
-      this.joyO = { x, y };
-      this.joy = { x: 0, y: 0 };
-      this.tapStart = { t: this.t, x: p.x, y: p.y };
+      if (this.hasWeapon) this.fireHarpoon(this.worldPoint(p));
     });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (p === this.joyPtr) {
-        // Un toque rápido sin arrastrar también dispara
-        const ts = this.tapStart;
-        if (ts && this.hasWeapon && this.t - ts.t < 0.22 && Math.hypot(p.x - ts.x, p.y - ts.y) < 14 * RES) this.fireHarpoon(this.worldPoint(p));
-        this.tapStart = null;
         this.joyPtr = null;
         this.joy = { x: 0, y: 0 };
       }
@@ -535,12 +532,8 @@ export class ArenaScene extends Phaser.Scene {
       let dx = p.x / RES - this.joyO.x;
       let dy = p.y / RES - this.joyO.y;
       const l = Math.hypot(dx, dy);
-      const R = 56 / getSettings().sensitivity;
+      const R = (controls().joyR * 0.85) / getSettings().sensitivity;
       if (l > R) {
-        if (getSettings().joystick === 'floating') {
-          this.joyO.x += (dx / l) * (l - R);
-          this.joyO.y += (dy / l) * (l - R);
-        }
         dx = (dx / l) * R;
         dy = (dy / l) * R;
       }
@@ -1337,11 +1330,14 @@ export class ArenaScene extends Phaser.Scene {
     }, dt);
 
     // Joystick
-    if (this.joyPtr && this.joyPtr.isDown) {
-      fx.lineStyle(3, 0xffffff, 0.3);
-      fx.strokeCircle(cam.scrollX + this.joyO.x, cam.scrollY + this.joyO.y, 56);
-      fx.fillStyle(0xffffff, 0.3);
-      fx.fillCircle(cam.scrollX + this.joyO.x + this.joy.x * 56, cam.scrollY + this.joyO.y + this.joy.y * 56, 24);
+    {
+      // Joystick fijo, siempre visible
+      const c = controls();
+      const on = !!(this.joyPtr && this.joyPtr.isDown);
+      fx.lineStyle(3, 0xffffff, on ? 0.4 : 0.22);
+      fx.strokeCircle(cam.scrollX + c.joyX, cam.scrollY + c.joyY, c.joyR);
+      fx.fillStyle(0xffffff, on ? 0.32 : 0.16);
+      fx.fillCircle(cam.scrollX + c.joyX + (on ? this.joy.x : 0) * c.joyR * 0.85, cam.scrollY + c.joyY + (on ? this.joy.y : 0) * c.joyR * 0.85, c.joyR * 0.42);
     }
     this.drawHud();
   }
