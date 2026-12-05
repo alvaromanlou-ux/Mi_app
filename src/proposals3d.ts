@@ -374,7 +374,7 @@ export class MantisShrimpModel implements Model3D {
  * - cola gruesa y plana como un remo, de punta redondeada, estirada hacia atrás;
  * - cabeza redonda y canosa algo levantada, de frente ancha, hocico corto con dos almohadillas de bigotes abultadas,
  *   nariz negra grande, ojos pequeños y brillantes y orejitas redondas;
- * - patas traseras anchas y palmeadas, asomando hacia arriba; manitas colgando bajo el pecho con una piedra.
+ * - patas traseras anchas y palmeadas hacia abajo y atrás; manitas colgando bajo el pecho con una piedra.
  * mouth: levanta la piedra para lanzarla; extend > 0.5: ya la ha lanzado.
  */
 export class SeaOtterModel implements Model3D {
@@ -469,9 +469,9 @@ export class SeaOtterModel implements Model3D {
         wh.rotation.set(s * (1.3 + w * 0.07), 0, -0.4 + w * 0.15);
         this.head.add(wh);
       }
-      // Patas traseras: anchas y palmeadas, con los dedos marcados, asomando hacia arriba y atrás
+      // Patas traseras: anchas y palmeadas, con los dedos marcados, hacia abajo y atrás
       const ft = new THREE.Group();
-      ft.position.set(tAt(0.33), H * 0.34, s * H * 0.27);
+      ft.position.set(tAt(0.33), -H * 0.2, s * H * 0.27);
       const lg = new THREE.CylinderGeometry(H * 0.08, H * 0.1, H * 0.18, 8);
       lg.translate(0, H * 0.09, 0);
       ft.add(mesh(lg, this.mats, () => FUR.clone()));
@@ -484,7 +484,7 @@ export class SeaOtterModel implements Model3D {
         if (y > H * 0.48 && toe > 0.3) return col(0x1a110a);
         return col(0x2e1f14).lerp(col(0x4a3424), sstep(H * 0.35, H * 0.2, y));
       }));
-      ft.rotation.set(s * 0.35, 0, 0.7);
+      ft.rotation.set(s * -0.35, 0, Math.PI - 1.15);
       this.body.add(ft);
       this.feet.push(ft);
       // Brazos cortos del hombro a la piedra (se orientan solos hacia ella), con manitas
@@ -532,7 +532,7 @@ export class SeaOtterModel implements Model3D {
       limb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
       pw.position.copy(d);
     });
-    this.feet.forEach((ft, i) => (ft.rotation.z = 0.7 + Math.sin(p.phase * 1.6 + i * 1.5) * 0.2));
+    this.feet.forEach((ft, i) => (ft.rotation.z = Math.PI - 1.15 + Math.sin(p.phase * 1.6 + i * 1.5) * 0.2));
     setFx(this.mats, p.flash, p.freeze);
   }
   dispose(): void {
