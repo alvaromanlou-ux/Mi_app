@@ -184,11 +184,13 @@ cartel de **«CUIDADO · PINZAS»**.
   llega a la campana; vuelven a crecer poco a poco.
 - **Nanuk, el oso polar** (nivel 12, tras la puerta de hielo con el cartel «CUIDADO · OSO POLAR»): caza en los
   **agujeros de respiración**, como los osos de verdad.
-  - **Sala:** bajo una placa de hielo gruesa con cinco agujeros; solo entra luz (y solo hay aire) por ellos. El agua
-    está helada: la botella dura menos que en otras salas, así que hay que ir a respirar.
-  - **El oso** camina por encima del hielo (siempre a la vista), se aposta junto al agujero más cercano a ti y espera
-    agazapado. Si te acercas, se alza, caen trocitos de hielo y una franja roja marca el agujero: mete la zarpa y la
-    cabeza de golpe.
+  - **Sala:** bajo una placa de hielo gruesa y opaca, atravesada por cinco pozos de respiración. Solo entra luz (y
+    solo hay aire) por ellos. El agua está helada: en esta sala la botella dura unos 15-20 segundos, sea cual sea la
+    mejora de oxígeno, así que hay que subir a respirar constantemente.
+  - **El oso no se ve:** camina por encima del hielo y solo lo delatan su sombra a través de la placa, los trocitos
+    de hielo que caen a cada pisada (y una leve vibración) y la luz del pozo, que se oscurece cuando se aposta encima.
+    Si subes por ese pozo, el agua tiembla, caen más trocitos y **irrumpe** de golpe: rugido, espuma, sacudida y la
+    cabeza con las fauces abiertas (o la zarpa) bajando por el pozo.
   - **Momento de atacar:** tras el golpe se queda un momento con la cabeza metida bajo el hielo, buscándote (círculo
     amarillo). Solo entonces le hace daño el arpón. Si te pegas demasiado, muerde. Bajo el agua, su grasa le protege.
   - **Arma: señuelo de foca** (🦭, dos cargas que se recargan). Flota hasta el agujero más cercano; el oso va a por
