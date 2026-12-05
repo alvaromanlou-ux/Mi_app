@@ -7,7 +7,7 @@ import {
 } from './models3d';
 import { addRim, toonGradient } from './three3d';
 import { LionsManeModel, RockPalette, RockfishModel, SpotPrawnModel } from './bosses3d';
-import { MantisShrimpModel } from './proposals3d';
+import { MantisShrimpModel, SeaOtterModel } from './proposals3d';
 
 export interface Pose3D {
   x: number;
@@ -529,121 +529,6 @@ export class SeaDragonModel implements Model3D {
   }
 }
 
-// ------------------------------------------------------------- nutria marina
-
-/** Nutria marina: cuerpo alargado y peludo, cara clara con bigotes, patitas y cola plana. Levanta una piedra al lanzar (mouth). */
-class OtterModel implements Model3D {
-  readonly obj = new THREE.Group();
-  private body = new THREE.Group();
-  private paws: THREE.Group[] = [];
-  private tail = new THREE.Group();
-  private stone: THREE.Mesh;
-  private mats: THREE.MeshToonMaterial[] = [];
-  private face = 0;
-  private tilt = 0;
-  constructor(def: EnemyDef) {
-    const L = def.len;
-    const H = def.h;
-    const mat = (c: number) => {
-      const x = new THREE.MeshToonMaterial({ color: c, gradientMap: toonGradient() });
-      addRim(x, undefined, 'otter');
-      this.mats.push(x);
-      return x;
-    };
-    const fur = mat(def.top);
-    const cream = mat(def.belly);
-    const dark = mat(def.fin);
-    this.obj.add(this.body);
-    // Cuerpo: varias esferas que forman un tubo blando
-    for (let k = 0; k < 5; k++) {
-      const t = k / 4;
-      const r = H * (0.5 - Math.abs(t - 0.45) * 0.35);
-      const m = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), fur);
-      m.scale.set(L * 0.13, r, r * 1.05);
-      m.position.x = L * (-0.32 + t * 0.5);
-      this.body.add(m);
-    }
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), cream);
-    belly.scale.set(L * 0.26, H * 0.32, H * 0.42);
-    belly.position.set(-L * 0.02, -H * 0.16, 0);
-    this.body.add(belly);
-    // Cabeza
-    const head = new THREE.Group();
-    head.position.x = L * 0.3;
-    this.body.add(head);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(H * 0.46, 14, 10), fur);
-    head.add(skull);
-    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(H * 0.3, 12, 8), cream);
-    muzzle.scale.set(1.1, 0.8, 1);
-    muzzle.position.set(H * 0.3, -H * 0.06, 0);
-    head.add(muzzle);
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(H * 0.09, 8, 6), dark);
-    nose.position.set(H * 0.6, 0.02 * H, 0);
-    head.add(nose);
-    for (const s of [1, -1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(H * 0.075, 8, 6), new THREE.MeshToonMaterial({ color: 0x111111, gradientMap: toonGradient() }));
-      eye.position.set(H * 0.28, H * 0.16, s * H * 0.24);
-      head.add(eye);
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(H * 0.1, 8, 6), dark);
-      ear.position.set(-H * 0.05, H * 0.36, s * H * 0.28);
-      head.add(ear);
-      for (let w = 0; w < 3; w++) {
-        const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, H * 0.5, 3), cream);
-        wh.position.set(H * 0.42, -H * 0.06 + w * 2, s * H * 0.32);
-        wh.rotation.set(Math.PI / 2, 0, (w - 1) * 0.25);
-        head.add(wh);
-      }
-    }
-    // Patitas delanteras (una sostiene la piedra)
-    for (const s of [1, -1]) {
-      const paw = new THREE.Group();
-      paw.position.set(L * 0.18, -H * 0.22, s * H * 0.3);
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(H * 0.08, H * 0.1, H * 0.45, 6), dark);
-      arm.position.y = -H * 0.2;
-      paw.add(arm);
-      this.body.add(paw);
-      this.paws.push(paw);
-    }
-    this.stone = new THREE.Mesh(new THREE.IcosahedronGeometry(H * 0.2, 0), mat(0x8a8f96));
-    this.stone.position.set(0, -H * 0.45, 0);
-    this.paws[0].add(this.stone);
-    // Patas traseras y cola plana
-    for (const s of [1, -1]) {
-      const foot = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), dark);
-      foot.scale.set(H * 0.25, H * 0.08, H * 0.18);
-      foot.position.set(-L * 0.36, -H * 0.18, s * H * 0.26);
-      this.body.add(foot);
-    }
-    this.tail.position.x = -L * 0.42;
-    const tl = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), fur);
-    tl.scale.set(L * 0.2, H * 0.1, H * 0.22);
-    tl.position.x = -L * 0.14;
-    this.tail.add(tl);
-    this.body.add(this.tail);
-    this.obj.traverse((o) => (o.frustumCulled = false));
-  }
-  update(p: Pose3D, dt: number): void {
-    this.obj.position.set(p.x, -p.y, 0);
-    const right = Math.cos(p.angle) >= 0;
-    this.face += ((right ? 0 : Math.PI) - this.face) * Math.min(1, dt * 6);
-    this.tilt += (THREE.MathUtils.clamp(-Math.sin(p.angle), -0.7, 0.7) - this.tilt) * Math.min(1, dt * 5);
-    this.obj.rotation.set(p.dead ? Math.PI : Math.sin(p.phase * 0.5) * 0.15, -this.face + 0.3 * Math.cos(this.face), this.tilt);
-    // Ondula como una nutria nadando
-    this.body.children.forEach((c, i) => {
-      if (i < 5) c.position.y = Math.sin(p.phase * 1.4 - i * 0.8) * 2;
-    });
-    this.tail.rotation.z = Math.sin(p.phase * 1.4 - 4) * 0.4;
-    // Brazo con la piedra: atrás al cargar (mouth), adelante al lanzar
-    this.paws[0].rotation.z = p.mouth > 0.4 ? 2.4 * p.mouth : -0.3 + Math.sin(p.phase * 1.4) * 0.2;
-    this.paws[1].rotation.z = -0.3 + Math.sin(p.phase * 1.4 + 1) * 0.2;
-    this.stone.visible = p.extend < 0.5;
-    setFx(this.mats, p.flash, p.freeze);
-  }
-  dispose(): void {
-    disposeObj(this.obj);
-  }
-}
-
 // ---------------------------------------------------- pulpo, calamar, kraken
 
 class CephalopodModel implements Model3D {
@@ -996,7 +881,7 @@ export function makeEnemyModel(def: EnemyDef, pal?: RockPalette): Model3D | null
     case 'squid': return new CephalopodModel(def.len, def.h, def.top, def.belly, true);
     case 'plesio': return new PlesioModel(def);
     case 'mantis': return new MantisShrimpModel(def);
-    case 'otter': return new OtterModel(def);
+    case 'otter': return new SeaOtterModel(def);
     default: return null;
   }
 }

@@ -392,8 +392,9 @@ export class SeaOtterModel implements Model3D {
   private f = new Facing();
   private H: number;
   constructor(def: EnemyDef) {
-    const L = def.len * 1.25;
-    const H = (this.H = def.h * 1.25);
+    // Con la cola larga, a esta escala ocupa más o menos la caja de choque del enemigo
+    const L = def.len * 0.95;
+    const H = (this.H = def.h * 0.95);
     this.obj.add(this.body);
     const BACK = col(0x3a2416);
     const FUR = col(0x55361f);
