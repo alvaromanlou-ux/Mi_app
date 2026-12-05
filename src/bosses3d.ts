@@ -848,6 +848,43 @@ export class PolarBearModel {
   }
 }
 
+/** Zarpa de oso polar que baja por un agujero del hielo: antebrazo peludo, almohadilla negra y garras curvas. */
+export class BearPawModel {
+  readonly obj = new THREE.Group();
+  private arm = new THREE.Group();
+  private mats: THREE.MeshToonMaterial[] = [];
+  constructor(len = 160, H = 110) {
+    this.obj.add(this.arm);
+    this.arm.add(vkeep(bearLeg(H, len, 0.28, true), this.mats));
+    // Almohadilla bajo la zarpa
+    const pad = vmesh(new THREE.SphereGeometry(1, 12, 8), this.mats, solid(0x2a2522));
+    pad.scale.set(H * 0.07, H * 0.025, H * 0.09);
+    pad.position.set(-H * 0.02, -len + H * 0.01, 0);
+    this.arm.add(pad);
+    // Garras largas, negras y curvadas hacia delante
+    for (let k = -2; k <= 2; k++) {
+      for (let j = 0; j < 2; j++) {
+        const cg = new THREE.ConeGeometry(H * (0.03 - j * 0.012), H * (0.1 - j * 0.02), 5);
+        cg.rotateZ(-Math.PI / 2 - 0.45 - j * 0.65);
+        const claw = vmesh(cg, this.mats, solid(0x1a1714));
+        claw.position.set(H * (0.13 + j * 0.07), -len - H * (0.0 + j * 0.05), k * H * 0.055);
+        this.arm.add(claw);
+      }
+    }
+    this.obj.traverse((o) => (o.frustumCulled = false));
+  }
+  /** x, y: hombro (encima del agujero); reach 0–1: cuánto ha bajado; sweep: ángulo del barrido; face: hacia dónde. */
+  update(x: number, y: number, reach: number, sweep: number, face: number, flash: number): void {
+    this.obj.position.set(x, -y, 30);
+    this.obj.rotation.set(0, face >= 0 ? 0 : Math.PI, sweep);
+    this.arm.scale.set(1, 0.35 + 0.65 * reach, 1);
+    setFx(this.mats, flash, 0);
+  }
+  dispose(): void {
+    disposeObj(this.obj);
+  }
+}
+
 // ======================================================= medusa melena de león
 
 /**

@@ -9,7 +9,7 @@ import { currentEquip, getMeta, getSave, getSettings, persist, vibrate } from '.
 import { setupCamera } from '../ui';
 import { World3D } from '../three3d';
 import type { DiveResult } from './DiveScene';
-import { PolarBearModel } from '../bosses3d';
+import { BearPawModel, PolarBearModel } from '../bosses3d';
 
 /**
  * Nanuk, el oso polar (jefe final del Mar de Hielo), cazando en los agujeros de respiración.
@@ -19,12 +19,13 @@ import { PolarBearModel } from '../bosses3d';
  */
 
 const WW = 1800;
-const WH = 1300;
+const WH = 1120;
 const GATE_X = 420;
-const ICE_TOP = 230; // superficie de la banquisa (arriba de los pozos)
-const ICE_BOT = 470; // cara de abajo de la placa
-const WATER_LVL = ICE_TOP + 46; // nivel del agua dentro de los pozos
-const HOLE_W = 86;
+const ICE_TOP = 150; // superficie del hielo (por encima no se ve nada)
+const ICE_BOT = 192; // cara de abajo: una capa fina
+const WATER_LVL = ICE_TOP + 4; // en un agujero, el agua llega casi arriba
+const HOLE_W = 72;
+const PAW_T = 0.5; // duración del zarpazo con la pata
 const MAX_HP = 18;
 const DIVER_R = 15;
 const BEAR_L = 220;
@@ -36,13 +37,13 @@ const PAUSE = { x: 40, y: 122 };
 
 function ceilAt(x: number): number {
   const main = 110 + 26 * Math.sin(x * 0.007) + 16 * Math.sin(x * 0.019 + 2);
-  const ante = 760 + 12 * Math.sin(x * 0.03);
+  const ante = 640 + 12 * Math.sin(x * 0.03);
   if (x < GATE_X) return ante;
   if (x < GATE_X + 120) return ICE_BOT;
   return main;
 }
 function floorAt(x: number): number {
-  return 1210 + 16 * Math.sin(x * 0.008) + 9 * Math.sin(x * 0.023);
+  return 1040 + 16 * Math.sin(x * 0.008) + 9 * Math.sin(x * 0.023);
 }
 
 type BState = 'idle' | 'walk' | 'wait' | 'strikeWind' | 'strike' | 'stuck' | 'dazed' | 'pull' | 'plunge' | 'swim' | 'biteWind' | 'bite' | 'swipeWind' | 'swipe' | 'climb' | 'dying';
@@ -133,6 +134,9 @@ export class PolarArenaScene extends Phaser.Scene {
   private phaseShown = 1;
   private feint = false;
   private pawStrike = false;
+  private pawReach = 0;
+  private paw!: BearPawModel;
+  private shade!: Phaser.GameObjects.Image;
   private strikeFx = 0;
   private holes: Hole[] = [];
   private chunks: { x: number; y: number; vy: number }[] = [];
@@ -204,7 +208,7 @@ export class PolarArenaScene extends Phaser.Scene {
   }
   /** Cabeza del oso metida en el agujero (el punto débil). */
   private headInHole(): { x: number; y: number } {
-    return { x: this.holes[this.hole].x, y: ICE_BOT + (this.bState === 'dazed' ? 105 : this.pawStrike ? 45 : 90) };
+    return { x: this.holes[this.hole].x, y: ICE_BOT + (this.bState === 'dazed' ? 80 : 66) };
   }
   /** Sobre el hielo no se le ve: solo su sombra a través de la placa. */
   private hidden(): boolean {
@@ -212,7 +216,7 @@ export class PolarArenaScene extends Phaser.Scene {
   }
 
   private headExposed(): boolean {
-    return this.bState === 'stuck' || this.bState === 'dazed' || this.bState === 'strike';
+    return this.bState === 'stuck' || this.bState === 'dazed' || (this.bState === 'strike' && !this.pawStrike);
   }
   private inWater(): boolean {
     return ['swim', 'biteWind', 'bite', 'swipeWind', 'swipe', 'climb'].includes(this.bState);
@@ -239,6 +243,20 @@ export class PolarArenaScene extends Phaser.Scene {
     this.world.setWater(0x9cc8de, 0xffffff);
     this.iceG = this.add.graphics().setDepth(12);
     this.fx = this.add.graphics().setDepth(20);
+    // Sombra difusa del oso a través del hielo (degradado radial suave, sin bordes)
+    if (!this.textures.exists('nanuk-shade')) {
+      const tex = this.textures.createCanvas('nanuk-shade', 256, 128)!;
+      const c = tex.getContext();
+      const gr = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(2,8,14,0.62)');
+      gr.addColorStop(0.45, 'rgba(2,8,14,0.4)');
+      gr.addColorStop(1, 'rgba(2,8,14,0)');
+      c.setTransform(2, 0, 0, 1, 0, 0);
+      c.fillStyle = gr;
+      c.fillRect(0, 0, 128, 128);
+      tex.refresh();
+    }
+    this.shade = this.add.image(0, 0, 'nanuk-shade').setDepth(12.5).setDisplaySize(400, 120).setVisible(false);
     this.hud = this.add.graphics().setDepth(100).setScrollFactor(0);
     this.bubbles = this.add.particles(0, 0, 'bubble', { speed: { min: 20, max: 80 }, speedY: { min: -120, max: -40 }, scale: { min: 0.3, max: 0.9 }, lifespan: 1400, alpha: { start: 0.8, end: 0 }, emitting: false }).setDepth(21);
     this.crumbs = this.add.particles(0, 0, 'dot', { speed: { min: 30, max: 120 }, angle: { min: 60, max: 120 }, gravityY: 500, scale: { start: 0.8, end: 0.3 }, tint: 0xeaf8ff, lifespan: 900, emitting: false }).setDepth(21);
@@ -250,6 +268,8 @@ export class PolarArenaScene extends Phaser.Scene {
     this.world.scene.add(this.diver.root);
     this.bear = new PolarBearModel(BEAR_L, BEAR_H);
     this.world.scene.add(this.bear.obj);
+    this.paw = new BearPawModel(150, BEAR_H);
+    this.world.scene.add(this.paw.obj);
 
     const btnBg = this.add.graphics().setDepth(100).setScrollFactor(0);
     btnBg.fillStyle(0x000000, 0.25);
@@ -293,7 +313,7 @@ export class PolarArenaScene extends Phaser.Scene {
         this.joy = { x: 0, y: 0 };
       }
     });
-    this.cameras.main.setScroll(0, Phaser.Math.Clamp(this.py - GAME_H / 2, 0, WH - GAME_H));
+    this.cameras.main.setScroll(0, Phaser.Math.Clamp(this.py - GAME_H / 2, ICE_TOP - 130, WH - GAME_H));
   }
 
   private worldPoint(p: Phaser.Input.Pointer): { x: number; y: number } {
@@ -308,7 +328,7 @@ export class PolarArenaScene extends Phaser.Scene {
   // ---------------------------------------------------------------- escena
 
   private buildBackground(): void {
-    const key = 'arena-nanuk2';
+    const key = 'arena-nanuk3';
     if (!this.textures.exists(key)) {
       const tex = this.textures.createCanvas(key, WW, WH)!;
       const c = tex.getContext();
@@ -320,7 +340,8 @@ export class PolarArenaScene extends Phaser.Scene {
       c.fillRect(0, 0, WW, ICE_TOP);
       // Agua bajo el hielo: oscura, con columnas de luz solo bajo los agujeros
       const wg = c.createLinearGradient(0, ICE_BOT, 0, WH);
-      wg.addColorStop(0, '#143a56');
+      wg.addColorStop(0, '#2a6688');
+      wg.addColorStop(0.5, '#123a56');
       wg.addColorStop(1, '#06182a');
       c.fillStyle = wg;
       c.fillRect(0, ICE_TOP, WW, WH - ICE_TOP);
@@ -429,10 +450,11 @@ export class PolarArenaScene extends Phaser.Scene {
   private updateCamera(dt: number): void {
     const cam = this.cameras.main;
     // Bajo el hielo, la cámara sube un poco para ver también al oso
-    const tgt = this.camTarget ?? { x: this.px, y: this.px < GATE_X + 60 ? this.py : this.py - 90 };
+    const tgt = this.camTarget ?? { x: this.px, y: this.py - 60 };
     const k = Math.min(1, dt * (this.camTarget ? 2.5 : 5));
     const nx = Phaser.Math.Clamp(cam.scrollX + (tgt.x - GAME_W / 2 - cam.scrollX) * k, 0, WW - GAME_W);
-    const ny = Phaser.Math.Clamp(cam.scrollY + (tgt.y - GAME_H * 0.5 - cam.scrollY) * k, 0, WH - GAME_H);
+    // Por encima del hielo no se ve nada: la cámara no sube más allá de su superficie
+    const ny = Phaser.Math.Clamp(cam.scrollY + (tgt.y - GAME_H * 0.5 - cam.scrollY) * k, ICE_TOP - 130, WH - GAME_H);
     cam.setScroll(nx, ny);
     this.world.syncCamera(cam.scrollX, cam.scrollY);
   }
@@ -852,9 +874,9 @@ export class PolarArenaScene extends Phaser.Scene {
         if (Math.random() < 0.3) this.crumbs.explode(1, hx + (Math.random() - 0.5) * HOLE_W * 2, ICE_BOT);
         if (this.bT <= 0) {
           this.bState = 'strike';
-          this.bT = 0.3;
           this.hitThis = false;
           this.pawStrike = ph >= 2 && Math.random() < 0.5;
+          this.bT = this.pawStrike ? PAW_T : 0.3;
           // ¡Irrumpe! Rugido, espuma y sacudida
           audio.growl();
           audio.bite();
@@ -863,7 +885,7 @@ export class PolarArenaScene extends Phaser.Scene {
           this.cameras.main.flash(120, 255, 255, 255);
           this.bubbles.explode(36, hx, WATER_LVL + 20);
           this.bubbles.explode(20, hx, ICE_BOT + 30);
-          this.blasts.push({ x: hx, y: ICE_BOT + 60, r: 110, life: 0.4, color: 0xffffff });
+          this.blasts.push({ x: hx, y: ICE_BOT + 40, r: 100, life: 0.4, color: 0xffffff });
           this.crumbs.explode(26, hx, ICE_BOT + 10);
           this.strikeFx = 0.35;
           // Fase 3: el golpe suelta trozos de hielo
@@ -874,12 +896,17 @@ export class PolarArenaScene extends Phaser.Scene {
       case 'strike': {
         // Zarpazo de cabeza dentro del agujero
         this.stand = 1;
-        this.tilt = this.approach(this.tilt, -1.45, 18, dt);
         this.mouth = 1;
         this.swipe = 1;
-        const pp = this.plungedPos(this.pawStrike ? 50 : 100);
-        this.bx = this.approach(this.bx, pp.x, 2400, dt);
-        this.by = this.approach(this.by, pp.y, 2400, dt);
+        if (this.pawStrike) {
+          // Zarpazo: el oso se queda arriba; por el agujero solo baja la pata y barre
+          this.pawReach = this.approach(this.pawReach, 1, 9, dt);
+        } else {
+          this.tilt = this.approach(this.tilt, -1.45, 18, dt);
+          const pp = this.plungedPos(74);
+          this.bx = this.approach(this.bx, pp.x, 2400, dt);
+          this.by = this.approach(this.by, pp.y, 2400, dt);
+        }
         const decoy = this.decoyAt(this.hole);
         if (decoy) {
           // ¡Era un señuelo! Revienta y lo deja aturdido con la cabeza dentro
@@ -894,7 +921,7 @@ export class PolarArenaScene extends Phaser.Scene {
           this.floatText(hx, ICE_BOT + 110, '¡Aturdido!', '#ffe066', 24, 1200);
           break;
         }
-        if (!this.hitThis && Math.abs(this.px - hx) < 64 && this.py < ICE_BOT + 240) {
+        if (!this.hitThis && Math.abs(this.px - hx) < (this.pawStrike ? 84 : 62) && this.py < ICE_BOT + 170) {
           this.hitThis = true;
           this.hurt(6, '¡Zarpazo!', true);
           this.knock = { vx: (this.px - hx) * 3, vy: 640, t: 0.5 };
@@ -913,7 +940,7 @@ export class PolarArenaScene extends Phaser.Scene {
         this.stand = 1;
         {
           // Cabeza bajo el hielo; buscándote, la mueve a los lados
-          const pp = this.plungedPos(this.bState === 'dazed' ? 105 : this.pawStrike ? 45 : 90);
+          const pp = this.plungedPos(this.bState === 'dazed' ? 80 : 66);
           this.bx = pp.x + (this.bState === 'stuck' ? Math.sin(this.t * 3) * 6 : 0);
           this.by = pp.y;
         }
@@ -1103,17 +1130,11 @@ export class PolarArenaScene extends Phaser.Scene {
     for (let k = 0; k < 4; k++) g.fillRect(GATE_X - 12 + k * 8, gTop, 5, hgt);
     if (hgt > 4) g.fillRect(GATE_X - 14, gTop + hgt - 8, 34, 8);
 
-    // Pozos de respiración (detrás del oso): aire con luz que entra desde arriba
-    for (const h of this.holes) {
-      const a = h.x - HOLE_W / 2;
-      g.fillGradientStyle(0x9fcfe8, 0x9fcfe8, 0x1e3a50, 0x1e3a50, 1, 1, 1, 1);
-      g.fillRect(a, 0, HOLE_W, WATER_LVL);
-      g.fillStyle(0x123248, 1);
-      g.fillRect(a, WATER_LVL, HOLE_W, ICE_BOT - WATER_LVL);
-    }
-    // Placa de hielo gruesa y opaca (por delante del oso: solo se le ve dentro de los pozos)
+    // Capa fina de hielo con sus agujeros. Por encima, nada (oscuro): del oso solo se ve lo que asoma
     const ig = this.iceG;
     ig.clear();
+    ig.fillStyle(0x08131c, 1);
+    ig.fillRect(0, 0, WW, ICE_TOP);
     const x0 = GATE_X + 120;
     const edges: number[] = [x0];
     for (const h of this.holes) edges.push(h.x - HOLE_W / 2, h.x + HOLE_W / 2);
@@ -1121,49 +1142,44 @@ export class PolarArenaScene extends Phaser.Scene {
     for (let k = 0; k < edges.length; k += 2) {
       const a = edges[k];
       const b = edges[k + 1];
-      ig.fillGradientStyle(0x2c4a62, 0x2c4a62, 0x86b6d2, 0x86b6d2, 1, 1, 1, 1);
-      ig.fillRect(a, 0, b - a, ICE_BOT);
-      ig.fillStyle(0xb8dcef, 0.9);
-      ig.fillRect(a, ICE_BOT - 16, b - a, 16);
-      ig.lineStyle(1.5, 0xffffff, 0.18);
-      for (let x = a + 30; x < b - 20; x += 64) ig.lineBetween(x, ICE_TOP + 40 + ((x * 3) % 60), x + 22, ICE_BOT - 30);
-      ig.fillStyle(0xdff2fb, 0.9);
-      for (let x = a + 16; x < b - 10; x += 38) ig.fillTriangle(x - 6, ICE_BOT, x + 6, ICE_BOT, x, ICE_BOT + 14 + ((x * 7) % 12));
+      ig.fillGradientStyle(0xcfe9f6, 0xcfe9f6, 0x8fc0da, 0x8fc0da, 1, 1, 1, 1);
+      ig.fillRect(a, ICE_TOP, b - a, ICE_BOT - ICE_TOP);
+      ig.lineStyle(1.5, 0xffffff, 0.45);
+      for (let x = a + 24; x < b - 16; x += 56) ig.lineBetween(x, ICE_TOP + 6, x + 16, ICE_BOT - 6);
+      ig.fillStyle(0xe6f6ff, 0.9);
+      for (let x = a + 14; x < b - 8; x += 34) ig.fillTriangle(x - 5, ICE_BOT, x + 5, ICE_BOT, x, ICE_BOT + 9 + ((x * 7) % 9));
     }
-    // Paredes de hielo de los pozos
+    // Agujeros: el agua llega casi arriba; por encima, el aire gris de la superficie
     for (const h of this.holes) {
-      ig.lineStyle(4, 0xdff2fb, 0.9);
-      ig.lineBetween(h.x - HOLE_W / 2, 0, h.x - HOLE_W / 2, ICE_BOT);
-      ig.lineBetween(h.x + HOLE_W / 2, 0, h.x + HOLE_W / 2, ICE_BOT);
-      // Superficie del agua dentro del pozo (tiembla si el oso está encima)
-      const shake = this.hole === this.holes.indexOf(h) && this.bState === 'strikeWind' ? 4 : 1.5;
-      ig.lineStyle(2, 0xe8f8ff, 0.9);
-      ig.lineBetween(h.x - HOLE_W / 2, WATER_LVL + Math.sin(t * 9 + h.x) * shake, h.x + HOLE_W / 2, WATER_LVL + Math.sin(t * 9 + h.x + 1) * shake);
+      const a = h.x - HOLE_W / 2;
+      const shake = this.hole === this.holes.indexOf(h) && this.bState === 'strikeWind' ? 3 : 1;
+      ig.lineStyle(2, 0xffffff, 0.9);
+      ig.lineBetween(a, WATER_LVL + Math.sin(t * 9 + h.x) * shake, a + HOLE_W, WATER_LVL + Math.sin(t * 9 + h.x + 1) * shake);
+      ig.lineStyle(3, 0xffffff, 0.8);
+      ig.lineBetween(a, ICE_TOP, a, ICE_BOT);
+      ig.lineBetween(a + HOLE_W, ICE_TOP, a + HOLE_W, ICE_BOT);
       if (h.frozen > 0) {
         ig.fillStyle(0xeaf8ff, 0.3 + h.frozen * 0.65);
-        ig.fillRect(h.x - HOLE_W / 2, ICE_TOP, HOLE_W, (ICE_BOT - ICE_TOP) * Math.min(1, h.frozen * 1.2));
+        ig.fillRect(a, ICE_TOP, HOLE_W, (ICE_BOT - ICE_TOP) * Math.min(1, h.frozen * 1.2));
       }
     }
-    // Sombra del oso a través del hielo
-    if (this.hidden() && this.fighting) {
-      const sw = Math.sin(this.walkAnim * 2) * 6;
+    // Donde está el oso, el hielo se ve más oscuro (luz tapada), sin forma definida
+    const shadeOn = this.hidden() && this.fighting;
+    this.shade.setVisible(shadeOn);
+    if (shadeOn) {
       const near = this.bState === 'wait' || this.bState === 'strikeWind';
-      ig.fillStyle(0x06121c, near ? 0.55 : 0.4);
-      ig.fillEllipse(this.bx + sw, ICE_BOT - 52, 230, 46);
-      ig.fillEllipse(this.bx + this.face * 112, ICE_BOT - 58, 70, 30);
-      for (const lx of [-70, -30, 40, 80]) ig.fillEllipse(this.bx + lx + (lx > 0 ? sw : -sw), ICE_BOT - 26, 26, 14);
+      this.shade.setPosition(this.bx + Math.sin(this.walkAnim) * 4, ICE_BOT - 4).setAlpha(near ? 1 : 0.8);
     }
     const fx = this.fx;
     fx.clear();
     // El oso encima tapa la luz del pozo: el haz de debajo se oscurece
     if (this.bState === 'wait' || this.bState === 'strikeWind') {
       const hx = this.holes[this.hole].x;
-      fx.fillStyle(0x020a12, this.bState === 'strikeWind' ? 0.6 : 0.45);
+      fx.fillStyle(0x020a12, this.bState === 'strikeWind' ? 0.55 : 0.4);
       fx.fillPoints([
         new Phaser.Geom.Point(hx - HOLE_W / 2, ICE_BOT), new Phaser.Geom.Point(hx + HOLE_W / 2, ICE_BOT),
         new Phaser.Geom.Point(hx + HOLE_W * 1.6, ICE_BOT + 600), new Phaser.Geom.Point(hx - HOLE_W * 1.6, ICE_BOT + 600),
       ], true);
-      fx.fillRect(hx - HOLE_W / 2, WATER_LVL, HOLE_W, ICE_BOT - WATER_LVL);
     }
     // Punto débil: la cabeza bajo el hielo
     if (this.headExposed() && this.bState !== 'strike' && this.fighting) {
@@ -1221,7 +1237,15 @@ export class PolarArenaScene extends Phaser.Scene {
       x: this.px, y: this.py, angle: this.facing, kick: this.kick, kickAmp: 0.5, weapon: this.hasWeapon ? 'speargun' : 'knife', ammo: 1,
       aim: this.facing, slash: 0, flash: this.flash, boost: 0, dt,
     });
-    this.bear.obj.visible = !this.hidden();
+    const pawOn = this.bState === 'strike' && this.pawStrike;
+    if (!pawOn) this.pawReach = 0;
+    this.bear.obj.visible = !this.hidden() && !pawOn;
+    this.paw.obj.visible = pawOn;
+    if (pawOn) {
+      // Barre de un lado a otro del agujero mientras baja
+      const k = 1 - Math.max(0, this.bT) / PAW_T;
+      this.paw.update(this.holes[this.hole].x - this.face * 18, ICE_TOP - 8, this.pawReach, -0.55 + k * 1.1, this.face, this.bFlash);
+    }
     this.bear.update({
       x: this.bx, y: this.by, face: this.face, tilt: this.tilt, swim: this.inWater() ? t * 4 : this.walkAnim, mouth: this.mouth, swipe: this.swipe,
       stand: this.stand, eat: this.eat, flash: this.bFlash, dead: this.dead, walk: this.bState === 'walk' ? 1 : 0,
