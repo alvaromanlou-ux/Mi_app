@@ -758,83 +758,91 @@ export class OctopusModel implements Model3D {
 /**
  * Pulpo de anillos azules (Hapalochlaena lunulata): pequeño, ocre amarillento y lleno de anillos (azul iridiscente
  * con borde negro, cada uno sobre una mancha parda) en el manto y en los brazos. Manto liso en forma de huevo,
- * ojos sobre dos bultos con pupila horizontal, brazos cortos y fuertes (algo más largos que el cuerpo) abiertos en
- * estrella con las puntas enroscadas. Los anillos brillan suave y se encienden cuando va a atacar (mouth) o al
- * destellar (flash), como el aviso de su veneno. extend: agarre (los brazos se lanzan hacia delante).
+ * ojos sobre dos bultos con pupila horizontal, brazos cortos y fuertes con las puntas enroscadas.
+ * Los anillos están pintados en la propia piel (no sobresalen). Encima va una copia exacta de la piel que solo suma
+ * luz en los anillos: brillan suave en reposo y se encienden al ir a atacar (mouth) o al destellar (flash).
+ * extend: agarre (los brazos se lanzan hacia delante).
  */
 export class BlueRingOctopusModel implements Model3D {
   readonly obj = new THREE.Group();
   private arms: Tubes;
+
   private mantle = new THREE.Group();
   private mats: THREE.MeshToonMaterial[] = [];
-  private ringMat: THREE.MeshBasicMaterial;
-  private armRings: { m: THREE.Mesh; arm: number; t: number }[] = [];
+  private glowMat: THREE.MeshBasicMaterial;
   private f = new Facing();
   private L: number;
   private H: number;
-  private armR: (t: number) => number;
   constructor(def: EnemyDef) {
-    this.L = def.len * 1.15;
+    const L = (this.L = def.len * 1.15);
     const H = (this.H = def.h * 1.15);
     const SKIN = col(0xd6b45a);
     const SKIN2 = col(0xecd48a);
     const PATCH = col(0x8a5a22);
     const PALE = col(0xf6e6b4);
-    // Los anillos dan luz propia (sin sombreado): el azul brilla y el borde negro sigue negro
-    this.ringMat = new THREE.MeshBasicMaterial({ color: 0x2ec8ff, side: THREE.DoubleSide, vertexColors: true });
-    const ringGeo = (R: number) => {
-      // Aro azul con borde negro por dentro y por fuera (malla con color por vértice)
-      const g = new THREE.RingGeometry(R * 0.4, R * 1.45, 28, 4);
-      paint(g, (x, y) => {
-        const d = Math.hypot(x, y) / R;
-        return d > 0.66 && d < 1.12 ? col(0xffffff) : col(0x05070a);
-      });
-      return g;
-    };
-    const ringMatV = this.ringMat;
-    // Centros de los anillos del manto (u a lo largo del manto, ángulo alrededor)
+    const BLUE = col(0x1a88d8);
+    const BLACK = col(0x07090c);
+    const GLOW = col(0x30b8ff);
+    const NONE = col(0x000000);
+    this.glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });
+    /** Anillo a una distancia d (en píxeles) de su centro, de radio R: 0 fuera, 1 mancha, 2 borde negro, 3 azul, 4 centro. */
+    const ringZone = (d: number, R: number) => (d > R * 1.95 ? 0 : d > R * 1.28 ? 1 : d > R * 1.02 ? 2 : d > R * 0.5 ? 3 : 4);
     const hash = (n: number) => frac(Math.sin(n) * 43758.5453);
-    const centers: [number, number][] = [];
-    for (let i = 0; i < 200 && centers.length < 34; i++) {
-      const cu = 0.28 + hash(i * 12.99 + 3) * 0.64;
-      const ca = (hash(i * 78.23 + 11) - 0.5) * Math.PI * 2;
-      if (centers.some(([u2, a2]) => Math.hypot((u2 - cu) * 2.6, Math.atan2(Math.sin(a2 - ca), Math.cos(a2 - ca)) * 0.85) < 0.3)) continue;
-      centers.push([cu, ca]);
-    }
-    const ringD = (u: number, a: number) => {
-      let best = 9;
-      for (const [cu, ca] of centers) best = Math.min(best, Math.hypot((u - cu) * 2.6, Math.atan2(Math.sin(a - ca), Math.cos(a - ca)) * 0.85));
-      return best;
-    };
     // Manto liso en forma de huevo; u=0 base de los brazos → u=1 punta del manto
     const ML = H * 1.05;
     const prof = keyed([[0, 0, 0.3, 0.32], [0.1, 0, 0.36, 0.42], [0.2, 0, 0.32, 0.36], [0.3, 0, 0.36, 0.38], [0.55, 0, 0.46, 0.43], [0.78, 0, 0.42, 0.38], [0.94, 0, 0.24, 0.22], [1, 0, 0.05, 0.05]]);
-    const mg = loft(ML, H, prof, (u, yn, zn) => {
-      const a = Math.atan2(yn, zn);
-      let c = SKIN.clone().lerp(SKIN2, ramp(0.2, 1, noise(u * 4, a, 0.9)) * 0.5);
-      // Mancha parda alrededor de cada anillo
-      const d = ringD(u, a);
-      if (d < 0.34) c.lerp(PATCH, ramp(0.34, 0.24, d) * 0.85);
+    // Centros de los anillos (u, ángulo, radio en píxeles), separados entre sí en distancia real sobre la piel
+    const surf = (u1: number, a1: number, u2: number, a2: number) => {
+      const [, hh, hw] = prof((u1 + u2) / 2);
+      const da = Math.atan2(Math.sin(a1 - a2), Math.cos(a1 - a2));
+      return Math.hypot((u1 - u2) * ML, da * H * (hh + hw) * 0.5);
+    };
+    const centers: [number, number, number][] = [];
+    for (let i = 0; i < 400 && centers.length < 40; i++) {
+      const cu = 0.26 + hash(i * 12.99 + 3) * 0.68;
+      const ca = (hash(i * 78.23 + 11) - 0.5) * Math.PI * 2;
+      const R = H * (0.05 + hash(i * 5.1 + 2) * 0.022);
+      if (centers.some(([u2, a2, R2]) => surf(cu, ca, u2, a2) < (R + R2) * 1.75)) continue;
+      centers.push([cu, ca, R]);
+    }
+    const mantleZone = (u: number, a: number) => {
+      let z = 0;
+      for (const [cu, ca, R] of centers) z = Math.max(z, ringZone(surf(u, a, cu, ca), R));
+      return z;
+    };
+    const skinAt = (u: number, a: number, yn: number) => {
+      const c = SKIN.clone().lerp(SKIN2, ramp(0.2, 1, noise(u * 4, a, 0.9)) * 0.5);
       if (yn < -0.6 && u < 0.25) c.lerp(PALE, 0.4);
       return c;
-    }, 90, 48);
+    };
+    const paintZone = (z: number, base: THREE.Color) => (z === 1 ? base.clone().lerp(PATCH, 0.8) : z === 2 ? BLACK.clone() : z === 3 ? BLUE.clone() : z === 4 ? base.clone().lerp(PATCH, 0.35) : base);
+    const mg = loft(ML, H, prof, (u, yn, zn) => {
+      const a = Math.atan2(yn, zn);
+      return paintZone(mantleZone(u, a), skinAt(u, a, yn));
+    }, 200, 150);
     mg.translate(ML / 2, 0, 0);
     this.mantle.add(mesh(mg, this.mats));
-    // Anillos del manto
-    for (const [cu, ca] of centers) {
-      const [, hh, hw] = prof(cu);
-      const yn = Math.sin(ca);
-      const zn = Math.cos(ca);
-      const pos = new THREE.Vector3(ML * cu, H * yn * hh * (yn < 0 ? 0.92 : 1), H * zn * hw);
-      const nrm = new THREE.Vector3(0, yn / hh, zn / hw).normalize();
-      const R = H * (0.045 + hash(cu * 91.7) * 0.02);
-      const ring = new THREE.Mesh(ringGeo(R), ringMatV);
-      ring.frustumCulled = false;
-      ring.position.copy(pos).addScaledVector(nrm, R * 0.12);
-      ring.updateMatrixWorld();
-      ring.lookAt(pos.clone().add(nrm));
-      this.mantle.add(ring);
+    // Copia exacta de la piel que solo suma luz en los anillos
+    const gg = mg.clone();
+    paint(gg, () => NONE);
+    {
+      // Vuelve a pintar por vértice usando las mismas coordenadas (u, ángulo) de la malla
+      const rings = 200;
+      const sides = 150;
+      const c = gg.attributes.color as THREE.BufferAttribute;
+      for (let r = 0; r <= rings; r++) {
+        for (let k = 0; k < sides; k++) {
+          const ang = (k / sides) * Math.PI * 2;
+          const a = Math.atan2(Math.sin(ang), Math.cos(ang));
+          const z = mantleZone(r / rings, a);
+          const g = z === 3 ? GLOW : NONE;
+          c.setXYZ(r * sides + k, g.r, g.g, g.b);
+        }
+      }
     }
+    const mGlow = new THREE.Mesh(gg, this.glowMat);
+    mGlow.frustumCulled = false;
+    this.mantle.add(mGlow);
     // Ojos sobre bultos, con pupila horizontal
     for (const s of [1, -1]) {
       const bg = new THREE.SphereGeometry(H * 0.15, 14, 12);
@@ -856,29 +864,42 @@ export class BlueRingOctopusModel implements Model3D {
     const bg2 = new THREE.SphereGeometry(1, 18, 12);
     bg2.scale(H * 0.38, H * 0.24, H * 0.38);
     this.obj.add(mesh(bg2, this.mats, (_x, y) => (y < 0 ? PALE.clone().lerp(SKIN, 0.4) : SKIN.clone())));
-    // Brazos cortos y fuertes, con manchas pardas donde van los anillos y ventosas claras debajo
+    // Brazos: anillos pintados en la piel (dos filas alternas por la cara de fuera), ventosas claras debajo
+    const SEGS = 90;
+    const SIDES = 36;
+    const armR = (t: number) => H * 0.14 * (1 - t * 0.85) + 0.5;
+    const armLen = (i: number) => L * 0.82 * (1 + ((i * 7) % 3) * 0.06);
+    const armZone = (t: number, i: number, a: number) => {
+      const len = armLen(i);
+      let z = 0;
+      // Una fila de anillos por la cara de fuera, alternando un poco a cada lado
+      for (let k = 0; k < 6; k++) {
+        const ct = 0.1 + k * 0.135;
+        const ca = -Math.PI / 2 + (k % 2 ? 0.5 : -0.5);
+        const r = armR(ct);
+        const da = Math.atan2(Math.sin(a - ca), Math.cos(a - ca));
+        const d = Math.hypot((t - ct) * len, da * r);
+        z = Math.max(z, ringZone(d, r * 0.62));
+      }
+      return z;
+    };
     const amat = vcMat();
     this.mats.push(amat);
-    const SEGS = 36;
-    const ringTs = [0.14, 0.3, 0.46, 0.62, 0.78];
-    this.armR = (t: number) => H * 0.14 * (1 - t * 0.85) + 0.5;
-    this.arms = new Tubes(8, SEGS, 12, (t) => this.armR(t), (t, _i, a) => {
-      if (Math.sin(a) < -0.3) return Math.sin(t * 55) > 0.2 ? PALE.clone() : PALE.clone().lerp(SKIN, 0.45);
-      let c = SKIN.clone().lerp(SKIN2, 0.25);
-      for (const rt of ringTs) if (Math.abs(t - rt) < 0.05) c.lerp(PATCH, 0.8);
-      return c;
+    this.arms = new Tubes(8, SEGS, SIDES, armR, (t, i, a) => {
+      if (Math.sin(a) > 0.45) return Math.sin(t * 70) > 0.2 ? PALE.clone() : PALE.clone().lerp(SKIN, 0.45);
+      return paintZone(armZone(t, i, a), SKIN.clone().lerp(SKIN2, 0.25));
     }, amat);
     this.obj.add(this.arms.mesh);
-    // Anillos de los brazos: se recolocan cada fotograma sobre el brazo, mirando hacia fuera
-    for (let i = 0; i < 8; i++) {
-      for (const rt of ringTs) {
-        const R = this.armR(rt) * 0.42;
-        const m = new THREE.Mesh(ringGeo(R), ringMatV);
-        m.frustumCulled = false;
-        this.obj.add(m);
-        this.armRings.push({ m, arm: i, t: rt });
-      }
-    }
+    // Brillo de los brazos: misma forma (comparte posiciones e índices con los brazos), solo cambia el color
+    const glowTubes = new Tubes(8, SEGS, SIDES, armR, (t, i, a) => (Math.sin(a) <= 0.45 && armZone(t, i, a) === 3 ? GLOW : NONE), this.glowMat);
+    const ag = this.arms.mesh.geometry;
+    const gg2 = new THREE.BufferGeometry();
+    gg2.setAttribute('position', ag.attributes.position);
+    gg2.setAttribute('color', glowTubes.mesh.geometry.attributes.color);
+    gg2.setIndex(ag.index);
+    const armsGlow = new THREE.Mesh(gg2, this.glowMat);
+    armsGlow.frustumCulled = false;
+    this.obj.add(armsGlow);
     this.obj.traverse((o) => (o.frustumCulled = false));
   }
   update(p: Pose3D, dt: number): void {
@@ -889,6 +910,7 @@ export class BlueRingOctopusModel implements Model3D {
     const pulse = Math.sin(p.phase * 0.7);
     this.mantle.scale.set(1 + pulse * 0.04, 1 - pulse * 0.05, 1 - pulse * 0.05);
     const spines: THREE.Vector3[][] = [];
+    const N = 90;
     for (let i = 0; i < 8; i++) {
       const th = ((i + 0.5) / 8) * Math.PI * 2 + 0.2;
       const len = L * 0.82 * (1 + ((i * 7) % 3) * 0.06);
@@ -897,37 +919,24 @@ export class BlueRingOctopusModel implements Model3D {
       let r = H * 0.28;
       let y = -H * 0.1;
       let head = -0.95 + Math.sin(p.phase * 0.9 + i) * 0.08;
-      const step = len / 36;
+      const step = len / N;
       const pts: THREE.Vector3[] = [];
-      for (let s = 0; s <= 36; s++) {
-        const t = s / 36;
+      for (let s = 0; s <= N; s++) {
+        const t = s / N;
         const px = r * cs * (1 - grab) + grab * (H * 0.3 + len * t * 0.9) - 0.3 * len * t * (1 - grab) * 0.5;
         const pz = r * sn * (1 - grab * 0.8);
         pts.push(new THREE.Vector3(px, y * (1 - grab * 0.7), pz));
         const k = t < 0.5 ? 0.7 : 0.7 + ((t - 0.5) / 0.5) ** 1.5 * 10;
-        head += (k / len) * step + Math.sin(p.phase * 1.3 + t * 6 + i * 1.7) * 0.03;
+        head += (k / len) * step + Math.sin(p.phase * 1.3 + t * 6 + i * 1.7) * (0.03 * 36) / N;
         r += Math.cos(head) * step;
         y += Math.sin(head) * step;
       }
       spines.push(pts);
     }
     this.arms.set(spines);
-    // Anillos de los brazos sobre la cara que mira a la cámara
-    const view = new THREE.Vector3(0.15, 0.45, 1).normalize();
-    for (const r of this.armRings) {
-      const sp = spines[r.arm];
-      const k = Math.round(r.t * 36);
-      const a = sp[Math.max(0, k - 1)];
-      const b = sp[Math.min(36, k + 1)];
-      const tan = b.clone().sub(a).normalize();
-      const n = view.clone().addScaledVector(tan, -view.dot(tan)).normalize();
-      const pos = sp[k].clone().addScaledVector(n, this.armR(r.t) * 1.02);
-      r.m.position.copy(pos);
-      r.m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
-    }
     // Brillo de los anillos: suave en reposo, intenso al ir a atacar o al destellar
-    const hot = Math.min(1, Math.max(p.mouth * 1.6, p.flash, 0.3 + 0.15 * Math.sin(p.phase * 2.2)));
-    this.ringMat.color.setRGB(0.02 + 0.3 * hot, 0.38 + 0.5 * hot, 0.85 + 0.15 * hot);
+    const hot = Math.min(1, Math.max(p.mouth * 1.6, p.flash, 0.25 + 0.15 * Math.sin(p.phase * 2.2)));
+    this.glowMat.color.setScalar(0.25 + 0.95 * hot);
     setFx(this.mats, p.flash, p.freeze);
   }
   dispose(): void {
