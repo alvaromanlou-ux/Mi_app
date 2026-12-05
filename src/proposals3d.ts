@@ -409,7 +409,7 @@ export class SeaOtterModel implements Model3D {
     // Tronco: de la grupa (u=0) al cuello (u=1). El vientre mira hacia arriba
     const TL = L * 0.72;
     const tx = -L * 0.005;
-    const prof = keyed([[0, 0.06, 0.16, 0.26], [0.06, 0.06, 0.28, 0.36], [0.15, 0.06, 0.37, 0.43], [0.4, 0.07, 0.42, 0.46], [0.7, 0.07, 0.4, 0.44], [0.88, 0.06, 0.33, 0.36], [1, 0.05, 0.27, 0.29]]);
+    const prof = keyed([[0, 0.05, 0.1, 0.16], [0.05, 0.05, 0.17, 0.25], [0.12, 0.06, 0.29, 0.37], [0.2, 0.06, 0.37, 0.43], [0.4, 0.07, 0.42, 0.46], [0.7, 0.07, 0.4, 0.44], [0.88, 0.06, 0.33, 0.36], [1, 0.05, 0.27, 0.29]]);
     const g = loft(TL, H, prof, (u, yn, zn) => furColor(u, yn, zn).lerp(GREY, sstep(0.74, 1, u) * (0.45 + 0.55 * sstep(-0.3, 0.6, yn))), 60, 26);
     const trunk = mesh(g, this.mats);
     trunk.position.x = tx;
@@ -417,8 +417,8 @@ export class SeaOtterModel implements Model3D {
     // Posición x a lo largo del cuerpo (misma escala que antes: 0 = punta de la antigua cola, 1 = cuello)
     const tAt = (u: number) => -L * 0.12 + L * 0.95 * (u - 0.5);
     // Cola: pieza aparte, larga, gruesa y plana como un remo; se dobla y ondula al nadar
-    const TaL = L * 0.43;
-    const tprof = keyed([[0, 0.02, 0.05, 0.1], [0.04, 0.02, 0.1, 0.22], [0.12, 0.02, 0.12, 0.27], [0.6, 0.03, 0.15, 0.28], [0.85, 0.05, 0.22, 0.3], [1, 0.06, 0.27, 0.32]]);
+    const TaL = L * 0.56;
+    const tprof = keyed([[0, 0.02, 0.03, 0.06], [0.04, 0.02, 0.06, 0.12], [0.15, 0.02, 0.075, 0.16], [0.6, 0.03, 0.09, 0.18], [0.86, 0.04, 0.12, 0.2], [1, 0.05, 0.16, 0.24]]);
     const tg = loft(TaL, H, tprof, (u, yn, zn) => furColor(u, yn, zn).multiplyScalar(0.92), 40, 18);
     tg.translate(-TaL / 2, 0, 0);
     this.tail = mesh(tg, this.mats);
@@ -549,7 +549,7 @@ export class SeaOtterModel implements Model3D {
     for (let i = 0; i < pos.count; i++) {
       const x = b[i * 3];
       const t = Math.min(1, Math.max(0, -x / this.tailLen));
-      const bend = -H * 0.22 * t + H * 0.32 * t * t + Math.sin(p.phase * 1.5 - t * 3.2) * H * 0.28 * t * t;
+      const bend = -H * 0.25 * t + H * 0.36 * t * t + Math.sin(p.phase * 1.5 - t * 3.2) * H * 0.32 * t * t;
       pos.setXYZ(i, x, b[i * 3 + 1] + bend, b[i * 3 + 2]);
     }
     pos.needsUpdate = true;
