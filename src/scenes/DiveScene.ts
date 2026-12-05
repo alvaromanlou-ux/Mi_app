@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { audio } from '../audio';
 import { Cave, Pt } from '../cave';
 import {
-  ARENA_BOSS, BOSS_TITLES, GUARDIANS, RES as RES_Z,
+  ARENA_BOSS, BOSS_TITLES, GUARDIANS, INK_REACH, RES as RES_Z,
   ABILITIES, AbilityDef, AbilityId, droneNet, droneZapCd, droneZapDmg,
   ENEMIES,
   EnemyDef,
@@ -3488,7 +3488,7 @@ export class DiveScene extends Phaser.Scene {
   private biteReach(e: Enemy): number {
     const d = e.def;
     if (d.style === 'plesio') return d.len * (0.72 + e.extend * 0.35);
-    if (d.kind === 'inkOcto') return d.len * (0.45 + e.extend * 2.3); // alcance como antes de agrandarlo
+    if (d.kind === 'inkOcto') return d.len * (0.45 + e.extend * INK_REACH); // sus propios brazos (ver GiantOctopusModel)
     if (d.attack === 'grab') return d.len * (0.45 + e.extend * 0.9);
     if (d.style === 'crab' || d.style === 'isopod') return d.len * 0.55;
     return d.len * 0.45;

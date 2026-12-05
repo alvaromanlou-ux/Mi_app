@@ -944,6 +944,225 @@ export class BlueRingOctopusModel implements Model3D {
   }
 }
 
+// ================================================================ pulpo gigante
+
+/**
+ * Pulpo gigante del Pacífico (Enteroctopus dofleini), el pulpo de los bosques de kelp:
+ * - grande, rojizo anaranjado con manchas más claras, pliegues oscuros y pequeñas motas blancas;
+ * - manto grande y holgado, con la piel arrugada (pliegues y papilas) y un pliegue de piel a cada lado;
+ * - ojos de pupila horizontal sobre bultos, con dos papilas como cuernecitos encima; sifón;
+ * - brazos larguísimos y gruesos en la base, con dos filas de ventosas grandes y claras, unidos por una membrana.
+ * Al ir a atacar (mouth) se oscurece, como el real cuando se altera. extend: agarre (los brazos se lanzan).
+ */
+export class GiantOctopusModel implements Model3D {
+  readonly obj = new THREE.Group();
+  private arms: Tubes;
+  private mantle = new THREE.Group();
+  private mats: THREE.MeshToonMaterial[] = [];
+  private f = new Facing();
+  private L: number;
+  private H: number;
+  constructor(def: EnemyDef) {
+    const L = (this.L = def.len);
+    const H = (this.H = def.h);
+    const RED = col(0xa83a24);
+    const ORANGE = col(0xd86a38);
+    const DARK = col(0x5a1810);
+    const PALE = col(0xf0b8a0);
+    const CREAM = col(0xf6e2cc);
+    const hash = (n: number) => frac(Math.sin(n) * 43758.5453);
+    const skin = (u: number, a: number, yn: number) => {
+      let c = RED.clone().lerp(ORANGE, ramp(0.1, 0.8, noise(u * 5, a * 1.5, 0.8)) * 0.6);
+      if (noise(u * 9, a * 2.5, 1.7) < -0.55) c.lerp(DARK, 0.45);
+      if (yn < -0.55) c.lerp(PALE, ramp(-0.55, -1, yn) * 0.6);
+      return c;
+    };
+    // Manto holgado; u=0 base de los brazos → u=1 punta del manto
+    const ML = H * 1.15;
+    const prof = keyed([[0, 0, 0.32, 0.34], [0.1, 0, 0.38, 0.44], [0.2, 0, 0.33, 0.37], [0.32, 0, 0.41, 0.42], [0.6, -0.02, 0.53, 0.5], [0.83, -0.03, 0.5, 0.45], [0.95, -0.02, 0.3, 0.27], [1, -0.02, 0.06, 0.06]]);
+    const RINGS = 120;
+    const SIDES = 90;
+    // Relieve de la piel: pliegues transversales, papilas y un pliegue lateral a cada lado
+    const relief = (u: number, a: number) => {
+      if (u < 0.22) return 1;
+      const w = ramp(0.22, 0.35, u) * ramp(1, 0.9, u);
+      let k = 0.016 * Math.sin(u * 34 + noise(u * 3, a * 2, 0.7) * 5) + 0.012 * noise(u * 8, a * 3, 1.3);
+      const pap = noise(u * 16, a * 5, 2.3);
+      if (pap > 0.5) k += (pap - 0.5) * 0.12;
+      for (const ra of [-0.3, Math.PI + 0.3]) {
+        const da = Math.atan2(Math.sin(a - ra), Math.cos(a - ra));
+        k += 0.035 * Math.exp(-((da / 0.14) ** 2));
+      }
+      return 1 + k * w;
+    };
+    const mg = loft(ML, H, prof, (u, yn, zn) => {
+      const a = Math.atan2(yn, zn);
+      let c = skin(u, a, yn);
+      // Pliegues oscuros en los surcos y motas blancas
+      if (u > 0.22 && Math.sin(u * 34 + noise(u * 3, a * 2, 0.7) * 5) < -0.8) c.lerp(DARK, 0.3);
+      // Motitas blancas pequeñas y redondas
+      const gu = u * 70;
+      const ga = (a + Math.PI) * 20;
+      const cell = Math.floor(gu) * 131 + Math.floor(ga);
+      if (hash(cell) > 0.9 && u > 0.25 && Math.hypot(frac(gu) - 0.5, frac(ga) - 0.5) < 0.32) c = CREAM.clone();
+      for (const ra of [-0.3, Math.PI + 0.3]) if (Math.abs(Math.atan2(Math.sin(a - ra), Math.cos(a - ra))) < 0.08 && u > 0.3) c.lerp(ORANGE, 0.3);
+      return c;
+    }, RINGS, SIDES);
+    {
+      const p = mg.attributes.position as THREE.BufferAttribute;
+      for (let r = 0; r <= RINGS; r++) {
+        const u = r / RINGS;
+        const [cy] = prof(u);
+        for (let k = 0; k < SIDES; k++) {
+          const i = r * SIDES + k;
+          const ang = (k / SIDES) * Math.PI * 2;
+          const a = Math.atan2(Math.sin(ang), Math.cos(ang));
+          const s = relief(u, a);
+          const y = p.getY(i);
+          const z = p.getZ(i);
+          p.setXYZ(i, p.getX(i), H * cy + (y - H * cy) * s, z * s);
+        }
+      }
+      mg.computeVertexNormals();
+    }
+    mg.translate(ML / 2, 0, 0);
+    this.mantle.add(mesh(mg, this.mats));
+    // Ojos de pupila horizontal sobre bultos, con dos papilas encima
+    for (const s of [1, -1]) {
+      const bump = mesh(new THREE.SphereGeometry(H * 0.15, 14, 12), this.mats, () => RED.clone().lerp(ORANGE, 0.3));
+      bump.position.set(ML * 0.11, H * 0.12, s * H * 0.38);
+      this.mantle.add(bump);
+      const eye = mesh(new THREE.SphereGeometry(H * 0.115, 18, 14), this.mats, (x, y, z) => {
+        if (y > H * 0.065) return RED.clone().multiplyScalar(0.85); // párpado
+        if (z * s > H * 0.03 && Math.abs(y + H * 0.005) < H * 0.025 && Math.abs(x) < H * 0.085) return col(0x0c0a08);
+        return col(0xe8b048).lerp(col(0xa87028), ramp(H * 0.04, -H * 0.1, y));
+      });
+      eye.position.set(ML * 0.11, H * 0.12, s * H * 0.46);
+      this.mantle.add(eye);
+      for (const [dx, dy] of [[-0.03, 0.2], [0.05, 0.18]]) {
+        const cg = new THREE.ConeGeometry(H * 0.035, H * 0.11, 6);
+        const horn = mesh(cg, this.mats, () => ORANGE.clone().lerp(RED, 0.3));
+        horn.position.set(ML * (0.11 + dx), H * (0.12 + dy), s * H * 0.44);
+        horn.rotation.set(s * 0.5, 0, 0.2);
+        this.mantle.add(horn);
+      }
+    }
+    // Sifón
+    const sg = new THREE.CylinderGeometry(H * 0.06, H * 0.09, H * 0.3, 10);
+    sg.rotateZ(Math.PI / 2);
+    const siph = mesh(sg, this.mats, () => RED.clone().lerp(PALE, 0.3));
+    siph.position.set(ML * 0.22, -H * 0.15, H * 0.42);
+    siph.rotation.y = 0.6;
+    this.mantle.add(siph);
+    this.mantle.rotation.z = 2.0;
+    this.mantle.position.set(0, H * 0.05, 0);
+    this.obj.add(this.mantle);
+    // Base de los brazos
+    const bg2 = new THREE.SphereGeometry(1, 20, 12);
+    bg2.scale(H * 0.42, H * 0.26, H * 0.42);
+    this.obj.add(mesh(bg2, this.mats, (_x, y) => (y < 0 ? PALE.clone().lerp(RED, 0.3) : RED.clone())));
+    // Brazos: largos, gruesos en la base; dos filas de ventosas grandes y claras en la cara de dentro
+    const SEGS = 130;
+    const ASIDES = 44;
+    const armR = (t: number) => H * (0.13 + 0.09 * ramp(0.12, 0, t)) * (1 - t * 0.88) + 0.6;
+    const armLen = (i: number) => L * 1.05 * (1 + ((i * 7) % 3) * 0.07);
+    const SUCK_A = 0; // cara de dentro del brazo (la que mira a la boca): desde fuera no se ven
+    const amat = vcMat();
+    this.mats.push(amat);
+    this.arms = new Tubes(8, SEGS, ASIDES, armR, (t, i, a) => {
+      const da = Math.atan2(Math.sin(a - SUCK_A), Math.cos(a - SUCK_A));
+      if (Math.abs(da) < 0.66) {
+        // Ventosas en dos filas al tresbolillo
+        const len = armLen(i);
+        const r = armR(t);
+        const sr = r * 0.3;
+        let best = 9;
+        for (const row of [-1, 1]) {
+          const off = row * 0.3;
+          const pitch = sr * 2.7;
+          const tt = (t * len + (row > 0 ? pitch / 2 : 0)) / pitch;
+          const dt2 = (tt - Math.round(tt)) * pitch;
+          best = Math.min(best, Math.hypot(dt2, (da - off) * r));
+        }
+        if (best < sr * 0.45) return col(0xe8a898);
+        if (best < sr) return CREAM.clone();
+        return PALE.clone().lerp(RED, 0.45);
+      }
+      let c = skin(0.5 + t * 0.4, a + i, 0);
+      if (Math.abs(da) < 1.0) c.lerp(PALE, 0.15);
+      return c;
+    }, amat);
+    this.obj.add(this.arms.mesh);
+    this.obj.traverse((o) => (o.frustumCulled = false));
+  }
+  update(p: Pose3D, dt: number): void {
+    this.f.apply(this.obj, p, dt, 0.35);
+    const L = this.L;
+    const H = this.H;
+    const strike = p.extend; // 0–1: alcance del golpe (en el juego, el brazo llega a L·(0.45 + 2.3·extend))
+    const pulse = Math.sin(p.phase * 0.6);
+    this.mantle.scale.set(1 + pulse * 0.04, 1 - pulse * 0.05, 1 - pulse * 0.05);
+    // Punto al que llega el golpe, en coordenadas del modelo
+    const reach = L * (0.45 + 2.3 * strike);
+    const tip = new THREE.Vector3(Math.cos(p.angle) * reach, -Math.sin(p.angle) * reach, 0).applyQuaternion(this.obj.quaternion.clone().invert());
+    const spines: THREE.Vector3[][] = [];
+    const refs: THREE.Vector3[][] = [];
+    const N = 130;
+    for (let i = 0; i < 8; i++) {
+      const th = ((i + 0.5) / 8) * Math.PI * 2 + 0.2;
+      const len = L * 1.05 * (1 + ((i * 7) % 3) * 0.07);
+      const cs = Math.cos(th);
+      const sn = Math.sin(th);
+      let r = H * 0.32;
+      let y = -H * 0.14;
+      let head = -1.1 + Math.sin(p.phase * 0.8 + i) * 0.08;
+      const step = len / N;
+      const pts: THREE.Vector3[] = [];
+      const ors: THREE.Vector3[] = [];
+      for (let s = 0; s <= N; s++) {
+        const t = s / N;
+        pts.push(new THREE.Vector3(r * cs - 0.2 * len * t, y, r * sn));
+        // Cara de dentro: hacia el centro de la curva del brazo, es decir, hacia la boca (abajo y adentro)
+        ors.push(new THREE.Vector3(Math.sin(head) * cs, -Math.cos(head), Math.sin(head) * sn));
+        const k = t < 0.55 ? 0.5 : 0.5 + ((t - 0.55) / 0.45) ** 1.5 * 9;
+        head += (k / len) * step + (Math.sin(p.phase * 1.1 + t * 5 + i * 1.7) * 1.1) / N;
+        r += Math.cos(head) * step;
+        y += Math.sin(head) * step;
+      }
+      // Los dos brazos delanteros se estiran hasta el punto del golpe
+      const hitter = i === 0 || i === 7;
+      const w = hitter ? Math.min(1, strike * 4) : 0;
+      if (w > 0) {
+        const base = pts[0];
+        const side = new THREE.Vector3(0, 0, i === 0 ? 1 : -1);
+        const dir = tip.clone().sub(base);
+        const perp = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 0, 1)).normalize();
+        for (let s = 0; s <= N; s++) {
+          const t = s / N;
+          // Línea hacia el objetivo, algo arqueada y con un latigazo que se va calmando al llegar
+          // Los dos brazos van juntos, arqueados hacia el mismo lado; la punta se enrosca para agarrar
+          const arc = Math.sin(Math.PI * t) * H * (0.22 + 0.4 * (1 - strike)) * (i === 0 ? 1 : 0.8);
+          const lash = Math.sin(t * 9 - p.phase * 6) * H * 0.08 * t * (1 - strike);
+          const hook = t > 0.82 ? ((t - 0.82) / 0.18) ** 2 : 0;
+          const q = base.clone().addScaledVector(dir, t - hook * 0.05).addScaledVector(perp, arc + lash - hook * H * 0.35).addScaledVector(side, Math.sin(Math.PI * t) * H * 0.05);
+          pts[s].lerp(q, w);
+          ors[s].lerp(perp.clone().negate(), w).normalize();
+        }
+      }
+      spines.push(pts);
+      refs.push(ors);
+    }
+    this.arms.set(spines, refs);
+    // Se oscurece al ir a atacar
+    const flush = Math.min(1, p.mouth * 1.5);
+    for (const m of this.mats) m.color.setRGB(1 - flush * 0.35, 1 - flush * 0.5, 1 - flush * 0.5);
+    setFx(this.mats, p.flash, p.freeze);
+  }
+  dispose(): void {
+    disposeObj(this.obj);
+  }
+}
+
 // ================================================================ dragón de mar foliáceo
 
 /**

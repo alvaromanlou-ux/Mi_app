@@ -2,7 +2,7 @@
 // camarón mantis pavo real, nutria marina, pulpo de anillos azules, pulpo gigante y dragón de mar foliáceo.
 // Misma técnica que Nanuk o Centella: cuerpos de una sola pieza con colores por vértice y sombreado de dibujo animado.
 import * as THREE from 'three';
-import type { EnemyDef } from './config';
+import { INK_REACH, type EnemyDef } from './config';
 import { Model3D, Pose3D, Tubes, disposeObj, paint, setFx, vcMat } from './creatures3d';
 
 const col = (c: number) => new THREE.Color(c);
@@ -1099,11 +1099,11 @@ export class GiantOctopusModel implements Model3D {
     this.f.apply(this.obj, p, dt, 0.35);
     const L = this.L;
     const H = this.H;
-    const strike = p.extend; // 0–1: alcance del golpe (en el juego, el brazo llega a L·(0.45 + 2.3·extend))
+    const strike = p.extend; // 0–1: alcance del golpe (en el juego, el brazo llega a L·(0.45 + INK_REACH·extend))
     const pulse = Math.sin(p.phase * 0.6);
     this.mantle.scale.set(1 + pulse * 0.04, 1 - pulse * 0.05, 1 - pulse * 0.05);
     // Punto al que llega el golpe, en coordenadas del modelo
-    const reach = L * (0.45 + 2.3 * strike);
+    const reach = L * (0.45 + INK_REACH * strike);
     const tip = new THREE.Vector3(Math.cos(p.angle) * reach, -Math.sin(p.angle) * reach, 0).applyQuaternion(this.obj.quaternion.clone().invert());
     const spines: THREE.Vector3[][] = [];
     const refs: THREE.Vector3[][] = [];
@@ -1166,101 +1166,214 @@ export class GiantOctopusModel implements Model3D {
 // ================================================================ dragón de mar foliáceo
 
 /**
- * Dragón de mar foliáceo (Phycodurus eques): cuerpo liso de una pieza siguiendo una curva (hocico de tubo largo,
- * cabeza, cuello arqueado, tronco alto con anillos óseos y cola que se enrosca hacia abajo), dorado con franjas
- * claras, y apéndices en forma de hoja ramificados en la cabeza, el lomo, el vientre y la cola.
- * extend: coletazo (la cola se estira).
+ * Dragón de mar foliáceo (Phycodurus eques), visto de lado nadando:
+ * - cuerpo de una pieza con coraza ósea (sección algo angulosa y anillos), dorado con franjas finas claras azuladas;
+ * - hocico de tubo largo, cabeza con ojo dorado, cuello arqueado y tronco alto;
+ * - cola larga que se afina y apenas se curva (no se enrosca como la de un caballito de mar);
+ * - apéndices como hojas lobuladas, casi translúcidas, sobre espinas: cabeza, cuello, lomo, vientre y cola;
+ * - aleta dorsal y aletas pectorales pequeñas y transparentes que vibran.
+ * extend: coletazo (la cola se recoge y luego barre). El hocico acaba a 0.5·len del centro (de ahí salen las burbujas).
  */
 export class LeafyDragonModel implements Model3D {
   readonly obj = new THREE.Group();
   private body = new THREE.Group();
-  private leaves: { g: THREE.Group; base: number; ph: number }[] = [];
+  private bodyMesh: THREE.Mesh;
+  private bodyBase: Float32Array;
+  private bodyU: Float32Array;
+  private leaves: { g: THREE.Group; base: THREE.Vector3; rot: number; u: number; ph: number }[] = [];
+  private fins: THREE.Mesh[] = [];
   private mats: THREE.MeshToonMaterial[] = [];
   private f = new Facing();
+  private pivot = new THREE.Vector2();
   constructor(len = 110) {
     const L = len;
-    const H = L * 0.15;
+    const H = L * 0.13;
     this.obj.add(this.body);
-    const GOLD = col(0xd9a22a);
-    const OCHRE = col(0xa8701c);
-    const PALE = col(0xf6dc8a);
-    const STRIPE = col(0xe8f0ff);
-    // Eje: de la punta de la cola (u=0) a la punta del hocico (u=1)
+    const GOLD = col(0xe0a82a);
+    const OCHRE = col(0xa86a1c);
+    const PALE = col(0xf8e0a0);
+    const LILAC = col(0xd8e0ff);
+    // Eje: punta de la cola (u=0) → punta del hocico (u=1)
     const curve = new THREE.CatmullRomCurve3([
-      [-0.2, -0.3], [-0.34, -0.26], [-0.42, -0.14], [-0.4, -0.02], [-0.3, 0.05], [-0.15, 0.06], [0.0, 0.05], [0.12, 0.08],
-      [0.2, 0.15], [0.26, 0.2], [0.33, 0.2], [0.42, 0.17], [0.55, 0.12],
+      [-0.56, -0.15], [-0.46, -0.09], [-0.34, -0.03], [-0.2, 0.01], [-0.05, 0.02], [0.08, 0.035], [0.16, 0.08], [0.22, 0.12], [0.29, 0.13], [0.38, 0.11], [0.5, 0.07],
     ].map(([x, y]) => new THREE.Vector3(x * L, y * L, 0)), false, 'centripetal');
     const spine = (u: number) => {
       const q = curve.getPointAt(u);
       return new THREE.Vector2(q.x, q.y);
     };
-    const prof = keyed([[0, 0, 0.06, 0.06], [0.2, 0, 0.14, 0.13], [0.36, 0, 0.3, 0.24], [0.46, 0.08, 0.66, 0.36], [0.56, 0.07, 0.68, 0.36], [0.64, 0, 0.36, 0.26], [0.7, 0, 0.3, 0.24], [0.76, 0.02, 0.42, 0.3], [0.8, 0, 0.3, 0.24], [0.84, 0, 0.13, 0.12], [0.97, 0, 0.11, 0.1], [1, 0, 0.14, 0.12]]);
-    const g = loft(L, H, prof, (u, yn) => {
-      let c = GOLD.clone().lerp(PALE, sstep(0.1, -0.7, yn) * 0.6);
-      // Anillos óseos
-      if (frac(u * 34) < 0.18 && u < 0.72) c.lerp(OCHRE, 0.7);
-      // Franjas claras finas en el tronco
-      if (u > 0.4 && u < 0.62 && Math.abs(Math.sin(u * 60 + yn * 3)) < 0.12) c = STRIPE.clone();
-      if (u > 0.84) c = OCHRE.clone().lerp(GOLD, 0.4);
+    const prof = keyed([[0, 0, 0.05, 0.05], [0.12, 0, 0.1, 0.09], [0.28, 0, 0.18, 0.15], [0.38, 0.02, 0.36, 0.25], [0.46, 0.09, 0.74, 0.34], [0.56, 0.09, 0.76, 0.34], [0.63, 0.02, 0.4, 0.27], [0.69, 0, 0.29, 0.22], [0.74, 0.02, 0.4, 0.3], [0.78, 0.01, 0.36, 0.28], [0.82, 0, 0.14, 0.13], [0.96, 0, 0.11, 0.1], [1, 0, 0.14, 0.12]]);
+    const RINGS = 140;
+    const SIDES = 24;
+    const g = loft(L, H, (u) => {
+      const [cy, hh, hw] = prof(u);
+      return [cy, hh, hw];
+    }, (u, yn, zn) => {
+      let c = GOLD.clone().lerp(OCHRE, ramp(0.2, 0.9, yn) * 0.45).lerp(PALE, ramp(-0.2, -0.8, yn) * 0.5);
+      // Anillos de la coraza
+      if (frac(u * 36) < 0.16 && u < 0.8) c.lerp(OCHRE, 0.55);
+      // Franjas finas claras azuladas en el tronco y el cuello
+      if (u > 0.36 && u < 0.72 && Math.abs(Math.sin(u * 70)) < 0.14 && yn > -0.6) c = LILAC.clone();
+      // Hocico: algo más oscuro, con rayitas finas
+      if (u > 0.82) c = OCHRE.clone().lerp(GOLD, 0.5).lerp(LILAC, Math.abs(Math.sin(u * 160)) < 0.1 ? 0.6 : 0);
+      // Cola más oliva hacia la punta
+      if (u < 0.3) c.lerp(col(0x8a7a2a), ramp(0.3, 0, u) * 0.6);
+      void zn;
       return c;
-    }, 90, 18, spine);
-    this.body.add(mesh(g, this.mats));
-    // Ojo
-    const hp = curve.getPointAt(0.775);
+    }, RINGS, SIDES, spine);
+    // Coraza: sección algo angulosa (seis aristas) en el tronco y la cola
+    {
+      const p = g.attributes.position as THREE.BufferAttribute;
+      const uArr = new Float32Array(p.count);
+      for (let r = 0; r <= RINGS; r++) {
+        const u = r / RINGS;
+        const c = curve.getPointAt(u);
+        const [cy] = prof(u);
+        const t = curve.getTangentAt(u);
+        const n = new THREE.Vector2(-t.y, t.x);
+        const cx = c.x + n.x * H * cy;
+        const cyy = c.y + n.y * H * cy;
+        for (let k = 0; k < SIDES; k++) {
+          const i = r * SIDES + k;
+          uArr[i] = u;
+          if (u > 0.8) continue;
+          const a = (k / SIDES) * Math.PI * 2;
+          const s = 1 + 0.07 * Math.cos(a * 6);
+          p.setXYZ(i, cx + (p.getX(i) - cx) * s, cyy + (p.getY(i) - cyy) * s, p.getZ(i) * s);
+        }
+      }
+      for (let i = (RINGS + 1) * SIDES; i < p.count; i++) uArr[i] = i === (RINGS + 1) * SIDES ? 0 : 1;
+      g.computeVertexNormals();
+      this.bodyU = uArr;
+    }
+    this.bodyMesh = mesh(g, this.mats);
+    this.bodyBase = Float32Array.from(g.attributes.position.array as Float32Array);
+    this.body.add(this.bodyMesh);
+    const tb = curve.getPointAt(0.38);
+    this.pivot.set(tb.x, tb.y);
+    // Ojo dorado con pupila
+    const hp = curve.getPointAt(0.765);
     for (const s of [1, -1]) {
-      const eye = mesh(new THREE.SphereGeometry(H * 0.16, 12, 10), this.mats, (x) => (x > H * 0.04 ? col(0x14100a) : col(0xe8c040)));
-      eye.position.set(hp.x + H * 0.05, hp.y + H * 0.08, s * H * 0.24);
+      const eye = mesh(new THREE.SphereGeometry(H * 0.15, 14, 10), this.mats, (x) => (x > H * 0.04 ? col(0x14100a) : col(0xf0c040)));
+      eye.position.set(hp.x + H * 0.04, hp.y + H * 0.06, s * H * 0.26);
       this.body.add(eye);
     }
-    // Hojas ramificadas: un tallo con dos o tres hojas
-    const leafShape = new THREE.Shape();
-    leafShape.moveTo(0, 0);
-    leafShape.bezierCurveTo(H * 0.5, H * 0.45, H * 1.3, H * 0.4, H * 1.8, 0);
-    leafShape.bezierCurveTo(H * 1.2, -H * 0.28, H * 0.5, -H * 0.3, 0, 0);
-    const greens = [0xa8c43a, 0xc8c84a, 0x8aa83a, 0xd8b84a];
-    const addFrond = (u: number, side: 1 | -1, size: number, spread = 0) => {
+    // Hoja lobulada: contorno con lóbulos (como un trozo de alga), del tallo a la punta
+    const leafGeo = (lobes: number, w: number, l: number) => {
+      const sh = new THREE.Shape();
+      const n = 48;
+      for (let k = 0; k <= n; k++) {
+        const th = (k / n) * Math.PI * 2;
+        const along = (1 - Math.cos(th)) / 2; // 0 en la base, 1 en la punta
+        // Borde festoneado: lóbulos marcados, como un trozo de alga
+        const lob = 0.55 + 0.75 * Math.abs(Math.sin(along * Math.PI * lobes + 0.4));
+        const x = along * l;
+        const y = Math.sin(th) * w * Math.sin(Math.PI * Math.min(1, along * 1.15 + 0.05)) * lob;
+        if (k === 0) sh.moveTo(x, y);
+        else sh.lineTo(x, y);
+      }
+      return new THREE.ShapeGeometry(sh, 2);
+    };
+    const greens = [0xb8c840, 0xd0c850, 0xa0b438, 0xc8b048];
+    const addFrond = (u: number, side: 1 | -1, size: number, spread = 0, z = 0) => {
       const c = curve.getPointAt(u);
       const t = curve.getTangentAt(u);
       const n = new THREE.Vector2(-t.y, t.x).multiplyScalar(side);
-      const [, hh] = prof(u);
+      const [cy, hh] = prof(u);
       const g0 = new THREE.Group();
-      g0.position.set(c.x + n.x * H * hh * 0.8, c.y + n.y * H * hh * 0.8, (Math.random() - 0.5) * H * 0.3);
-      const ang = Math.atan2(n.y, n.x) + spread;
-      g0.rotation.z = ang;
-      const stalkL = H * 0.9 * size;
-      const sg = new THREE.CylinderGeometry(H * 0.03, H * 0.05, stalkL, 5);
+      const base = new THREE.Vector3(c.x + (n.x * hh * 0.85 + (-t.y) * cy) * H, c.y + (n.y * hh * 0.85 + t.x * cy) * H, z * H);
+      g0.position.copy(base);
+      const rot = Math.atan2(n.y, n.x) + spread;
+      g0.rotation.z = rot;
+      // Espina (tallo) y dos o tres hojas lobuladas que salen de ella
+      const stalkL = H * 0.8 * size;
+      const sg = new THREE.CylinderGeometry(H * 0.025, H * 0.05, stalkL, 5);
       sg.rotateZ(-Math.PI / 2);
       sg.translate(stalkL / 2, 0, 0);
-      g0.add(mesh(sg, this.mats, solid(0xb8902a)));
-      const forks: [number, number, number][] = [[1, 0.5, 1], [1, -0.55, 0.9], [0.55, 0.9, 0.75]];
-      forks.forEach(([at, a, sc], k) => {
-        const lg = new THREE.ShapeGeometry(leafShape, 8);
-        const leaf = mesh(lg, this.mats, (x, y) => col(greens[(k + Math.round(u * 13)) % 4]).lerp(col(0x5a7a2a), Math.abs(y) < H * 0.03 && x > H * 0.1 ? 0.4 : 0), THREE.DoubleSide);
-        leaf.position.set(stalkL * at, 0, (k - 1) * H * 0.08);
-        leaf.rotation.set(0.4 * (k - 1), 0, a);
+      g0.add(mesh(sg, this.mats, solid(0xc09030)));
+      const forks: [number, number, number, number][] = [[1, 0.35, 1, 5], [1, -0.45, 0.85, 4], [0.6, 0.85, 0.65, 3]];
+      forks.forEach(([at, a, sc, lobes], k) => {
+        const lg = leafGeo(lobes, H * 0.32, H * 1.7);
+        const tint = col(greens[(k + Math.round(u * 17)) % 4]);
+        const leaf = mesh(lg, this.mats, (x, y) => tint.clone().lerp(col(0x6a6a20), Math.abs(y) < H * 0.025 && x > H * 0.1 ? 0.5 : 0).lerp(col(0xf0e090), ramp(H * 0.8, H * 1.7, x) * 0.35), THREE.DoubleSide);
+        leaf.position.set(stalkL * at, 0, (k - 1) * H * 0.07);
+        leaf.rotation.set(0.35 * (k - 1), 0, a);
         leaf.scale.setScalar(size * sc);
         g0.add(leaf);
       });
       this.body.add(g0);
-      this.leaves.push({ g: g0, base: ang, ph: u * 20 + side });
+      this.leaves.push({ g: g0, base, rot, u, ph: u * 23 + side });
     };
-    // Cabeza y cuello
-    addFrond(0.79, 1, 0.7, 0.3);
-    addFrond(0.72, 1, 0.8, -0.2);
-    addFrond(0.74, -1, 0.6, 0.2);
+    // Cabeza (encima, detrás del ojo) y cuello
+    addFrond(0.775, 1, 0.55, -0.2);
+    addFrond(0.7, 1, 0.75, 0.15);
+    addFrond(0.72, -1, 0.5, -0.1);
     // Lomo y vientre del tronco
-    for (const [u, sz] of [[0.6, 1.1], [0.52, 1.25], [0.44, 1.1]] as [number, number][]) addFrond(u, 1, sz, (u - 0.52) * 2);
-    for (const [u, sz] of [[0.56, 0.9], [0.46, 0.95]] as [number, number][]) addFrond(u, -1, sz, (u - 0.5) * -2);
-    // Cola
+    addFrond(0.6, 1, 1.05, -0.2);
+    addFrond(0.5, 1, 1.2, 0.05);
+    addFrond(0.42, 1, 1.0, 0.35);
+    addFrond(0.56, -1, 0.95, 0.15);
+    addFrond(0.45, -1, 0.9, -0.25);
+    // Cola: pares que van menguando
     addFrond(0.32, 1, 0.8, 0.3);
-    addFrond(0.26, -1, 0.75, -0.3);
-    addFrond(0.16, 1, 0.6, 0.4);
+    addFrond(0.3, -1, 0.75, -0.3);
+    addFrond(0.2, 1, 0.6, 0.35);
+    addFrond(0.17, -1, 0.55, -0.35);
+    addFrond(0.08, 1, 0.42, 0.4);
+    // Aleta dorsal y aletas pectorales: pequeñas y transparentes
+    const finMat = vcMat({ transparent: true, opacity: 0.45, side: THREE.DoubleSide });
+    this.mats.push(finMat);
+    const mkFin = (u: number, side: number, w: number, h: number, z: number) => {
+      const c = curve.getPointAt(u);
+      const [cy, hh] = prof(u);
+      const fg = new THREE.CircleGeometry(1, 16, 0, Math.PI);
+      fg.scale(w, h, 1);
+      paint(fg, () => col(0xfff4d0));
+      const m = new THREE.Mesh(fg, finMat);
+      m.position.set(c.x, c.y + side * (hh + cy) * H * 0.92, z);
+      if (side < 0) m.rotation.z = Math.PI;
+      this.body.add(m);
+      this.fins.push(m);
+    };
+    mkFin(0.42, 1, H * 0.5, H * 0.35, 0);
+    for (const s of [1, -1]) mkFin(0.7, -1, H * 0.22, H * 0.25, s * H * 0.24);
     this.obj.traverse((o) => (o.frustumCulled = false));
   }
   update(p: Pose3D, dt: number): void {
-    this.f.apply(this.obj, p, dt, 0.5);
+    this.f.apply(this.obj, p, dt, 0.55);
     this.body.position.y = Math.sin(p.phase * 0.8) * 2;
-    for (const l of this.leaves) l.g.rotation.z = l.base + Math.sin(p.phase * 1.3 + l.ph) * 0.14;
+    // Cola: se recoge con el coletazo (extend) y barre; en reposo ondula muy poco
+    const curl = Math.sin(Math.min(1, p.extend) * Math.PI) * 1.1 - (p.extend > 0.85 ? (p.extend - 0.85) * 2.5 : 0);
+    const sway = Math.sin(p.phase * 1.1) * 0.06;
+    const pos = this.bodyMesh.geometry.attributes.position as THREE.BufferAttribute;
+    const b = this.bodyBase;
+    const px = this.pivot.x;
+    const py = this.pivot.y;
+    const bendAt = (u: number) => (u >= 0.38 ? 0 : (curl + sway) * ((0.38 - u) / 0.38) ** 1.3);
+    for (let i = 0; i < pos.count; i++) {
+      const u = this.bodyU[i];
+      const a = bendAt(u);
+      if (a === 0) {
+        pos.setXYZ(i, b[i * 3], b[i * 3 + 1], b[i * 3 + 2]);
+        continue;
+      }
+      const x = b[i * 3] - px;
+      const y = b[i * 3 + 1] - py;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      pos.setXYZ(i, px + x * c - y * s, py + x * s + y * c, b[i * 3 + 2]);
+    }
+    pos.needsUpdate = true;
+    this.bodyMesh.geometry.computeVertexNormals();
+    // Las hojas siguen a la cola y se mecen
+    for (const l of this.leaves) {
+      const a = bendAt(l.u);
+      const x = l.base.x - px;
+      const y = l.base.y - py;
+      l.g.position.set(px + x * Math.cos(a) - y * Math.sin(a), py + x * Math.sin(a) + y * Math.cos(a), l.base.z);
+      l.g.rotation.z = l.rot + a + Math.sin(p.phase * 1.3 + l.ph) * 0.12;
+    }
+    // Aletas transparentes que vibran
+    this.fins.forEach((m, i) => (m.scale.y = 1 + Math.sin(p.phase * 7 + i) * 0.18));
     setFx(this.mats, p.flash, p.freeze);
   }
   dispose(): void {

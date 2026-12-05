@@ -336,11 +336,11 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = Object.fromEntries(
     stonefish: E({ name: 'Pez piedra', style: 'stonefish', attack: 'lunge', move: 'swim', hp: 2, len: 46, h: 26, speed: 0, chaseSpeed: 40, aggro: 105, attackR: 105, lungeSpeed: 420, lungeTime: 0.25, damage: 5, r: 18, coins: 14, top: 0x6a5e50, belly: 0x9a8a70, fin: 0x5a4e40, ambush: true }),
     camoOcto: E({ name: 'Pulpo camuflado', style: 'octopus', attack: 'grab', move: 'swim', hp: 3, len: 56, h: 46, speed: 0, chaseSpeed: 130, aggro: 120, attackR: 130, lungeSpeed: 420, lungeTime: 0.45, damage: 6, r: 24, coins: 26, top: 0x7a6a5a, belly: 0xb0a080, fin: 0x5a4a3a, ambush: true }),
     // Guardianes del Mar Turquesa (minijefes de los niveles 4 y 8): del tamaño del buceador, más o menos
-    blueRing: E({ name: 'Pulpo de anillos azules', style: 'octopus', attack: 'grab', move: 'swim', hp: 9, len: 46, h: 35, speed: 70, chaseSpeed: 135, aggro: 520, attackR: 120, lungeSpeed: 420, lungeTime: 0.45, damage: 4, r: 21, coins: 220, top: 0xd9a93a, belly: 0xf4dc90, fin: 0x8a6a20, boss: true }),
+    blueRing: E({ name: 'Pulpo de anillos azules', style: 'octopus', attack: 'grab', move: 'swim', hp: 9, len: 40, h: 31, speed: 70, chaseSpeed: 135, aggro: 520, attackR: 120, lungeSpeed: 420, lungeTime: 0.45, damage: 4, r: 19, coins: 220, top: 0xd9a93a, belly: 0xf4dc90, fin: 0x8a6a20, boss: true }),
     mantis: E({ name: 'Camarón mantis', style: 'mantis', attack: 'lunge', move: 'swim', hp: 12, len: 66, h: 24, speed: 80, chaseSpeed: 170, aggro: 520, attackR: 92, lungeSpeed: 0, lungeTime: 0, damage: 3, r: 22, coins: 380, top: 0x2fa866, belly: 0xff8a3a, fin: 0x2a8aff, boss: true }),
     // Guardianes del Océano Esmeralda
     otter: E({ name: 'Nutria marina', style: 'otter', attack: 'lunge', move: 'swim', hp: 9, len: 70, h: 26, speed: 90, chaseSpeed: 170, aggro: 560, attackR: 0, lungeSpeed: 0, lungeTime: 0, damage: 4, r: 22, coins: 700, top: 0x6b4428, belly: 0xd9c3a0, fin: 0x3e2614, boss: true }),
-    inkOcto: E({ name: 'Pulpo del kelp', style: 'octopus', attack: 'grab', move: 'swim', hp: 16, len: 118, h: 90, speed: 50, chaseSpeed: 105, aggro: 560, attackR: 300, lungeSpeed: 160, lungeTime: 0.75, damage: 5, r: 44, coins: 1000, top: 0xb5532a, belly: 0xf0b090, fin: 0x7a2a10, boss: true }),
+    inkOcto: E({ name: 'Pulpo del kelp', style: 'octopus', attack: 'grab', move: 'swim', hp: 16, len: 102, h: 78, speed: 50, chaseSpeed: 105, aggro: 560, attackR: 300, lungeSpeed: 160, lungeTime: 0.75, damage: 5, r: 38, coins: 1000, top: 0xb5532a, belly: 0xf0b090, fin: 0x7a2a10, boss: true }),
     // Mar de Cristal
     kingCrab: E({ name: 'Cangrejo real', style: 'crab', attack: 'lunge', move: 'crawl', hp: 3, len: 64, h: 30, speed: 45, chaseSpeed: 80, aggro: 260, attackR: 90, lungeSpeed: 300, lungeTime: 0.3, damage: 5, r: 28, coins: 26, top: 0xb8402a, belly: 0xf0b090, fin: 0x7a2010 }),
     chimera: E({ name: 'Quimera', style: 'fish', attack: 'lunge', move: 'swim', hp: 3, len: 84, h: 22, speed: 70, chaseSpeed: 120, aggro: 300, attackR: 140, lungeSpeed: 460, lungeTime: 0.4, damage: 4, r: 18, coins: 24, top: 0x9aa4b4, belly: 0xe8eef6, fin: 0x6a7484, accent: 0x3a4454 }),
@@ -714,6 +714,9 @@ export function bandAt(level: LevelDef, y: number): Band | null {
 
 /** Jefes que aparecen como minijefes cada 1000 m del modo infinito. */
 /** Guardianes de mitad de océano: cierran la meta de ese nivel hasta que los derrotas (índice global → enemigo). */
+/** Alcance del brazo de Tintaoscura al golpear: len · (0.45 + INK_REACH · extend). Lo usan el juego y el modelo. */
+export const INK_REACH = 2.55;
+
 export const GUARDIANS: Record<number, EnemyKind> = { 3: 'blueRing', 7: 'mantis', 15: 'otter', 19: 'inkOcto', 27: 'rockfish', 31: 'spotPrawn', 39: 'narwhalBoss', 43: 'lionsMane' };
 
 /** Niveles cuyo jefe final se pelea en una arena propia tras una puerta (índice global → jefe). */
