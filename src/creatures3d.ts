@@ -7,6 +7,7 @@ import {
 } from './models3d';
 import { addRim, toonGradient } from './three3d';
 import { LionsManeModel, RockPalette, RockfishModel, SpotPrawnModel } from './bosses3d';
+import { MantisShrimpModel } from './proposals3d';
 
 export interface Pose3D {
   x: number;
@@ -643,158 +644,6 @@ class OtterModel implements Model3D {
   }
 }
 
-// --------------------------------------------------------- camarón mantis
-
-/** Camarón mantis: cuerpo segmentado, ojos con pedúnculo, abanico de cola y mazos que golpean (extend). */
-class MantisModel implements Model3D {
-  readonly obj = new THREE.Group();
-  private body = new THREE.Group();
-  private clubs: THREE.Group[] = [];
-  private legs: THREE.Mesh[] = [];
-  private tail = new THREE.Group();
-  private eyes: THREE.Group[] = [];
-  private mats: THREE.MeshToonMaterial[] = [];
-  private face = 0;
-  private tilt = 0;
-  constructor(def: EnemyDef) {
-    const L = def.len;
-    const H = def.h;
-    const mat = (c: number) => {
-      const x = new THREE.MeshToonMaterial({ color: c, gradientMap: toonGradient() });
-      addRim(x, undefined, 'mantis');
-      this.mats.push(x);
-      return x;
-    };
-    const green = mat(def.top);
-    const dark = mat(new THREE.Color(def.top).multiplyScalar(0.65).getHex());
-    const orange = mat(def.belly);
-    const blue = mat(def.fin);
-    const red = mat(0xe8344a);
-    this.obj.add(this.body);
-    // Segmentos del abdomen y caparazón, de la cola a la cabeza
-    for (let k = 0; k < 7; k++) {
-      const t = k / 6;
-      const g = new THREE.SphereGeometry(1, 12, 8);
-      const r = H * (0.42 + Math.sin(t * Math.PI * 0.85) * 0.12);
-      g.scale(L * 0.085, r, r * 1.1);
-      const m = new THREE.Mesh(g, k % 2 ? green : dark);
-      m.position.x = L * (-0.42 + t * 0.7);
-      this.body.add(m);
-      // Rayas de color en el lomo
-      if (k % 2 === 0) {
-        const st = new THREE.Mesh(new THREE.BoxGeometry(L * 0.04, H * 0.14, r * 2.1), blue);
-        st.position.set(m.position.x, r * 0.55, 0);
-        this.body.add(st);
-      }
-    }
-    const head = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), green);
-    head.scale.set(L * 0.13, H * 0.42, H * 0.5);
-    head.position.x = L * 0.36;
-    this.body.add(head);
-    // Ojos saltones con pedúnculo (de colores)
-    for (const s of [1, -1]) {
-      const eg = new THREE.Group();
-      eg.position.set(L * 0.44, H * 0.38, s * H * 0.16);
-      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.8, H * 0.4, 6), dark);
-      stalk.position.y = H * 0.2;
-      eg.add(stalk);
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(H * 0.17, 10, 8), mat(0x1fb8a8));
-      eye.scale.set(1, 1.3, 1);
-      eye.position.y = H * 0.44;
-      eg.add(eye);
-      const band = new THREE.Mesh(new THREE.TorusGeometry(H * 0.16, 1, 5, 12), mat(0xffe066));
-      band.position.y = H * 0.44;
-      band.rotation.x = Math.PI / 2;
-      eg.add(band);
-      this.body.add(eg);
-      this.eyes.push(eg);
-    }
-    const prawn = def.kind === 'spotPrawn';
-    // Antenas (larguísimas en el camarón moteado)
-    for (const s of [1, -1]) {
-      const al = L * (prawn ? 1.2 : 0.5);
-      const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.8, al, 4), orange);
-      ant.position.set(L * 0.36 + al * 0.45, H * 0.15, s * H * 0.12);
-      ant.rotation.set(s * 0.3, 0, prawn ? -1.45 : -1.25);
-      this.body.add(ant);
-    }
-    // Camarón moteado: motas blancas en el caparazón y un rostro afilado
-    if (prawn) {
-      const white = mat(0xffffff);
-      for (let k = 0; k < 10; k++) {
-        const sp = new THREE.Mesh(new THREE.SphereGeometry(H * 0.08, 6, 4), white);
-        sp.position.set(L * (-0.35 + k * 0.075), H * (0.3 + (k % 2) * 0.08), (k % 2 ? 1 : -1) * H * 0.25);
-        this.body.add(sp);
-      }
-      const rostrum = new THREE.Mesh(new THREE.ConeGeometry(H * 0.12, L * 0.3, 5), dark);
-      rostrum.rotation.z = -Math.PI / 2;
-      rostrum.position.set(L * 0.56, H * 0.22, 0);
-      this.body.add(rostrum);
-    }
-    // Mazos (apéndices raptores) plegados bajo la cabeza (solo el mantis)
-    for (const s of prawn ? [] : [1, -1]) {
-      const club = new THREE.Group();
-      club.position.set(L * 0.38, -H * 0.3, s * H * 0.3);
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.8, L * 0.22, 6), red);
-      arm.rotation.z = -Math.PI / 2;
-      arm.position.x = L * 0.11;
-      club.add(arm);
-      const fist = new THREE.Mesh(new THREE.SphereGeometry(H * 0.2, 10, 8), red);
-      fist.scale.set(1.3, 1, 1);
-      fist.position.x = L * 0.24;
-      club.add(fist);
-      this.body.add(club);
-      this.clubs.push(club);
-    }
-    // Patas nadadoras (naranjas)
-    for (let k = 0; k < 5; k++) {
-      for (const s of [1, -1]) {
-        const lg = new THREE.Mesh(new THREE.ConeGeometry(2, H * 0.45, 5), orange);
-        lg.position.set(L * (-0.25 + k * 0.1), -H * 0.42, s * H * 0.28);
-        lg.rotation.x = Math.PI;
-        this.body.add(lg);
-        this.legs.push(lg);
-      }
-    }
-    // Abanico de la cola (azul y naranja)
-    this.tail.position.x = -L * 0.48;
-    for (let k = -2; k <= 2; k++) {
-      const fan = new THREE.Mesh(new THREE.ConeGeometry(H * 0.14, L * 0.2, 4), k % 2 ? orange : blue);
-      fan.rotation.z = Math.PI / 2 + k * 0.28;
-      fan.position.set(-L * 0.08, k * H * 0.06, 0);
-      fan.scale.set(1, 1, 0.4);
-      this.tail.add(fan);
-    }
-    this.body.add(this.tail);
-    this.obj.traverse((o) => (o.frustumCulled = false));
-  }
-  update(p: Pose3D, dt: number): void {
-    this.obj.position.set(p.x, -p.y, 0);
-    const right = Math.cos(p.angle) >= 0;
-    const target = right ? 0 : Math.PI;
-    this.face += (target - this.face) * Math.min(1, dt * 6);
-    // Inclinación según suba o baje
-    const vy = Math.sin(p.angle);
-    this.tilt += (THREE.MathUtils.clamp(-vy, -0.6, 0.6) - this.tilt) * Math.min(1, dt * 5);
-    this.obj.rotation.set(p.dead ? Math.PI : 0, -this.face + 0.3 * Math.cos(this.face), this.tilt);
-    // Ondulación de la cola y las patas
-    this.tail.rotation.z = Math.sin(p.phase * 1.3) * 0.25;
-    this.legs.forEach((l, i) => (l.rotation.z = Math.sin(p.phase * 2 + i * 0.7) * 0.4));
-    this.eyes.forEach((e, i) => (e.rotation.z = Math.sin(p.phase * 0.7 + i * 2) * 0.25));
-    // Mazos: se recogen al cargar (mouth) y salen disparados al golpear (extend)
-    const pull = p.mouth * 0.9;
-    const punch = p.extend;
-    for (const c of this.clubs) {
-      c.rotation.z = punch > 0 ? 0.2 - punch * 0.3 : -1.6 + pull * -0.5;
-      c.scale.setScalar(1 + punch * 0.35);
-    }
-    setFx(this.mats, p.flash, p.freeze);
-  }
-  dispose(): void {
-    disposeObj(this.obj);
-  }
-}
-
 // ---------------------------------------------------- pulpo, calamar, kraken
 
 class CephalopodModel implements Model3D {
@@ -1146,7 +995,7 @@ export function makeEnemyModel(def: EnemyDef, pal?: RockPalette): Model3D | null
     case 'octopus': return new CephalopodModel(def.len, def.h, def.top, def.belly, false);
     case 'squid': return new CephalopodModel(def.len, def.h, def.top, def.belly, true);
     case 'plesio': return new PlesioModel(def);
-    case 'mantis': return new MantisModel(def);
+    case 'mantis': return new MantisShrimpModel(def);
     case 'otter': return new OtterModel(def);
     default: return null;
   }

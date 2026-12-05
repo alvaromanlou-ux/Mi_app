@@ -132,8 +132,9 @@ export class MantisShrimpModel implements Model3D {
   private mats: THREE.MeshToonMaterial[] = [];
   private f = new Facing();
   constructor(def: EnemyDef) {
-    const L = def.len * 1.3;
-    const H = def.h * 1.3;
+    // Algo menor que la longitud del enemigo: con el abanico y los mazos ocupa justo su caja de choque
+    const L = def.len * 1.05;
+    const H = def.h * 1.05;
     this.obj.add(this.body);
     const GREEN = col(0x2f9e4a);
     const LIME = col(0x86c94a);
