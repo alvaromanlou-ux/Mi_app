@@ -12,50 +12,52 @@ import type { DiveResult } from './DiveScene';
 import { PolarBearModel } from '../bosses3d';
 
 /**
- * Cueva de hielo de Nanuk, el oso polar (jefe final del Mar de Hielo).
- * La cueva no está llena de agua: arriba hay aire y un témpano flotando donde vive el oso.
- * Nanuk se tira al agua a por ti (mordiscos y zarpazos), caza peces y los lanza a su témpano;
- * de vez en cuando sube a comérselos y recarga su escudo. Arma: arpón-ancla.
+ * Nanuk, el oso polar (jefe final del Mar de Hielo), cazando en los agujeros de respiración.
+ * Bajo una placa de hielo gruesa solo hay aire en unos pocos agujeros. El oso camina por encima, se aposta en el
+ * agujero al que te acercas y mete la zarpa de golpe. Tras el golpe se queda un momento con la cabeza bajo el hielo:
+ * es cuando se le puede herir. Arma: señuelo de foca (lo engaña y lo deja aturdido) y el arpón de siempre.
  */
 
-const WW = 1600;
-const WH = 1400;
+const WW = 1800;
+const WH = 1300;
 const GATE_X = 420;
-const WATER_Y = 430;
-const MAX_HP = 24;
-const MAX_SHIELD = 6;
+const ICE_TOP = 380;
+const ICE_BOT = 470;
+const WATER_LVL = ICE_TOP + 22; // nivel del agua dentro de los agujeros
+const HOLE_W = 86;
+const MAX_HP = 18;
 const DIVER_R = 15;
 const BEAR_L = 220;
 const BEAR_H = 110;
-const PILE_MAX = 9;
+const DECOY_MAX = 2;
+const DECOY_RECHARGE = 16;
 let BTN = arenaBtn();
 const PAUSE = { x: 40, y: 122 };
 
 function ceilAt(x: number): number {
-  const main = 90 + 30 * Math.sin(x * 0.007) + 18 * Math.sin(x * 0.019 + 2);
-  const ante = 780 + 12 * Math.sin(x * 0.03);
+  const main = 110 + 26 * Math.sin(x * 0.007) + 16 * Math.sin(x * 0.019 + 2);
+  const ante = 760 + 12 * Math.sin(x * 0.03);
   if (x < GATE_X) return ante;
-  if (x < GATE_X + 160) {
-    const f = (x - GATE_X) / 160;
-    const e = f * f * (3 - 2 * f);
-    return ante + (main - ante) * e;
-  }
+  if (x < GATE_X + 120) return ICE_BOT;
   return main;
 }
 function floorAt(x: number): number {
-  return 1290 + 16 * Math.sin(x * 0.008) + 9 * Math.sin(x * 0.023);
+  return 1210 + 16 * Math.sin(x * 0.008) + 9 * Math.sin(x * 0.023);
 }
 
-type BState = 'idle' | 'onIce' | 'paw' | 'dive' | 'swim' | 'hunt' | 'toss' | 'biteWind' | 'bite' | 'swipeWind' | 'swipe' | 'leapGo' | 'leap' | 'return' | 'climb' | 'eat' | 'fall' | 'stunned' | 'dying';
+type BState = 'idle' | 'walk' | 'wait' | 'strikeWind' | 'strike' | 'stuck' | 'dazed' | 'pull' | 'plunge' | 'swim' | 'biteWind' | 'bite' | 'swipeWind' | 'swipe' | 'climb' | 'dying';
 
-interface Fish {
+interface Hole {
+  x: number;
+  frozen: number; // 0 abierto → 1 congelado
+}
+
+interface Decoy {
   x: number;
   y: number;
-  vx: number;
-  vy: number;
-  tx: number;
-  ty: number;
-  t: number;
+  hole: number;
+  life: number;
+  popped: boolean;
 }
 
 export class PolarArenaScene extends Phaser.Scene {
@@ -64,13 +66,15 @@ export class PolarArenaScene extends Phaser.Scene {
   private diver!: Diver3D;
   private bear!: PolarBearModel;
   private g!: Phaser.GameObjects.Graphics;
-  private floeG!: Phaser.GameObjects.Graphics;
+  private iceG!: Phaser.GameObjects.Graphics;
   private fx!: Phaser.GameObjects.Graphics;
   private hud!: Phaser.GameObjects.Graphics;
   private pedestalG!: Phaser.GameObjects.Graphics;
   private bubbles!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private crumbs!: Phaser.GameObjects.Particles.ParticleEmitter;
   private hudItems: Phaser.GameObjects.GameObject[] = [];
   private btnIcon!: Phaser.GameObjects.Text;
+  private btnCount!: Phaser.GameObjects.Text;
 
   // Buceador
   private px = 110;
@@ -87,10 +91,14 @@ export class PolarArenaScene extends Phaser.Scene {
   private flash = 0;
   private knock: { vx: number; vy: number; t: number } | null = null;
   private hasWeapon = false;
-  private harpoonCd = 0;
-  private harpoon: { x: number; y: number; vx: number; vy: number; life: number } | null = null;
-  private rope: { x: number; y: number; t: number } | null = null;
+  private shotCd = 0;
+  private shots: { x: number; y: number; vx: number; vy: number; life: number }[] = [];
+  private decoys: Decoy[] = [];
+  private decoyN = DECOY_MAX;
+  private decoyT = 0;
   private breathHint = false;
+  private greaseHint = false;
+  private farT = 0;
   private joyPtr: Phaser.Input.Pointer | null = null;
   private joyO = { x: 0, y: 0 };
   private joy = { x: 0, y: 0 };
@@ -98,40 +106,35 @@ export class PolarArenaScene extends Phaser.Scene {
 
   // Nanuk
   private bx = 1100;
-  private by = 360;
+  private by = 300;
   private bvx = 0;
   private bvy = 0;
   private face = -1;
   private bState: BState = 'idle';
   private bT = 0;
   private hp = MAX_HP;
-  private shield = MAX_SHIELD;
-  private leapCd = 8;
-  private waves: { x: number; y: number; r: number; life: number; hit: boolean }[] = [];
-  private wavesHit = false;
   private bFlash = 0;
   private mouth = 0;
   private swipe = 0;
   private stand = 1;
   private eat = 0;
+  private tilt = 0;
+  private walkAnim = 0;
   private dead = 0;
+  private hole = 2;
+  private reTarget = 0;
+  private waitT = 0;
+  private hitThis = false;
+  private atkCd = 0;
   private lockX = 0;
   private lockY = 0;
-  private hitThis = false;
-  private atkCd = 2;
-  private huntCd = 4;
-  private pawCd = 0;
-  private sinceEat = 0;
-  private nextBite = true;
+  private plungeCd = 14;
+  private underT = 0;
   private phaseShown = 1;
-  private target: Fish | null = null;
-
-  // Témpano y peces
-  private floe = { x: 1120, w: 400, tilt: 0, tiltV: 0, yankCd: 0 };
-  private pile = 3;
-  private fish: Fish[] = [];
-  private thrown: { x: number; y: number; vx: number; vy: number; t: number; off?: boolean }[] = [];
-  private fishT = 0;
+  private feint = false;
+  private holes: Hole[] = [];
+  private chunks: { x: number; y: number; vy: number }[] = [];
+  private blasts: { x: number; y: number; r: number; life: number; color: number }[] = [];
 
   private gateY = 0;
   private camTarget: { x: number; y: number } | null = null;
@@ -149,38 +152,63 @@ export class PolarArenaScene extends Phaser.Scene {
     this.carry = data.carry;
     const up = getSave().upgrades;
     const val = (id: string) => UPGRADES.find((u) => u.id === id)!.value(up[id as keyof typeof up] ?? 0);
-    this.maxO2 = val('oxygen') + 15;
+    // Agua helada: la botella dura menos que en otras salas
+    this.maxO2 = Math.round(val('oxygen') * 0.55 + 12);
     this.speed = val('suit') * PX_PER_M;
     this.armor = val('armor');
     Object.assign(this, {
-      px: 110, py: floorAt(110) - 200, vx: 0, vy: 0, facing: 0, oxygen: this.maxO2, hurtT: 0, flash: 0, knock: null, hasWeapon: false, harpoonCd: 0, harpoon: null, rope: null, breathHint: false, joyPtr: null,
-      bx: 1120, by: 0, bvx: 0, bvy: 0, face: -1, bState: 'idle', bT: 0, hp: MAX_HP, bFlash: 0, mouth: 0, swipe: 0, stand: 1, eat: 0, dead: 0, hitThis: false, shield: MAX_SHIELD, leapCd: 8, waves: [], wavesHit: false,
-      atkCd: 2, huntCd: 4, pawCd: 0, sinceEat: 0, nextBite: true, phaseShown: 1, target: null,
-      floe: { x: 1120, w: 400, tilt: 0, tiltV: 0, yankCd: 0 }, pile: 3, fish: [], thrown: [], fishT: 0,
+      px: 110, py: floorAt(110) - 220, vx: 0, vy: 0, facing: 0, oxygen: this.maxO2, hurtT: 0, flash: 0, knock: null, hasWeapon: false, shotCd: 0, shots: [], decoys: [], decoyN: DECOY_MAX, decoyT: 0,
+      breathHint: false, greaseHint: false, farT: 0, joyPtr: null,
+      bx: 1180, by: ICE_TOP - BEAR_H * 0.42, bvx: 0, bvy: 0, face: -1, bState: 'idle', bT: 0, hp: MAX_HP, bFlash: 0, mouth: 0, swipe: 0, stand: 1, eat: 0, tilt: 0, walkAnim: 0, dead: 0,
+      hole: 2, reTarget: 0, waitT: 0, hitThis: false, atkCd: 0, plungeCd: 14, underT: 0, phaseShown: 1, feint: false, chunks: [], blasts: [],
       gateY: 0, camTarget: null, hitStop: 0, t: 0, over: false, paused: false, fighting: false,
     });
-    this.by = this.floeTop() - BEAR_H * 0.42;
+    this.holes = [640, 920, 1200, 1480, 1700].map((x) => ({ x, frozen: 0 }));
   }
 
   // ------------------------------------------------------------------ geometría
 
-  private bob(): number {
-    return Math.sin(this.t * 1.3) * 3 + Math.sin((0.6 - this.slamT) * 16) * this.slamT * 30;
+  private inHole(x: number, pad = 0): number {
+    return this.holes.findIndex((h) => h.frozen < 0.9 && Math.abs(x - h.x) < HOLE_W / 2 - pad);
   }
-  private floeTop(x = this.floe.x): number {
-    return WATER_Y - 22 + this.bob() + (x - this.floe.x) * Math.tan(this.floe.tilt);
+  private nearestHole(x: number, exclude = -1): number {
+    let best = -1;
+    let bd = Infinity;
+    this.holes.forEach((h, i) => {
+      if (i === exclude || h.frozen > 0.5) return;
+      const d = Math.abs(h.x - x);
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    });
+    return best < 0 ? 0 : best;
   }
-  private floeBottom(x = this.floe.x): number {
-    return WATER_Y + 34 + this.bob() + (x - this.floe.x) * Math.tan(this.floe.tilt);
+  /** Techo para el buceador: la placa de hielo o, dentro de un agujero, la superficie del agua. */
+  private topAt(x: number): number {
+    if (x < GATE_X + 120) return ceilAt(x);
+    return this.inHole(x, DIVER_R * 0.4) >= 0 ? WATER_LVL : ICE_BOT;
   }
-  private underFloe(x: number): boolean {
-    return Math.abs(x - this.floe.x) < this.floe.w / 2;
+  /** Posición del cuerpo para que la cabeza quede metida en el agujero (oso inclinado hacia abajo). */
+  private plungedPos(dip: number): { x: number; y: number } {
+    const a = 1.25;
+    const hx = this.holes[this.hole].x;
+    const headY = ICE_BOT + dip;
+    return { x: hx - this.face * BEAR_L * 0.5 * Math.cos(a), y: headY - BEAR_L * 0.5 * Math.sin(a) };
   }
-  private onIce(): boolean {
-    return ['idle', 'onIce', 'paw', 'climb', 'eat'].includes(this.bState);
+
+  private standY(): number {
+    return ICE_TOP - BEAR_H * 0.42;
   }
-  private head(): { x: number; y: number } {
-    return { x: this.bx + this.face * BEAR_L * 0.5, y: this.by - BEAR_H * 0.05 };
+  /** Cabeza del oso metida en el agujero (el punto débil). */
+  private headInHole(): { x: number; y: number } {
+    return { x: this.holes[this.hole].x, y: ICE_BOT + (this.bState === 'dazed' ? 62 : 46) };
+  }
+  private headExposed(): boolean {
+    return this.bState === 'stuck' || this.bState === 'dazed' || this.bState === 'strike';
+  }
+  private inWater(): boolean {
+    return ['swim', 'biteWind', 'bite', 'swipeWind', 'swipe', 'climb'].includes(this.bState);
   }
   private bearDist(x: number, y: number): number {
     const ax = this.bx - this.face * BEAR_L * 0.35;
@@ -202,10 +230,11 @@ export class PolarArenaScene extends Phaser.Scene {
     this.g = this.add.graphics().setDepth(5);
     this.world = new World3D(this, 10);
     this.world.setWater(0x9cc8de, 0xffffff);
-    this.floeG = this.add.graphics().setDepth(12);
+    this.iceG = this.add.graphics().setDepth(12);
     this.fx = this.add.graphics().setDepth(20);
     this.hud = this.add.graphics().setDepth(100).setScrollFactor(0);
     this.bubbles = this.add.particles(0, 0, 'bubble', { speed: { min: 20, max: 80 }, speedY: { min: -120, max: -40 }, scale: { min: 0.3, max: 0.9 }, lifespan: 1400, alpha: { start: 0.8, end: 0 }, emitting: false }).setDepth(21);
+    this.crumbs = this.add.particles(0, 0, 'dot', { speed: { min: 30, max: 120 }, angle: { min: 60, max: 120 }, gravityY: 500, scale: { start: 0.8, end: 0.3 }, tint: 0xeaf8ff, lifespan: 900, emitting: false }).setDepth(21);
 
     const meta = getMeta();
     const sc = cosmeticColor(meta, 'suit');
@@ -214,27 +243,28 @@ export class PolarArenaScene extends Phaser.Scene {
     this.world.scene.add(this.diver.root);
     this.bear = new PolarBearModel(BEAR_L, BEAR_H);
     this.world.scene.add(this.bear.obj);
-    for (let k = 0; k < 7; k++) this.spawnFish();
 
     const btnBg = this.add.graphics().setDepth(100).setScrollFactor(0);
     btnBg.fillStyle(0x000000, 0.25);
     btnBg.fillCircle(BTN.x, BTN.y + 4, BTN.r);
-    this.btnIcon = label(this, BTN.x, BTN.y - 2, '⚓', 40, '#ffffff', 800).setScale(BTN.r / 50).setDepth(102).setScrollFactor(0);
-    const btnL = label(this, BTN.x, BTN.y + BTN.r * 0.68, 'ANCLA', 11, '#ffffff', 900).setDepth(102).setScrollFactor(0).setLetterSpacing(1);
+    this.btnIcon = label(this, BTN.x, BTN.y - 4, '🦭', 38, '#ffffff', 800).setScale(BTN.r / 50).setDepth(102).setScrollFactor(0);
+    const btnL = label(this, BTN.x, BTN.y + BTN.r * 0.68, 'SEÑUELO', 11, '#ffffff', 900).setDepth(102).setScrollFactor(0).setLetterSpacing(1);
+    this.btnCount = label(this, BTN.x + BTN.r * 0.72, BTN.y - BTN.r * 0.72, '', 16, '#ffffff', 900).setDepth(103).setScrollFactor(0);
     const bossName = lt(this, GAME_W / 2, 74, '👑 NANUK', 16, '#ffb03a', 900).setDepth(101).setScrollFactor(0);
-    this.hudItems = [btnBg, this.btnIcon, btnL, bossName];
+    this.hudItems = [btnBg, this.btnIcon, btnL, this.btnCount, bossName];
     this.showHud(false);
     lt(this, PAUSE.x, PAUSE.y, '⏸', 26, '#ffffff', 800).setDepth(102).setScrollFactor(0);
 
     this.input.addPointer(2);
-    this.keys = this.input.keyboard!.addKeys('LEFT,RIGHT,UP,DOWN,A,D,W,S,SPACE') as Record<string, Phaser.Input.Keyboard.Key>;
-    this.input.keyboard!.on('keydown-SPACE', () => this.fire());
+    this.keys = this.input.keyboard!.addKeys('LEFT,RIGHT,UP,DOWN,A,D,W,S,SPACE,E') as Record<string, Phaser.Input.Keyboard.Key>;
+    this.input.keyboard!.on('keydown-E', () => this.dropDecoy());
+    this.input.keyboard!.on('keydown-SPACE', () => this.shoot());
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (this.paused || this.over) return;
       const x = p.x / RES;
       const y = p.y / RES;
       if (this.hasWeapon && Math.hypot(x - BTN.x, y - BTN.y) < BTN.r + 12) {
-        this.fire();
+        this.dropDecoy();
         return;
       }
       if (Math.hypot(x - PAUSE.x, y - PAUSE.y) < 34) {
@@ -248,7 +278,7 @@ export class PolarArenaScene extends Phaser.Scene {
         this.joy = { x: 0, y: 0 };
         return;
       }
-      if (this.hasWeapon) this.fire(this.worldPoint(p));
+      if (this.hasWeapon) this.shoot(this.worldPoint(p));
     });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (p === this.joyPtr) {
@@ -256,7 +286,7 @@ export class PolarArenaScene extends Phaser.Scene {
         this.joy = { x: 0, y: 0 };
       }
     });
-    this.cameras.main.setScroll(Phaser.Math.Clamp(this.px - GAME_W / 2, 0, WW - GAME_W), Phaser.Math.Clamp(this.py - GAME_H / 2, 0, WH - GAME_H));
+    this.cameras.main.setScroll(0, Phaser.Math.Clamp(this.py - GAME_H / 2, 0, WH - GAME_H));
   }
 
   private worldPoint(p: Phaser.Input.Pointer): { x: number; y: number } {
@@ -271,59 +301,46 @@ export class PolarArenaScene extends Phaser.Scene {
   // ---------------------------------------------------------------- escena
 
   private buildBackground(): void {
-    const key = 'arena-nanuk';
+    const key = 'arena-nanuk2';
     if (!this.textures.exists(key)) {
       const tex = this.textures.createCanvas(key, WW, WH)!;
       const c = tex.getContext();
-      // Aire de la cueva, arriba
-      const air = c.createLinearGradient(0, 0, 0, WATER_Y);
-      air.addColorStop(0, '#0f2236');
-      air.addColorStop(1, '#2c5a78');
+      // Cueva de hielo por encima de la placa (aire)
+      const air = c.createLinearGradient(0, 0, 0, ICE_TOP);
+      air.addColorStop(0, '#0c1a2a');
+      air.addColorStop(1, '#24465e');
       c.fillStyle = air;
-      c.fillRect(0, 0, WW, WATER_Y);
-      // Luz que entra por grietas del techo
-      c.globalAlpha = 0.12;
-      c.fillStyle = '#dff6ff';
-      for (const x0 of [700, 1010, 1350]) {
-        c.beginPath();
-        c.moveTo(x0, 0);
-        c.lineTo(x0 + 50, 0);
-        c.lineTo(x0 + 10, WATER_Y);
-        c.lineTo(x0 - 60, WATER_Y);
-        c.fill();
-      }
-      c.globalAlpha = 1;
-      // Agua
-      const wg = c.createLinearGradient(0, WATER_Y, 0, WH);
-      wg.addColorStop(0, '#4d9cc4');
-      wg.addColorStop(0.5, '#1d5a80');
-      wg.addColorStop(1, '#0a2640');
+      c.fillRect(0, 0, WW, ICE_TOP);
+      // Agua bajo el hielo: oscura, con columnas de luz solo bajo los agujeros
+      const wg = c.createLinearGradient(0, ICE_BOT, 0, WH);
+      wg.addColorStop(0, '#143a56');
+      wg.addColorStop(1, '#06182a');
       c.fillStyle = wg;
-      c.fillRect(0, WATER_Y, WW, WH - WATER_Y);
-      c.globalAlpha = 0.08;
-      c.fillStyle = '#ffffff';
-      for (let k = 0; k < 6; k++) {
-        const x = 560 + k * 170;
+      c.fillRect(0, ICE_TOP, WW, WH - ICE_TOP);
+      for (const hx of [640, 920, 1200, 1480, 1700]) {
+        const lg = c.createLinearGradient(0, ICE_BOT, 0, ICE_BOT + 600);
+        lg.addColorStop(0, 'rgba(200,240,255,0.32)');
+        lg.addColorStop(1, 'rgba(200,240,255,0)');
+        c.fillStyle = lg;
         c.beginPath();
-        c.moveTo(x, WATER_Y);
-        c.lineTo(x + 60, WATER_Y);
-        c.lineTo(x - 100, WH);
-        c.lineTo(x - 170, WH);
+        c.moveTo(hx - HOLE_W / 2, ICE_BOT);
+        c.lineTo(hx + HOLE_W / 2, ICE_BOT);
+        c.lineTo(hx + HOLE_W * 1.6, ICE_BOT + 600);
+        c.lineTo(hx - HOLE_W * 1.6, ICE_BOT + 600);
         c.fill();
       }
-      c.globalAlpha = 1;
-      // Hielo de las paredes
+      // Roca helada alrededor de la sala
       const ice = document.createElement('canvas');
       ice.width = WW;
       ice.height = WH;
       const r = ice.getContext('2d')!;
       const ig = r.createLinearGradient(0, 0, 0, WH);
-      ig.addColorStop(0, '#cfeaf8');
-      ig.addColorStop(0.5, '#86b8d4');
-      ig.addColorStop(1, '#3c6684');
+      ig.addColorStop(0, '#b8d8ea');
+      ig.addColorStop(0.5, '#6e9cba');
+      ig.addColorStop(1, '#2e5068');
       r.fillStyle = ig;
       r.fillRect(0, 0, WW, WH);
-      r.strokeStyle = 'rgba(255,255,255,0.35)';
+      r.strokeStyle = 'rgba(255,255,255,0.3)';
       r.lineWidth = 2;
       for (let k = 0; k < 80; k++) {
         const x = (k * 397) % WW;
@@ -343,24 +360,23 @@ export class PolarArenaScene extends Phaser.Scene {
       r.fillStyle = '#000000';
       r.fill(room);
       r.globalCompositeOperation = 'source-over';
-      r.strokeStyle = 'rgba(255,255,255,0.6)';
+      r.strokeStyle = 'rgba(255,255,255,0.55)';
       r.lineWidth = 5;
       r.stroke(room);
       c.drawImage(ice, 0, 0);
-      // Carámbanos colgando del techo de la cueva
-      c.fillStyle = 'rgba(230,248,255,0.9)';
-      for (let x = GATE_X + 200; x < WW - 50; x += 46 + ((x * 7) % 30)) {
+      // Carámbanos en el techo de la cueva
+      c.fillStyle = 'rgba(225,245,255,0.85)';
+      for (let x = GATE_X + 160; x < WW - 50; x += 50 + ((x * 7) % 34)) {
         const y = ceilAt(x);
-        const h = 30 + ((x * 13) % 70);
+        const h = 26 + ((x * 13) % 60);
         c.beginPath();
-        c.moveTo(x - 9, y - 2);
-        c.lineTo(x + 9, y - 2);
+        c.moveTo(x - 8, y - 2);
+        c.lineTo(x + 8, y - 2);
         c.lineTo(x + 1, y + h);
         c.closePath();
         c.fill();
       }
-      // Nieve en el fondo
-      c.fillStyle = '#e6f4fb';
+      c.fillStyle = '#d8ecf6';
       c.beginPath();
       c.moveTo(30, floorAt(30));
       for (let x = 30; x <= WW - 30; x += 10) c.lineTo(x, floorAt(x));
@@ -369,7 +385,7 @@ export class PolarArenaScene extends Phaser.Scene {
       tex.refresh();
     }
     this.add.image(0, 0, key).setOrigin(0);
-    this.add.tileSprite(0, WATER_Y, WW, WH - WATER_Y, 'caustics').setOrigin(0).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.06).setTileScale(1.6);
+    this.add.tileSprite(0, ICE_BOT, WW, WH - ICE_BOT, 'caustics').setOrigin(0).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.04).setTileScale(1.6);
   }
 
   // ------------------------------------------------------------------ bucle
@@ -386,27 +402,27 @@ export class PolarArenaScene extends Phaser.Scene {
     if (!this.over) {
       this.updateDiver(dt);
       this.updatePedestal(dt);
-      this.updateHarpoon(dt);
+      this.updateShots(dt);
+      this.updateDecoys(dt);
       if (this.fighting) {
         this.oxygen -= dt;
         if (this.oxygen <= 0) this.lose();
       }
     }
-    this.updateFloe(dt);
-    this.updateWaves(dt);
-    this.updateFish(dt);
+    this.updateChunks(dt);
     this.updateBear(dt);
     this.updateCamera(dt);
     this.render(dt);
   }
 
   private phase(): number {
-    return this.hp > 16 ? 1 : this.hp > 8 ? 2 : 3;
+    return this.hp > 12 ? 1 : this.hp > 6 ? 2 : 3;
   }
 
   private updateCamera(dt: number): void {
     const cam = this.cameras.main;
-    const tgt = this.camTarget ?? { x: this.px, y: this.py - 60 };
+    // Bajo el hielo, la cámara sube un poco para ver también al oso
+    const tgt = this.camTarget ?? { x: this.px, y: this.px < GATE_X + 60 ? this.py : Math.min(this.py, ICE_TOP + 520) - 120 };
     const k = Math.min(1, dt * (this.camTarget ? 2.5 : 5));
     const nx = Phaser.Math.Clamp(cam.scrollX + (tgt.x - GAME_W / 2 - cam.scrollX) * k, 0, WW - GAME_W);
     const ny = Phaser.Math.Clamp(cam.scrollY + (tgt.y - GAME_H * 0.5 - cam.scrollY) * k, 0, WH - GAME_H);
@@ -418,19 +434,12 @@ export class PolarArenaScene extends Phaser.Scene {
     return this.gateY >= 0.95;
   }
 
-  /** Techo para el buceador: la roca, la superficie del agua o el témpano. */
-  private topAt(x: number): number {
-    let top = Math.max(ceilAt(x), WATER_Y + 6);
-    if (this.underFloe(x)) top = Math.max(top, this.floeBottom(x) + 4);
-    return top;
-  }
-
   // ------------------------------------------------------------- buceador
 
   private updateDiver(dt: number): void {
     this.hurtT = Math.max(0, this.hurtT - dt);
     this.flash = Math.max(0, this.flash - dt * 3);
-    this.harpoonCd = Math.max(0, this.harpoonCd - dt);
+    this.shotCd = Math.max(0, this.shotCd - dt);
     let ix = 0;
     let iy = 0;
     const p = this.joyPtr;
@@ -481,23 +490,29 @@ export class PolarArenaScene extends Phaser.Scene {
     }
     const mvx = this.vx + kx;
     const mvy = this.vy + ky;
-    const steps = Math.max(1, Math.ceil((Math.hypot(mvx, mvy) * dt) / 10));
+    const steps = Math.max(1, Math.ceil((Math.hypot(mvx, mvy) * dt) / 8));
     for (let s = 0; s < steps; s++) {
       let nx = Phaser.Math.Clamp(this.px + (mvx * dt) / steps, 30 + DIVER_R + 2, WW - 30 - DIVER_R - 2);
-      const ny = Phaser.Math.Clamp(this.py + (mvy * dt) / steps, this.topAt(nx) + DIVER_R, floorAt(nx) - DIVER_R - 2);
       if (!this.gateOpen() && nx > GATE_X - DIVER_R - 10) nx = GATE_X - DIVER_R - 10;
+      // Dentro de un agujero no se puede atravesar el hielo de lado
+      if (this.py < ICE_BOT + DIVER_R - 2 && this.topAt(nx) + DIVER_R > this.py + 1) nx = this.px;
+      const ny = Phaser.Math.Clamp(this.py + (mvy * dt) / steps, this.topAt(nx) + DIVER_R, floorAt(nx) - DIVER_R - 2);
       this.px = nx;
       this.py = ny;
     }
-    // Respirar en la superficie (fuera del témpano)
-    if (this.fighting && this.py < WATER_Y + 6 + DIVER_R + 10 && !this.underFloe(this.px)) {
-      this.oxygen = Math.min(this.maxO2, this.oxygen + dt * 4.5);
-      if (Math.random() < 0.2) this.bubbles.explode(1, this.px, WATER_Y + 4);
+    // Respirar: con la cabeza en un agujero
+    const h = this.inHole(this.px);
+    if (this.fighting && h >= 0 && this.py < WATER_LVL + DIVER_R + 14) {
+      this.oxygen = Math.min(this.maxO2, this.oxygen + dt * 14);
+      if (Math.random() < 0.25) this.bubbles.explode(1, this.px, WATER_LVL + 4);
       if (!this.breathHint) {
         this.breathHint = true;
-        this.floatText(this.px, this.py - 50, 'Respiras en la superficie', '#bff6ff', 16, 1400);
+        this.floatText(this.px, this.py + 50, 'Respiras', '#bff6ff', 16, 1000);
       }
     }
+    // Lejos de los agujeros (para que el oso se tire al agua a por ti)
+    const nearHole = Math.abs(this.holes[this.nearestHole(this.px)].x - this.px) < 260 && this.py < ICE_BOT + 330;
+    this.farT = nearHole ? Math.max(0, this.farT - dt * 2) : this.farT + dt;
     this.kick += dt * (4 + Math.hypot(this.vx, this.vy) / 30);
   }
 
@@ -518,10 +533,10 @@ export class PolarArenaScene extends Phaser.Scene {
     if (this.oxygen <= 0) this.lose();
   }
 
-  // ------------------------------------------------------------- arpón-ancla
+  // ------------------------------------------------------- arpón y señuelo
 
-  private fire(pt?: { x: number; y: number }): void {
-    if (!this.hasWeapon || this.over || this.paused || this.harpoonCd > 0 || this.harpoon) return;
+  private shoot(pt?: { x: number; y: number }): void {
+    if (!this.hasWeapon || this.over || this.paused || this.shotCd > 0) return;
     let ax = Math.cos(this.facing);
     let ay = Math.sin(this.facing);
     if (pt) {
@@ -530,104 +545,102 @@ export class PolarArenaScene extends Phaser.Scene {
       ay = (pt.y - this.py) / d;
     }
     this.facing = Math.atan2(ay, ax);
-    this.harpoonCd = 0.75;
-    this.harpoon = { x: this.px + ax * 20, y: this.py + ay * 20, vx: ax * 640, vy: ay * 640, life: 0.75 };
+    this.shotCd = 0.5;
+    this.shots.push({ x: this.px + ax * 20, y: this.py + ay * 20, vx: ax * 720, vy: ay * 720, life: 0.6 });
     this.diver.fire();
     audio.shoot();
+    vibrate(12);
+  }
+
+  private updateShots(dt: number): void {
+    for (const s of this.shots) {
+      s.life -= dt;
+      for (let st = 0; st < 3 && s.life > 0; st++) {
+        s.x += (s.vx * dt) / 3;
+        s.y += (s.vy * dt) / 3;
+        // El hielo (o el aire del agujero) frena el arpón
+        if (s.y < this.topAt(s.x) || s.y > floorAt(s.x) || s.x < 30 || s.x > WW - 30) {
+          s.life = 0;
+          this.bubbles.explode(3, s.x, s.y);
+          break;
+        }
+        if (!this.fighting || this.bState === 'dying') continue;
+        if (this.headExposed()) {
+          const hd = this.headInHole();
+          if (Math.hypot(s.x - hd.x, s.y - hd.y) < 46) {
+            s.life = 0;
+            this.hitBear(s.x, s.y, this.bState === 'dazed' ? 1.5 : 1);
+          }
+        } else if (this.inWater() && this.bearDist(s.x, s.y) < 4) {
+          // En el agua, su capa de grasa le protege: el arpón rebota
+          s.life = 0;
+          this.bFlash = 0.4;
+          audio.hit();
+          this.floatText(s.x, s.y - 30, this.greaseHint ? '¡Clink!' : '¡Su grasa le protege!', '#cbd5e1', 16, 900);
+          this.greaseHint = true;
+        }
+      }
+    }
+    this.shots = this.shots.filter((s) => s.life > 0);
+  }
+
+  /** Suelta un señuelo de foca: flota hasta el agujero más cercano. */
+  private dropDecoy(): void {
+    if (!this.hasWeapon || this.over || this.paused) return;
+    if (this.decoyN <= 0) {
+      audio.denied();
+      this.floatText(this.px, this.py - 40, 'Sin señuelos', '#ffb0b0', 16, 700);
+      return;
+    }
+    this.decoyN--;
+    const h = this.nearestHole(this.px);
+    this.decoys.push({ x: this.px, y: this.py, hole: h, life: 12, popped: false });
+    audio.pop();
     vibrate(15);
   }
 
-  private updateHarpoon(dt: number): void {
-    if (this.rope) {
-      this.rope.t -= dt;
-      if (this.rope.t <= 0) this.rope = null;
-    }
-    const h = this.harpoon;
-    if (!h) return;
-    h.life -= dt;
-    const steps = 4;
-    for (let s = 0; s < steps && this.harpoon; s++) {
-      h.x += (h.vx * dt) / steps;
-      h.y += (h.vy * dt) / steps;
-      // El témpano: se clava y tira de él
-      if (this.underFloe(h.x) && h.y < this.floeBottom(h.x) + 6 && h.y > this.floeTop(h.x) - 4) {
-        this.harpoon = null;
-        this.yankFloe(h.x);
-        return;
-      }
-      // No sale del agua
-      if (h.y < WATER_Y + 2) {
-        this.harpoon = null;
-        this.bubbles.explode(4, h.x, WATER_Y + 4);
-        return;
-      }
-      if (h.x < 30 || h.x > WW - 30 || h.y > floorAt(h.x) || h.y < ceilAt(h.x)) {
-        this.harpoon = null;
-        this.bubbles.explode(4, h.x, h.y);
-        return;
-      }
-      // Nanuk (solo si está en el agua)
-      if (this.fighting && !this.onIce() && this.bState !== 'dying' && this.bearDist(h.x, h.y) < 6) {
-        this.harpoon = null;
-        this.hitBear(h.x, h.y);
-        return;
+  private updateDecoys(dt: number): void {
+    if (this.decoyN < DECOY_MAX && this.fighting) {
+      this.decoyT += dt;
+      if (this.decoyT >= DECOY_RECHARGE) {
+        this.decoyT = 0;
+        this.decoyN++;
       }
     }
-    if (h.life <= 0) this.harpoon = null;
+    for (const d of this.decoys) {
+      d.life -= dt;
+      if (this.holes[d.hole].frozen > 0.5) d.hole = this.nearestHole(d.x);
+      const tx = this.holes[d.hole].x;
+      const ty = WATER_LVL + 12;
+      const dx = tx - d.x;
+      const dy = ty - d.y;
+      const l = Math.hypot(dx, dy);
+      if (l > 4) {
+        // Sube flotando hasta el agujero, sin atravesar el hielo
+        const sp = 150;
+        let nx = d.x + (dx / l) * sp * dt;
+        const ny = d.y + (dy / l) * sp * dt;
+        if (ny < ICE_BOT + 14 && Math.abs(nx - tx) > HOLE_W / 2 - 10) nx = d.x + Math.sign(dx) * sp * dt;
+        d.x = nx;
+        d.y = Math.max(ny, Math.abs(nx - tx) < HOLE_W / 2 - 10 ? ty : ICE_BOT + 14);
+      }
+    }
+    this.decoys = this.decoys.filter((d) => d.life > 0 && !d.popped);
   }
 
-  /** El ancla se clava en el témpano: tira de él, lo inclina y lo que haya encima resbala al agua. */
-  private yankFloe(x: number): void {
-    this.rope = { x, y: this.floeBottom(x), t: 0.35 };
-    if (this.floe.yankCd > 0) {
-      this.floatText(x, this.floeBottom(x) + 30, '¡Clonk!', '#cbd5e1', 18, 700);
-      audio.hit();
-      return;
-    }
-    this.floe.yankCd = 4.5;
-    const dir = x < this.floe.x ? 1 : -1;
-    this.floe.tiltV += -dir * 1.4;
-    audio.hit();
-    vibrate([30, 30, 50]);
-    this.cameras.main.shake(260, 0.008);
-    this.bubbles.explode(14, x, this.floeBottom(x));
-    // Los peces del montón vuelven al agua
-    if (this.pile > 0) {
-      const ex = this.floe.x - dir * (this.floe.w / 2 + 20);
-      for (let k = 0; k < this.pile; k++) {
-        this.thrown.push({ x: this.floe.x + (Math.random() - 0.5) * 120, y: this.floeTop() - 10, vx: -dir * (260 + Math.random() * 160), vy: -140 - Math.random() * 80, t: 0, off: true });
-      }
-      this.floatText(ex, WATER_Y - 40, '¡Peces al agua!', '#ffe0b0', 18, 1000);
-      this.pile = 0;
-    }
-    // Si Nanuk estaba en el témpano, se cae al agua
-    if (this.onIce() && this.fighting && this.bState !== 'idle') {
-      this.bState = 'fall';
-      this.bvx = -dir * 160;
-      this.bvy = -80;
-      this.bT = 0;
-      this.eat = 0;
-      this.floatText(this.bx, this.by - 80, '¡Al agua!', '#ffe066', 24, 1000);
-    }
+  private decoyAt(h: number): Decoy | undefined {
+    return this.decoys.find((d) => d.hole === h && d.y < ICE_BOT - 4);
   }
 
-  private hitBear(x: number, y: number): void {
+  private hitBear(x: number, y: number, dmg: number): void {
+    this.hp -= dmg;
     this.bFlash = 1;
-    this.bubbles.explode(10, x, y);
-    // Aturdido tras caerse del témpano: sin escudo que valga
-    if (this.shield > 0 && this.bState !== 'stunned') {
-      this.shield -= 1;
-      audio.hit();
-      this.blasts(x, y, 0x9fdcff);
-      this.floatText(x, y - 40, '🛡 ¡Escudo!', '#9fdcff', 18, 700);
-      return;
-    }
-    this.hp -= 1;
-    this.hitStop = 0.08;
+    this.hitStop = 0.07;
+    this.bubbles.explode(12, x, y);
     audio.kill();
     vibrate([30, 20, 60]);
-    this.cameras.main.shake(180, 0.01);
-    this.floatText(x, y - 40, '¡Toma!', '#ffe066', 20, 700);
+    this.cameras.main.shake(160, 0.009);
+    this.floatText(x, y + 30, '¡Toma!', '#ffe066', 20, 700);
     if (this.hp <= 0) {
       this.win();
       return;
@@ -637,12 +650,14 @@ export class PolarArenaScene extends Phaser.Scene {
       audio.bossIntro();
       audio.growl();
       this.cameras.main.flash(250, 220, 240, 255);
+      // Fase 3: dos agujeros empiezan a congelarse
+      if (this.phaseShown === 3) {
+        const order = [0, 4, 1, 3, 2].filter((i) => i !== this.hole);
+        this.holes[order[0]].frozen = 0.01;
+        this.holes[order[1]].frozen = 0.01;
+        this.floatText(this.px, this.py - 70, '¡Se congelan los agujeros!', '#cfeeff', 18, 1400);
+      }
     }
-  }
-
-  private blastsList: { x: number; y: number; r: number; life: number; color: number }[] = [];
-  private blasts(x: number, y: number, color: number, r = 40): void {
-    this.blastsList.push({ x, y, r, life: 0.3, color });
   }
 
   // ------------------------------------------------------- pedestal y reja
@@ -660,7 +675,7 @@ export class PolarArenaScene extends Phaser.Scene {
     if (Math.hypot(this.px - pd.x, this.py - (pd.y - 30)) < 60) this.pickWeapon();
   }
 
-  /** Coge el arpón-ancla: solo se explica lo que hace el arma. */
+  /** Coge el señuelo: solo se explica lo que hace el arma. */
   private pickWeapon(): void {
     this.hasWeapon = true;
     this.joyPtr = null;
@@ -668,13 +683,13 @@ export class PolarArenaScene extends Phaser.Scene {
     vibrate([20, 40, 20]);
     this.cameras.main.flash(250, 220, 240, 255);
     this.paused = true;
-    const layer = modal(this, GAME_W - 60, 400, GRAD.night, 0x7dd3fc, 160);
-    const y0 = (GAME_H - 400) / 2;
-    layer.add(label(this, GAME_W / 2, y0 + 56, '⚓', 46, '#ffffff', 800));
-    layer.add(label(this, GAME_W / 2, y0 + 112, 'ARPÓN-ANCLA', 26, '#ffffff', 900).setLetterSpacing(1));
-    layer.add(label(this, GAME_W / 2, y0 + 200,
-      'Toca la pantalla (o pulsa ⚓) para lanzar\nel ancla hacia ese punto.\n\nHace daño y, si se clava en algo\nque flota, tira de ello con fuerza.', 16, '#e5e7eb', 800).setLineSpacing(3));
-    layer.add(pill(this, GAME_W / 2, y0 + 344, GAME_W - 140, 56, 'Entendido', () => {
+    const layer = modal(this, GAME_W - 60, 420, GRAD.night, 0x7dd3fc, 160);
+    const y0 = (GAME_H - 420) / 2;
+    layer.add(label(this, GAME_W / 2, y0 + 56, '🦭', 46, '#ffffff', 800));
+    layer.add(label(this, GAME_W / 2, y0 + 112, 'SEÑUELO DE FOCA', 26, '#ffffff', 900).setLetterSpacing(1));
+    layer.add(label(this, GAME_W / 2, y0 + 210,
+      'Pulsa 🦭 para soltar un señuelo hinchable:\nflota hasta el agujero más cercano y,\nsi algo lo muerde, revienta con fuerza.\nTienes dos; se recargan poco a poco.\n\nToca la pantalla para disparar el arpón.', 15, '#e5e7eb', 800).setLineSpacing(3));
+    layer.add(pill(this, GAME_W / 2, y0 + 364, GAME_W - 140, 56, 'Entendido', () => {
       layer.destroy();
       this.paused = false;
       this.showHud(true);
@@ -687,9 +702,9 @@ export class PolarArenaScene extends Phaser.Scene {
     this.fighting = true;
     audio.setBoss(true);
     this.cameras.main.shake(500, 0.006);
-    this.camTarget = { x: this.floe.x, y: WATER_Y - 40 };
-    this.bState = 'onIce';
-    this.bT = 3.6;
+    this.camTarget = { x: this.bx, y: ICE_TOP + 120 };
+    this.bState = 'walk';
+    this.bT = 3;
     const top = this.add.rectangle(0, -90, GAME_W, 90, 0x000000).setOrigin(0).setDepth(150).setScrollFactor(0);
     const bot = this.add.rectangle(0, GAME_H, GAME_W, 90, 0x000000).setOrigin(0).setDepth(150).setScrollFactor(0);
     this.tweens.add({ targets: top, y: 0, duration: 300 });
@@ -712,278 +727,231 @@ export class PolarArenaScene extends Phaser.Scene {
     });
   }
 
-  // ------------------------------------------------------- témpano y peces
-
-  private updateFloe(dt: number): void {
-    const f = this.floe;
-    f.yankCd = Math.max(0, f.yankCd - dt);
-    // Muelle: vuelve a quedarse plano
-    f.tiltV += (-f.tilt * 9 - f.tiltV * 2.2) * dt;
-    f.tilt = Phaser.Math.Clamp(f.tilt + f.tiltV * dt, -0.45, 0.45);
-  }
-
-  private spawnFish(): void {
-    const x = Phaser.Math.Between(GATE_X + 200, WW - 100);
-    const y = Phaser.Math.Between(WATER_Y + 140, floorAt(x) - 80);
-    this.fish.push({ x, y, vx: 0, vy: 0, tx: x, ty: y, t: 0 });
-  }
-
-  private updateFish(dt: number): void {
-    this.fishT -= dt;
-    if (this.fishT <= 0 && this.fish.length < 9 && this.fighting) {
-      this.fishT = 5;
-      this.spawnFish();
-    }
-    for (const f of this.fish) {
-      f.t -= dt;
-      if (f.t <= 0) {
-        f.t = 2 + Math.random() * 2;
-        f.tx = Phaser.Math.Clamp(f.x + (Math.random() - 0.5) * 360, GATE_X + 160, WW - 80);
-        f.ty = Phaser.Math.Clamp(f.y + (Math.random() - 0.5) * 220, WATER_Y + 110, floorAt(f.x) - 60);
-      }
-      let ax = f.tx - f.x;
-      let ay = f.ty - f.y;
-      const l = Math.hypot(ax, ay) || 1;
-      let sp = 55;
-      // Huyen del oso
-      const db = Math.hypot(f.x - this.bx, f.y - this.by);
-      if (!this.onIce() && db < 170) {
-        ax = f.x - this.bx;
-        ay = f.y - this.by;
-        sp = 120;
-      }
-      const al = Math.hypot(ax, ay) || l;
-      f.vx += ((ax / al) * sp - f.vx) * Math.min(1, dt * 2);
-      f.vy += ((ay / al) * sp - f.vy) * Math.min(1, dt * 2);
-      f.x = Phaser.Math.Clamp(f.x + f.vx * dt, GATE_X + 140, WW - 60);
-      f.y = Phaser.Math.Clamp(f.y + f.vy * dt, WATER_Y + 90, floorAt(f.x) - 40);
-    }
-    // Peces lanzados al témpano (o que vuelven al agua)
-    const g = 900;
-    for (const p of this.thrown) {
-      p.t += dt;
-      p.vy += (p.y < WATER_Y ? g : 200) * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      if (!p.off && p.vy > 0 && this.underFloe(p.x) && Math.abs(p.y - this.floeTop(p.x)) < 14 && p.y < WATER_Y) {
-        p.t = 99;
-        this.pile = Math.min(PILE_MAX, this.pile + 1);
-      } else if (p.off && this.underFloe(p.x) && p.y > this.floeTop(p.x) - 4) {
-        // Resbala por el hielo inclinado hasta el borde
-        p.y = this.floeTop(p.x) - 4;
-        p.vy = 0;
-      } else if (p.vy > 0 && p.y > WATER_Y + 20) {
-        // Ha caído al agua: vuelve a nadar
-        p.t = 99;
-        this.fish.push({ x: p.x, y: p.y, vx: p.vx * 0.3, vy: 40, tx: p.x, ty: p.y + 80, t: 0.5 });
-        this.bubbles.explode(4, p.x, WATER_Y + 4);
-      }
-    }
-    this.thrown = this.thrown.filter((p) => p.t < 5);
-  }
-
   // ------------------------------------------------------------------ Nanuk
-
-  /** Nanuk cae sobre el témpano: el hielo se hunde y lanza ondas de corriente hacia el fondo. */
-  private landSlam(): void {
-    audio.hit();
-    audio.splash();
-    vibrate([60, 40, 90]);
-    this.cameras.main.shake(420, 0.016);
-    this.floe.tiltV += (this.bx < this.floe.x ? -1 : 1) * 0.9;
-    this.slamT = 0.6;
-    this.wavesHit = false;
-    for (let k = 0; k < 3; k++) this.waves.push({ x: this.floe.x, y: this.floeBottom(), r: 40 - k * 150, life: 2.2, hit: false });
-    this.bubbles.explode(30, this.floe.x, this.floeBottom() + 10);
-    this.floatText(this.bx, this.by - 90, '¡Va a comer!', '#ffb0b0', 20, 1000);
-  }
-
-  private slamT = 0;
-
-  /** Ondas de corriente: anillos que bajan desde el témpano; si te pillan, te empujan hacia el fondo. */
-  private updateWaves(dt: number): void {
-    this.slamT = Math.max(0, this.slamT - dt);
-    for (const w of this.waves) {
-      w.life -= dt;
-      w.r += 330 * dt;
-      if (w.r < 20 || w.hit || this.over) continue;
-      const dx = this.px - w.x;
-      const dy = this.py - w.y;
-      const d = Math.hypot(dx, dy);
-      if (dy > -10 && Math.abs(d - w.r) < 34 + DIVER_R) {
-        w.hit = true;
-        this.wavesHit = true;
-        const l = d || 1;
-        this.knock = { vx: (dx / l) * 380, vy: Math.max(0.6, dy / l) * 820, t: 1.1 };
-        this.hurt(2, '¡Corriente!', false);
-        this.floatText(this.px, this.py - 60, '¡Al fondo!', '#bff6ff', 18, 900);
-      }
-    }
-    if (this.waves.length && this.waves.every((w) => w.life <= 0)) {
-      if (!this.wavesHit && this.fighting) this.floatText(this.px, this.py - 60, '¡Esquivado!', '#bff6ff', 18, 900);
-      this.waves = [];
-    }
-    this.waves = this.waves.filter((w) => w.life > 0 || this.waves.some((q) => q.life > 0));
-  }
 
   private approach(v: number, to: number, sp: number, dt: number): number {
     return v + Phaser.Math.Clamp(to - v, -sp * dt, sp * dt);
+  }
+
+  /** Agujero al que va el oso: el del señuelo si hay uno flotando; si no, el más cercano a ti. */
+  private chooseHole(): number {
+    const d = this.decoys.find((q) => q.y < ICE_BOT - 4 && this.holes[q.hole].frozen < 0.5);
+    if (d) return d.hole;
+    return this.nearestHole(this.px);
+  }
+
+  private updateChunks(dt: number): void {
+    for (const c of this.chunks) {
+      c.vy += 900 * dt;
+      c.y += c.vy * dt;
+      if (!this.over && Math.hypot(c.x - this.px, c.y - this.py) < 18 + DIVER_R) {
+        c.y = WH + 100;
+        this.hurt(3, '¡Hielo!', false);
+      }
+    }
+    this.chunks = this.chunks.filter((c) => c.y < floorAt(c.x));
+    // Agujeros que se congelan en la fase 3
+    for (const h of this.holes) if (h.frozen > 0 && h.frozen < 1) h.frozen = Math.min(1, h.frozen + dt * 0.25);
   }
 
   private updateBear(dt: number): void {
     this.bT -= dt;
     this.bFlash = Math.max(0, this.bFlash - dt * 3);
     this.atkCd -= dt;
-    this.huntCd -= dt;
-    this.pawCd -= dt;
-    if (this.fighting) this.sinceEat += dt;
+    if (this.fighting) this.plungeCd -= dt;
     const ph = this.phase();
+    const walkSp = [0, 170, 200, 240][ph];
+    const swimSp = [0, 160, 170, 190][ph];
     const dx = this.px - this.bx;
     const dy = this.py - this.by;
     const dist = Math.hypot(dx, dy) || 1;
-    const swimSp = [0, 150, 168, 186][ph];
-    this.leapCd -= dt;
-    const toward = (tx: number, ty: number, sp: number) => {
-      const ax = tx - this.bx;
-      const ay = ty - this.by;
-      const l = Math.hypot(ax, ay) || 1;
-      this.bvx += ((ax / l) * sp - this.bvx) * Math.min(1, dt * 2.2);
-      this.bvy += ((ay / l) * sp - this.bvy) * Math.min(1, dt * 2.2);
-      if (Math.abs(ax) > 8) this.face = ax > 0 ? 1 : -1;
-    };
-    const standOnFloe = () => {
-      this.bvx = 0;
-      this.bvy = 0;
-      this.bx = Phaser.Math.Clamp(this.bx, this.floe.x - this.floe.w / 2 + 70, this.floe.x + this.floe.w / 2 - 70);
-      this.by = this.floeTop(this.bx) - BEAR_H * 0.42;
-      this.stand = this.approach(this.stand, 1, 3, dt);
-    };
     this.mouth = this.approach(this.mouth, 0, 2, dt);
     this.swipe = this.approach(this.swipe, 0, 3, dt);
+    const hx = this.holes[this.hole].x;
+    const onIce = () => {
+      this.by = this.standY();
+      this.stand = this.approach(this.stand, 1, 4, dt);
+      this.tilt = this.approach(this.tilt, 0, 4, dt);
+    };
     switch (this.bState) {
       case 'idle':
-        standOnFloe();
+        onIce();
         this.face = this.px > this.bx ? 1 : -1;
         break;
-      case 'onIce': {
-        standOnFloe();
+      case 'walk': {
+        onIce();
         this.eat = this.approach(this.eat, 0, 3, dt);
-        this.face = this.px > this.bx ? 1 : -1;
-        // Zarpazo desde el hielo si te acercas a la superficie junto al témpano
-        const near = Math.abs(this.px - this.floe.x) < this.floe.w / 2 + 200 && this.py < WATER_Y + 150;
-        if (near && this.pawCd <= 0) {
-          this.bState = 'paw';
-          this.bT = ph === 3 ? 0.42 : 0.55;
-          this.lockX = Phaser.Math.Clamp(this.px, this.floe.x - this.floe.w / 2 - 150, this.floe.x + this.floe.w / 2 + 150);
-          this.lockY = WATER_Y + 46;
-          audio.growl();
-        } else if (this.bT <= 0 && this.fighting) {
-          this.bState = 'dive';
-          this.bvx = Phaser.Math.Clamp((this.px - this.bx) * 1.1, -440, 440);
-          this.bvy = -300;
-          this.face = this.bvx >= 0 ? 1 : -1;
-          audio.growl();
+        this.reTarget -= dt;
+        if (this.reTarget <= 0) {
+          this.reTarget = ph === 3 ? 0.35 : 0.6;
+          if (!this.feint) this.hole = this.chooseHole();
+        }
+        // Se coloca a un lado del agujero, mirándolo
+        const side = this.bx < this.holes[this.hole].x ? -1 : 1;
+        const tx = this.holes[this.hole].x + side * 70;
+        const ddx = tx - this.bx;
+        if (Math.abs(ddx) > 10) {
+          this.face = ddx > 0 ? 1 : -1;
+          this.bx += Math.sign(ddx) * Math.min(Math.abs(ddx), walkSp * dt);
+          this.walkAnim += dt * 4.5 * (walkSp / 170);
+          if (Math.random() < 0.08) this.crumbs.explode(1, this.bx, ICE_TOP);
+        } else {
+          this.feint = false;
+          this.bState = 'wait';
+          this.waitT = ph === 3 && Math.random() < 0.35 ? 0.6 : 4;
+          this.feint = this.waitT < 1;
         }
         break;
       }
-      case 'paw': {
-        standOnFloe();
-        this.face = this.lockX > this.bx ? 1 : -1;
+      case 'wait': {
+        // Agazapado junto al agujero, mirando el agua
+        onIce();
+        this.eat = this.approach(this.eat, 0.8, 3, dt);
+        this.face = hx >= this.bx ? 1 : -1;
+        this.waitT -= dt;
+        const decoy = this.decoyAt(this.hole);
+        const diverClose = Math.abs(this.px - hx) < 90 && this.py < ICE_BOT + 170;
+        if (decoy || (diverClose && !this.feint)) {
+          this.bState = 'strikeWind';
+          this.bT = [0, 0.5, 0.42, 0.34][ph];
+          this.crumbs.explode(10, hx, ICE_BOT);
+          audio.growl();
+        } else if (this.fighting && this.plungeCd <= 0 && ph >= 2 && (this.farT > 2.5 || this.plungeCd < -6)) {
+          // Te has ido lejos: se tira al agua a por ti
+          this.bState = 'plunge';
+          this.bT = 0.45;
+          this.plungeCd = ph === 3 ? 11 : 15;
+          audio.growl();
+        } else if (this.waitT <= 0 || this.chooseHole() !== this.hole) {
+          // Amago (fase 3) o te has movido: corre a otro agujero
+          this.bState = 'walk';
+          this.reTarget = this.feint ? 1.2 : 0;
+          if (this.feint) this.hole = this.nearestHole(this.px, this.hole);
+        }
+        break;
+      }
+      case 'strikeWind': {
+        // Se alza y toma impulso: caen trocitos de hielo del borde del agujero
+        onIce();
+        this.eat = this.approach(this.eat, 0, 6, dt);
+        this.tilt = this.approach(this.tilt, 0.3, 3, dt);
         this.swipe = Math.min(0.5, this.swipe + dt * 2);
+        if (Math.random() < 0.5) this.crumbs.explode(1, hx + (Math.random() - 0.5) * HOLE_W, ICE_BOT);
         if (this.bT <= 0) {
-          this.swipe = 1;
+          this.bState = 'strike';
+          this.bT = 0.28;
+          this.hitThis = false;
           audio.slash();
-          this.cameras.main.shake(200, 0.008);
-          this.bubbles.explode(16, this.lockX, this.lockY);
-          this.blasts(this.lockX, this.lockY, 0xffffff, 90);
-          if (Math.hypot(this.px - this.lockX, this.py - this.lockY) < 95 + DIVER_R) {
-            this.hurt(5, '¡Zarpazo!', true);
-            this.knock = { vx: (this.px - this.lockX) * 4, vy: 520, t: 0.45 };
-          }
-          this.pawCd = ph === 3 ? 1.6 : 2.4;
-          this.bState = 'onIce';
-          this.bT = Math.max(this.bT, 1.4);
+          this.cameras.main.shake(220, 0.01);
+          this.bubbles.explode(14, hx, ICE_BOT + 40);
+          // Fase 3: el golpe suelta trozos de hielo
+          if (ph === 3) for (const s of [-1, 1]) this.chunks.push({ x: hx + s * (HOLE_W / 2 + 20), y: ICE_BOT + 6, vy: 0 });
         }
         break;
       }
-      case 'dive': {
-        // Se tira al agua de un salto
-        this.stand = this.approach(this.stand, 0, 3, dt);
-        this.bvy += 900 * dt;
-        this.bx += this.bvx * dt;
-        this.by += this.bvy * dt;
-        if (this.by > WATER_Y + 30 && !this.underFloe(this.bx)) {
-          this.bvy *= 0.35;
-          this.bvx *= 0.6;
-          this.cameras.main.shake(260, 0.01);
-          audio.splash();
-          this.bubbles.explode(26, this.bx, WATER_Y + 10);
-          this.blasts(this.bx, WATER_Y + 20, 0xffffff, 120);
-          if (Math.hypot(this.px - this.bx, this.py - this.by) < 120 + DIVER_R) this.hurt(5, '¡Panzazo!', true);
-          this.bState = 'swim';
-          this.atkCd = 1.2;
-        }
-        return this.moveBear(dt, true);
-      }
-      case 'swim': {
-        this.stand = this.approach(this.stand, 0, 3, dt);
-        this.eat = 0;
-        toward(this.px, this.py, swimSp);
-        // Sube a comer: al perder vida, al quedarse sin escudo o cada cierto tiempo, si tiene peces
-        const breathing = this.py < WATER_Y + 90 && !this.underFloe(this.px);
-        if (this.leapCd <= 0 && this.pile >= 1 && (dist < 520 || breathing)) {
-          // Va a saltar a su témpano: al caer, el hielo empuja el agua hacia abajo
-          this.bState = 'leapGo';
-          this.bT = 4;
-          this.leapCd = [0, 12, 10, 8][ph];
-          audio.growl();
-        } else if (this.huntCd <= 0 && this.fish.length && this.pile < PILE_MAX && (this.shield < MAX_SHIELD || this.pile < 4)) {
-          this.bState = 'hunt';
-          this.target = this.fish.reduce((a, b) => (Math.hypot(a.x - this.bx, a.y - this.by) < Math.hypot(b.x - this.bx, b.y - this.by) ? a : b));
-          this.bT = 5;
-        } else if (dist < 190 && this.atkCd <= 0) {
-          if (this.nextBite) {
-            this.bState = 'biteWind';
-            this.bT = ph === 3 ? 0.38 : 0.5;
-          } else {
-            this.bState = 'swipeWind';
-            this.bT = ph === 3 ? 0.34 : 0.45;
-          }
-          this.nextBite = !this.nextBite;
-          audio.growl();
-        }
-        break;
-      }
-      case 'hunt': {
-        const f = this.target;
-        if (!f || !this.fish.includes(f) || this.bT <= 0) {
-          this.bState = 'swim';
-          this.huntCd = 3;
+      case 'strike': {
+        // Zarpazo de cabeza dentro del agujero
+        this.stand = 1;
+        this.tilt = this.approach(this.tilt, -1.25, 14, dt);
+        this.mouth = 1;
+        this.swipe = 1;
+        const pp = this.plungedPos(46);
+        this.bx = this.approach(this.bx, pp.x, 900, dt);
+        this.by = this.approach(this.by, pp.y, 900, dt);
+        const decoy = this.decoyAt(this.hole);
+        if (decoy) {
+          // ¡Era un señuelo! Revienta y lo deja aturdido con la cabeza dentro
+          decoy.popped = true;
+          this.bState = 'dazed';
+          this.bT = 3.2;
+          audio.hit();
+          audio.pop();
+          this.cameras.main.shake(300, 0.012);
+          this.blasts.push({ x: hx, y: WATER_LVL + 10, r: 70, life: 0.4, color: 0xffffff });
+          this.bubbles.explode(30, hx, WATER_LVL + 20);
+          this.floatText(hx, ICE_BOT + 110, '¡Aturdido!', '#ffe066', 24, 1200);
           break;
         }
-        toward(f.x, f.y, swimSp * 1.2);
-        if (Math.hypot(this.head().x - f.x, this.head().y - f.y) < 50) {
-          // Lo atrapa y lo lanza a su témpano
-          this.fish = this.fish.filter((q) => q !== f);
-          const h = this.head();
-          const T = 1.0;
-          const tx = this.floe.x + (Math.random() - 0.5) * 140;
-          const ty = this.floeTop(tx) - 6;
-          this.thrown.push({ x: h.x, y: h.y, vx: (tx - h.x) / T, vy: (ty - h.y - 0.5 * 900 * T * T) / T, t: 0 });
-          this.mouth = 1;
-          this.bState = 'toss';
-          this.bT = 0.4;
-          this.huntCd = ph === 3 ? 2.5 : 3.5;
-          audio.pop();
+        if (!this.hitThis && Math.abs(this.px - hx) < 62 && this.py < ICE_BOT + 200) {
+          this.hitThis = true;
+          this.hurt(6, '¡Zarpazo!', true);
+          this.knock = { vx: (this.px - hx) * 3, vy: 640, t: 0.5 };
+        }
+        if (this.bT <= 0) {
+          this.bState = 'stuck';
+          this.bT = [0, 1.7, 1.45, 1.15][ph];
+          if (!this.hitThis) this.floatText(hx, ICE_BOT + 110, '¡Ahora!', '#ffe066', 20, 800);
         }
         break;
       }
-      case 'toss':
-        this.bvx *= 0.9;
-        this.bvy *= 0.9;
-        if (this.bT <= 0) this.bState = 'swim';
+      case 'stuck':
+      case 'dazed': {
+        // Cabeza metida bajo el hielo, buscándote (o aturdido por el señuelo)
+        this.tilt = -1.25;
+        this.stand = 1;
+        {
+          // Cabeza bajo el hielo; buscándote, la mueve a los lados
+          const pp = this.plungedPos(this.bState === 'dazed' ? 62 : 46);
+          this.bx = pp.x + (this.bState === 'stuck' ? Math.sin(this.t * 3) * 6 : 0);
+          this.by = pp.y;
+        }
+        this.mouth = this.bState === 'dazed' ? 0.3 : 0.5 + 0.3 * Math.sin(this.t * 10);
+        // Si te pegas a su cabeza mientras te busca, muerde
+        if (this.bState === 'stuck' && Math.hypot(this.px - hx, this.py - (ICE_BOT + 50)) < 52 + DIVER_R && this.atkCd <= 0) {
+          this.atkCd = 1;
+          this.hurt(5, '¡Mordisco!', true);
+          this.knock = { vx: (this.px - hx) * 4, vy: 420, t: 0.4 };
+        }
+        if (this.bT <= 0) {
+          this.bState = 'pull';
+          this.bT = 0.35;
+        }
         break;
-      case 'biteWind': {
+      }
+      case 'pull':
+        this.tilt = this.approach(this.tilt, 0, 6, dt);
+        this.by = this.approach(this.by, this.standY(), 400, dt);
+        this.bx = this.approach(this.bx, hx - this.face * 70, 300, dt);
+        if (this.bT <= 0) {
+          this.bState = 'walk';
+          this.reTarget = 0;
+        }
+        break;
+      case 'plunge': {
+        // Se tira al agua por el agujero
+        this.tilt = this.approach(this.tilt, -1.4, 8, dt);
+        this.bx = this.approach(this.bx, hx, 500, dt);
+        if (this.bT <= 0) {
+          this.by += 420 * dt;
+          if (this.by > ICE_BOT + 40) {
+            this.bState = 'swim';
+            this.underT = ph === 3 ? 7 : 6;
+            this.bvx = 0;
+            this.bvy = 200;
+            this.stand = 0;
+            audio.splash();
+            this.bubbles.explode(24, hx, ICE_BOT + 30);
+          }
+        }
+        break;
+      }
+      case 'swim': {
+        this.stand = this.approach(this.stand, 0, 4, dt);
+        this.tilt = Phaser.Math.Clamp(-this.bvy / 400, -0.5, 0.5) * this.face;
+        this.underT -= dt;
+        this.steer(this.px, this.py, swimSp, dt);
+        if (this.underT <= 0) {
+          this.bState = 'climb';
+          this.hole = this.nearestHole(this.bx);
+        } else if (dist < 190 && this.atkCd <= 0) {
+          this.bState = Math.random() < 0.55 ? 'biteWind' : 'swipeWind';
+          this.bT = ph === 3 ? 0.38 : 0.48;
+          audio.growl();
+        }
+        this.moveInWater(dt);
+        break;
+      }
+      case 'biteWind':
         this.face = dx > 0 ? 1 : -1;
         this.mouth = Math.min(1, this.mouth + dt * 4);
         this.bvx *= 0.9;
@@ -995,13 +963,13 @@ export class PolarArenaScene extends Phaser.Scene {
           this.lockY = dy / dist;
           this.hitThis = false;
         }
+        this.moveInWater(dt);
         break;
-      }
       case 'bite': {
         this.mouth = 1;
-        this.bvx = this.lockX * 470;
-        this.bvy = this.lockY * 470;
-        const h = this.head();
+        this.bvx = this.lockX * 480;
+        this.bvy = this.lockY * 480;
+        const h = { x: this.bx + this.face * BEAR_L * 0.5, y: this.by };
         if (!this.hitThis && Math.hypot(h.x - this.px, h.y - this.py) < 46 + DIVER_R) {
           this.hitThis = true;
           this.hurt(6, '¡Mordisco!', true);
@@ -1009,16 +977,12 @@ export class PolarArenaScene extends Phaser.Scene {
         }
         if (this.bT <= 0) {
           this.bState = 'swim';
-          this.atkCd = ph === 3 ? 1.0 : 1.5;
-          // Fase 3: a veces repite el mordisco
-          if (ph === 3 && !this.hitThis && Math.random() < 0.5) {
-            this.bState = 'biteWind';
-            this.bT = 0.3;
-          }
+          this.atkCd = 1.3;
         }
+        this.moveInWater(dt);
         break;
       }
-      case 'swipeWind': {
+      case 'swipeWind':
         this.face = dx > 0 ? 1 : -1;
         this.swipe = Math.min(0.45, this.swipe + dt * 2);
         this.bvx *= 0.85;
@@ -1029,14 +993,13 @@ export class PolarArenaScene extends Phaser.Scene {
           this.hitThis = false;
           audio.slash();
         }
+        this.moveInWater(dt);
         break;
-      }
       case 'swipe': {
         this.swipe = 1;
         const sx = this.bx + this.face * BEAR_L * 0.3;
-        const sy = this.by;
         const ddx = this.px - sx;
-        const ddy = this.py - sy;
+        const ddy = this.py - this.by;
         if (!this.hitThis && Math.hypot(ddx, ddy) < 170 + DIVER_R && ddx * this.face > -30) {
           this.hitThis = true;
           this.hurt(5, '¡Zarpazo!', true);
@@ -1045,134 +1008,46 @@ export class PolarArenaScene extends Phaser.Scene {
         }
         if (this.bT <= 0) {
           this.bState = 'swim';
-          this.atkCd = ph === 3 ? 1.1 : 1.6;
+          this.atkCd = 1.4;
         }
-        break;
-      }
-      case 'leapGo': {
-        // Nada deprisa hasta debajo del borde del témpano
-        const side = this.bx < this.floe.x ? -1 : 1;
-        const ex = this.floe.x + side * (this.floe.w / 2 + 70);
-        toward(ex, WATER_Y + 150, swimSp * 1.6);
-        if (Math.hypot(ex - this.bx, WATER_Y + 150 - this.by) < 50 || this.bT <= 0) {
-          this.bState = 'leap';
-          this.bvx = (this.floe.x - this.bx) * 1.15;
-          this.bvy = -760;
-          this.face = this.bvx >= 0 ? 1 : -1;
-          audio.splash();
-          this.bubbles.explode(18, this.bx, WATER_Y + 6);
-        }
-        break;
-      }
-      case 'leap': {
-        // Sale del agua de un salto y cae sobre el témpano
-        this.stand = this.approach(this.stand, 0.6, 3, dt);
-        this.bvy += 1300 * dt;
-        const landY = this.floeTop(this.bx) - BEAR_H * 0.42;
-        if (this.bvy > 0 && this.underFloe(this.bx) && this.by >= landY) {
-          this.by = landY;
-          this.landSlam();
-          this.bState = 'eat';
-          this.bT = 0.5;
-          this.sinceEat = 0;
-        } else if (this.bvy > 0 && this.by > WATER_Y + 40) {
-          // Se quedó corto: otra vez al agua
-          this.bState = 'swim';
-        }
-        return this.moveBear(dt, true);
-      }
-      case 'return': {
-        // Nada hasta el borde del témpano para subirse
-        const side = this.bx < this.floe.x ? -1 : 1;
-        const ex = this.floe.x + side * (this.floe.w / 2 + 40);
-        toward(ex, WATER_Y + 50, swimSp * 1.7);
-        if (Math.hypot(ex - this.bx, WATER_Y + 50 - this.by) < 40) {
-          this.bState = 'climb';
-          this.bT = 0.35;
-          this.face = -side;
-        }
+        this.moveInWater(dt);
         break;
       }
       case 'climb': {
-        const ex = this.floe.x + (this.bx < this.floe.x ? -1 : 1) * (this.floe.w / 2 - 80);
-        const f = Phaser.Math.Clamp(1 - this.bT / 0.35, 0, 1);
-        this.bx += (ex - this.bx) * Math.min(1, dt * 5);
-        this.by += (this.floeTop(ex) - BEAR_H * 0.42 - this.by) * f * Math.min(1, dt * 8);
-        this.stand = f;
-        if (this.bT <= 0) {
-          this.bState = 'eat';
-          this.bT = 0.4;
-          this.sinceEat = 0;
-          this.floatText(this.bx, this.by - 90, '¡Va a comer!', '#ffe0b0', 18, 1000);
-        }
-        break;
-      }
-      case 'eat': {
-        standOnFloe();
-        this.eat = this.approach(this.eat, 1, 3, dt);
-        this.mouth = 0.4 + 0.3 * Math.sin(this.t * 12);
-        if (this.bT <= 0) {
-          if (this.pile > 0) {
-            // Cada pez: escudo y algo de vida
-            this.pile--;
-            this.shield = Math.min(MAX_SHIELD, this.shield + 1);
-            this.hp = Math.min(MAX_HP, this.hp + 1);
-            this.floatText(this.bx, this.by - 90, '+🛡 +❤', '#9fdcff', 20, 700);
-            this.bT = 0.6;
-          } else {
-            this.bState = 'onIce';
-            this.bT = 1.8;
-          }
-        }
-        break;
-      }
-      case 'fall': {
-        this.stand = this.approach(this.stand, 0, 4, dt);
-        this.eat = 0;
-        this.bvy += 700 * dt;
-        this.bx += this.bvx * dt;
-        this.by += this.bvy * dt;
-        if (this.by > WATER_Y + 40 && !this.underFloe(this.bx)) {
+        // Vuelve a salir por un agujero
+        const h = this.holes[this.hole];
+        this.steer(h.x, ICE_BOT + 60, swimSp * 1.3, dt);
+        this.moveInWater(dt);
+        if (Math.abs(this.bx - h.x) < 40 && this.by < ICE_BOT + 110) {
+          this.bx = h.x + 70;
+          this.by = this.standY();
+          this.stand = 1;
+          this.tilt = 0;
+          this.bState = 'walk';
+          this.reTarget = 0;
           audio.splash();
-          this.bubbles.explode(24, this.bx, WATER_Y + 8);
-          this.bState = 'stunned';
-          this.bT = ph === 3 ? 1.6 : 2.0;
-          this.bvx *= 0.3;
-          this.bvy = 30;
-        } else if (this.by > WATER_Y + 40) {
-          // Cae junto al témpano: lo empuja fuera de él
-          this.bx += (this.bx < this.floe.x ? -1 : 1) * 260 * dt;
-        }
-        return this.moveBear(dt, true);
-      }
-      case 'stunned':
-        this.bvx *= 0.95;
-        this.bvy = this.approach(this.bvy, 15, 60, dt);
-        this.mouth = 0.3;
-        if (this.bT <= 0) {
-          this.bState = 'swim';
-          this.atkCd = 0.8;
-          this.huntCd = 2;
+          this.bubbles.explode(18, h.x, WATER_LVL + 10);
         }
         break;
+      }
       case 'dying':
         this.dead = Math.min(1, this.dead + dt * 0.6);
-        this.bvx *= 0.95;
-        this.bvy = 25;
         break;
     }
-    if (!this.onIce()) this.moveBear(dt, false);
   }
 
-  private moveBear(dt: number, free: boolean): void {
-    this.bx += this.bvx * dt;
-    this.by += this.bvy * dt;
-    if (free) return;
-    // Dentro del agua de la cueva, sin meterse bajo el témpano ni en la antesala
-    this.bx = Phaser.Math.Clamp(this.bx, GATE_X + 140, WW - 140);
-    const top = (this.underFloe(this.bx) ? this.floeBottom(this.bx) : WATER_Y) + BEAR_H * 0.3;
-    this.by = Phaser.Math.Clamp(this.by, top, floorAt(this.bx) - BEAR_H * 0.45);
-    if (!this.gateOpen()) this.bx = Math.max(this.bx, GATE_X + 200);
+  private steer(tx: number, ty: number, sp: number, dt: number): void {
+    const ax = tx - this.bx;
+    const ay = ty - this.by;
+    const l = Math.hypot(ax, ay) || 1;
+    this.bvx += ((ax / l) * sp - this.bvx) * Math.min(1, dt * 2.4);
+    this.bvy += ((ay / l) * sp - this.bvy) * Math.min(1, dt * 2.4);
+    if (Math.abs(ax) > 8) this.face = ax > 0 ? 1 : -1;
+  }
+
+  private moveInWater(dt: number): void {
+    this.bx = Phaser.Math.Clamp(this.bx + this.bvx * dt, GATE_X + 180, WW - 140);
+    this.by = Phaser.Math.Clamp(this.by + this.bvy * dt, ICE_BOT + BEAR_H * 0.32, floorAt(this.bx) - BEAR_H * 0.45);
   }
 
   // ---------------------------------------------------------------- dibujo
@@ -1182,7 +1057,7 @@ export class PolarArenaScene extends Phaser.Scene {
     g.clear();
     const t = this.t;
     const cam = this.cameras.main;
-    // Pedestal con el ancla
+    // Pedestal con el señuelo
     const pg = this.pedestalG;
     pg.clear();
     const pd = this.pedestal();
@@ -1196,14 +1071,7 @@ export class PolarArenaScene extends Phaser.Scene {
       const bob = Math.sin(t * 2) * 5;
       pg.fillStyle(0xbfe8ff, 0.2 + 0.08 * Math.sin(t * 3));
       pg.fillCircle(pd.x, pd.y - 36 + bob, 46);
-      pg.lineStyle(4, 0x8a9aa8);
-      pg.lineBetween(pd.x, pd.y - 70 + bob, pd.x, pd.y - 14 + bob);
-      pg.lineStyle(5, 0x5a6a78);
-      pg.beginPath();
-      pg.arc(pd.x, pd.y - 30 + bob, 18, 0.2, Math.PI - 0.2, false);
-      pg.strokePath();
-      pg.fillStyle(0x5a6a78);
-      pg.fillCircle(pd.x, pd.y - 72 + bob, 6);
+      this.drawSeal(pg, pd.x, pd.y - 36 + bob, 1);
     }
     // Reja
     const gTop = ceilAt(GATE_X);
@@ -1212,127 +1080,78 @@ export class PolarArenaScene extends Phaser.Scene {
     g.fillStyle(0x2a3a4a);
     for (let k = 0; k < 4; k++) g.fillRect(GATE_X - 12 + k * 8, gTop, 5, hgt);
     if (hgt > 4) g.fillRect(GATE_X - 14, gTop + hgt - 8, 34, 8);
-    // Peces que nadan
-    for (const f of this.fish) {
-      const a = Math.atan2(f.vy, f.vx);
-      const s = f.vx >= 0 ? 1 : -1;
-      g.fillStyle(0xb8a878);
-      g.fillEllipse(f.x, f.y, 26, 10);
-      g.fillStyle(0xf0ecd8);
-      g.fillEllipse(f.x + s * 2, f.y + 2, 18, 4);
-      g.fillStyle(0x8a7a50);
-      g.fillTriangle(f.x - s * 12, f.y, f.x - s * 20, f.y - 6 + Math.sin(t * 10 + a) * 2, f.x - s * 20, f.y + 6);
-    }
 
-    // Témpano, montón de peces y superficie del agua
-    const fg = this.floeG;
-    fg.clear();
-    const fl = this.floe;
-    const pts = (top: boolean) => {
-      const out: Phaser.Geom.Point[] = [];
-      for (let k = 0; k <= 12; k++) {
-        const x = fl.x - fl.w / 2 + (k / 12) * fl.w;
-        const jag = top ? Math.sin(k * 2.1) * 3 : Math.sin(k * 1.7) * 6;
-        out.push(new Phaser.Geom.Point(x, (top ? this.floeTop(x) : this.floeBottom(x)) + jag));
-      }
-      return out;
-    };
-    const topP = pts(true);
-    const botP = pts(false).reverse();
-    fg.fillStyle(0x9fd2ea, 0.92);
-    fg.fillPoints([...topP, ...botP], true);
-    fg.fillStyle(0xf6fcff);
-    fg.fillPoints([...topP, ...topP.slice().reverse().map((p) => new Phaser.Geom.Point(p.x, p.y + 12))], true);
-    fg.lineStyle(2, 0xffffff, 0.8);
-    fg.strokePoints(topP, false);
-    // Montón de peces
-    for (let k = 0; k < this.pile; k++) {
-      const x = fl.x - 70 + (k % 5) * 30 + Math.floor(k / 5) * 14;
-      const y = this.floeTop(x) - 6 - Math.floor(k / 5) * 8;
-      fg.fillStyle(0xb8a878);
-      fg.fillEllipse(x, y, 24, 9);
-      fg.fillStyle(0x8a7a50);
-      fg.fillTriangle(x + 11, y, x + 18, y - 5, x + 18, y + 5);
+    // Placa de hielo con sus agujeros (por delante del oso: tapa lo que queda dentro del hielo)
+    const ig = this.iceG;
+    ig.clear();
+    const x0 = GATE_X + 120;
+    const edges: number[] = [x0];
+    for (const h of this.holes) edges.push(h.x - HOLE_W / 2, h.x + HOLE_W / 2);
+    edges.push(WW - 30);
+    for (let k = 0; k < edges.length; k += 2) {
+      const a = edges[k];
+      const b = edges[k + 1];
+      ig.fillStyle(0x9fcbe2, 0.96);
+      ig.fillRect(a, ICE_TOP, b - a, ICE_BOT - ICE_TOP);
+      ig.fillStyle(0xf4fbff);
+      ig.fillRect(a, ICE_TOP - 6, b - a, 12);
+      ig.fillStyle(0x6c9ab8, 0.8);
+      ig.fillRect(a, ICE_BOT - 12, b - a, 12);
+      ig.lineStyle(1.5, 0xffffff, 0.35);
+      for (let x = a + 30; x < b - 20; x += 70) ig.lineBetween(x, ICE_TOP + 14, x + 18, ICE_BOT - 20);
+      ig.fillStyle(0xdff2fb, 0.9);
+      for (let x = a + 16; x < b - 10; x += 38) ig.fillTriangle(x - 6, ICE_BOT, x + 6, ICE_BOT, x, ICE_BOT + 14 + ((x * 7) % 12));
     }
-    // Superficie del agua (ondas) a ambos lados del témpano
-    fg.lineStyle(3, 0xe8f8ff, 0.7);
-    fg.beginPath();
-    let started = false;
-    for (let x = GATE_X + 120; x <= WW - 30; x += 12) {
-      if (this.underFloe(x)) {
-        started = false;
-        continue;
+    // Agujeros: agua dentro, y escarcha si se están congelando
+    for (const h of this.holes) {
+      const a = h.x - HOLE_W / 2;
+      ig.fillStyle(0x7fc0e0, 0.35);
+      ig.fillRect(a, WATER_LVL, HOLE_W, ICE_BOT - WATER_LVL);
+      ig.lineStyle(2, 0xe8f8ff, 0.8);
+      ig.lineBetween(a, WATER_LVL + Math.sin(t * 3 + h.x) * 2, a + HOLE_W, WATER_LVL + Math.sin(t * 3 + h.x + 1) * 2);
+      if (h.frozen > 0) {
+        ig.fillStyle(0xeaf8ff, 0.3 + h.frozen * 0.65);
+        ig.fillRect(a, ICE_TOP - 6, HOLE_W, (ICE_BOT - ICE_TOP + 6) * Math.min(1, h.frozen * 1.2));
       }
-      const y = WATER_Y + Math.sin(x * 0.03 + t * 2.2) * 3;
-      if (!started) {
-        fg.moveTo(x, y);
-        started = true;
-      } else fg.lineTo(x, y);
     }
-    fg.strokePath();
-    fg.fillStyle(0xbfe8ff, 0.08);
-    fg.fillRect(GATE_X + 120, WATER_Y, WW - GATE_X - 150, 26);
-
     const fx = this.fx;
     fx.clear();
-    // Peces en el aire
-    for (const p of this.thrown) {
-      fx.fillStyle(0xb8a878);
-      fx.fillEllipse(p.x, p.y, 24, 9);
-    }
-    // Aviso del zarpazo desde el hielo
-    if (this.bState === 'paw') {
-      const al = 0.25 + 0.2 * Math.sin(t * 30);
+    // Aviso rojo bajo el agujero cuando va a golpear
+    if (this.bState === 'strikeWind') {
+      const hx = this.holes[this.hole].x;
+      const al = 0.22 + 0.2 * Math.sin(t * 30);
       fx.fillStyle(0xff4d3a, al);
-      fx.fillCircle(this.lockX, this.lockY, 95);
+      fx.fillRect(hx - 62, ICE_BOT, 124, 200);
     }
-    if (this.bState === 'biteWind' || this.bState === 'swipeWind') {
-      const h = this.head();
-      fx.lineStyle(4, 0xff4d3a, 0.5 + 0.4 * Math.sin(t * 30));
-      fx.strokeCircle(h.x, h.y, this.bState === 'swipeWind' ? 70 : 46);
-    }
-    // Ondas de corriente bajando desde el témpano
-    for (const w of this.waves) {
-      if (w.r < 20 || w.life <= 0) continue;
-      const al = Math.min(1, w.life / 0.8) * 0.7;
-      for (const dr of [-14, 0, 14]) {
-        fx.lineStyle(dr === 0 ? 5 : 2, 0xe8f8ff, al * (dr === 0 ? 1 : 0.5));
-        fx.beginPath();
-        fx.arc(w.x, w.y, w.r + dr, 0.15, Math.PI - 0.15, false);
-        fx.strokePath();
-      }
-      // Flechas hacia abajo dentro de la onda
-      for (let a = 0.5; a < Math.PI - 0.4; a += 0.45) {
-        const x = w.x + Math.cos(a) * w.r;
-        const y = w.y + Math.sin(a) * w.r;
-        fx.lineStyle(3, 0xffffff, al * 0.8);
-        fx.lineBetween(x, y - 10, x, y + 10);
-        fx.lineBetween(x - 6, y + 4, x, y + 10);
-        fx.lineBetween(x + 6, y + 4, x, y + 10);
+    // Punto débil: la cabeza bajo el hielo
+    if (this.headExposed() && this.bState !== 'strike' && this.fighting) {
+      const hd = this.headInHole();
+      const pulse = 0.5 + 0.5 * Math.sin(t * 10);
+      fx.lineStyle(3, 0xffe066, 0.6 + 0.4 * pulse);
+      fx.strokeCircle(hd.x, hd.y, 34 + pulse * 6);
+      if (this.bState === 'dazed') {
+        for (let k = 0; k < 3; k++) {
+          const a = t * 4 + (k * Math.PI * 2) / 3;
+          fx.lineStyle(3, 0xffe066, 0.9);
+          fx.strokeCircle(hd.x + Math.cos(a) * 36, hd.y + 40 + Math.sin(a) * 8, 5);
+        }
       }
     }
-    if (this.bState === 'stunned') {
-      fx.lineStyle(3, 0xffe066, 0.8);
-      for (let k = 0; k < 3; k++) {
-        const a = t * 4 + (k * Math.PI * 2) / 3;
-        fx.strokeCircle(this.bx + Math.cos(a) * 40, this.by - BEAR_H * 0.6 + Math.sin(a) * 10, 6);
-      }
+    for (const d of this.decoys) this.drawSeal(fx, d.x, d.y, 0.9);
+    for (const c of this.chunks) {
+      fx.fillStyle(0xeaf8ff);
+      fx.fillTriangle(c.x - 12, c.y - 10, c.x + 12, c.y - 10, c.x, c.y + 14);
     }
-    // Ancla y cuerda
-    if (this.harpoon || this.rope) {
-      const hx = this.harpoon ? this.harpoon.x : this.rope!.x;
-      const hy = this.harpoon ? this.harpoon.y : this.rope!.y;
-      fx.lineStyle(2.5, 0xd8c8a0, 0.9);
-      fx.lineBetween(this.px, this.py, hx, hy);
-      fx.fillStyle(0x5a6a78);
-      fx.fillCircle(hx, hy, 6);
+    for (const s of this.shots) {
+      fx.lineStyle(3, 0xd0d6dc, 1);
+      fx.lineBetween(s.x, s.y, s.x - s.vx * 0.03, s.y - s.vy * 0.03);
     }
-    for (const b of this.blastsList) {
+    for (const b of this.blasts) {
       b.life -= dt;
-      fx.lineStyle(3, b.color, Math.max(0, b.life / 0.3));
-      fx.strokeCircle(b.x, b.y, b.r * (1.3 - b.life / 0.3 * 0.3));
+      fx.lineStyle(3, b.color, Math.max(0, b.life / 0.4));
+      fx.strokeCircle(b.x, b.y, b.r * (1.3 - (b.life / 0.4) * 0.3));
     }
-    this.blastsList = this.blastsList.filter((b) => b.life > 0);
+    this.blasts = this.blasts.filter((b) => b.life > 0);
     {
       const c = controls();
       const on = !!(this.joyPtr && this.joyPtr.isDown);
@@ -1349,12 +1168,27 @@ export class PolarArenaScene extends Phaser.Scene {
       x: this.px, y: this.py, angle: this.facing, kick: this.kick, kickAmp: 0.5, weapon: this.hasWeapon ? 'speargun' : 'knife', ammo: 1,
       aim: this.facing, slash: 0, flash: this.flash, boost: 0, dt,
     });
-    const tilt = this.onIce() ? 0 : Phaser.Math.Clamp(-this.bvy / 400, -0.5, 0.5) * this.face;
     this.bear.update({
-      x: this.bx, y: this.by, face: this.face, tilt, swim: t * (this.onIce() ? 0 : 4), mouth: this.mouth, swipe: this.swipe,
-      stand: this.stand, eat: this.eat, flash: this.bFlash, dead: this.dead,
+      x: this.bx, y: this.by, face: this.face, tilt: this.tilt, swim: this.inWater() ? t * 4 : this.walkAnim, mouth: this.mouth, swipe: this.swipe,
+      stand: this.stand, eat: this.eat, flash: this.bFlash, dead: this.dead, walk: this.bState === 'walk' ? 1 : 0,
     }, dt);
     this.drawHud();
+  }
+
+  /** Señuelo de foca hinchable. */
+  private drawSeal(g: Phaser.GameObjects.Graphics, x: number, y: number, s: number): void {
+    const bob = Math.sin(this.t * 3 + x) * 2;
+    g.fillStyle(0x7a828c);
+    g.fillEllipse(x, y + bob, 46 * s, 20 * s);
+    g.fillStyle(0xb8c0c8);
+    g.fillEllipse(x + 2 * s, y + 4 * s + bob, 36 * s, 9 * s);
+    g.fillStyle(0x7a828c);
+    g.fillCircle(x + 22 * s, y - 3 * s + bob, 10 * s);
+    g.fillTriangle(x - 22 * s, y + bob, x - 32 * s, y - 7 * s + bob, x - 32 * s, y + 7 * s + bob);
+    g.fillStyle(0x111111);
+    g.fillCircle(x + 26 * s, y - 5 * s + bob, 2 * s);
+    g.fillStyle(0xff6b3a);
+    g.fillRect(x - 4 * s, y - 10 * s + bob, 8 * s, 4 * s);
   }
 
   private drawHud(): void {
@@ -1366,7 +1200,7 @@ export class PolarArenaScene extends Phaser.Scene {
     const w = GAME_W - 104;
     h.fillStyle(0x0b2540, 0.95);
     h.fillRoundedRect(64, 30, w, 14, 7);
-    const low = frac <= 0.25;
+    const low = frac <= 0.3;
     h.fillStyle(frac > 0.5 ? 0x5ce1ff : !low ? 0xffc531 : 0xff4d4d, low ? 0.6 + 0.4 * Math.sin(this.t * 12) : 1);
     if (frac > 0) h.fillRoundedRect(64, 30, Math.max(14, w * frac), 14, 7);
     h.fillStyle(0xbff6ff);
@@ -1376,31 +1210,32 @@ export class PolarArenaScene extends Phaser.Scene {
     h.fillStyle(0x021a33, 0.5);
     h.fillCircle(PAUSE.x, PAUSE.y, 24);
     if (!this.fighting) return;
-    // Vida (3 tramos) y escudo
     const bw = GAME_W - 140;
     const bx = (GAME_W - bw) / 2;
     const segW = (bw - 8) / 3;
     for (let s = 0; s < 3; s++) {
       const x = bx + s * (segW + 4);
       h.fillStyle(0x000000, 0.45);
-      h.fillRoundedRect(x, 88, segW, 12, 6);
-      const hpIn = Phaser.Math.Clamp(this.hp - (2 - s) * 8, 0, 8);
+      h.fillRoundedRect(x, 90, segW, 12, 6);
+      const hpIn = Phaser.Math.Clamp(this.hp - (2 - s) * 6, 0, 6);
       if (hpIn > 0) {
         h.fillStyle(0xff7a2f);
-        h.fillRoundedRect(x, 88, (segW * hpIn) / 8, 12, 6);
+        h.fillRoundedRect(x, 90, (segW * hpIn) / 6, 12, 6);
       }
     }
-    const pw = (bw - 5 * 4) / MAX_SHIELD;
-    for (let k = 0; k < MAX_SHIELD; k++) {
-      h.fillStyle(k < this.shield ? 0x7fd0ff : 0x000000, k < this.shield ? 1 : 0.35);
-      h.fillRoundedRect(bx + k * (pw + 4), 106, pw, 8, 4);
-    }
     if (this.hasWeapon) {
-      const ready = this.harpoonCd <= 0 && !this.harpoon;
-      h.fillStyle(0x0ea5e9, ready ? 1 : 0.5);
+      const ready = this.decoyN > 0;
+      h.fillStyle(0x0ea5e9, ready ? 1 : 0.45);
       h.fillCircle(BTN.x, BTN.y, BTN.r);
+      if (this.decoyN < DECOY_MAX) {
+        h.fillStyle(0x000000, 0.35);
+        h.slice(BTN.x, BTN.y, BTN.r, -Math.PI / 2, -Math.PI / 2 + (1 - this.decoyT / DECOY_RECHARGE) * Math.PI * 2, false);
+        h.fillPath();
+      }
       h.lineStyle(4, 0xffffff, 0.8);
       h.strokeCircle(BTN.x, BTN.y, BTN.r);
+      this.btnCount.setText(`${this.decoyN}`);
+      this.btnIcon.setAlpha(ready ? 1 : 0.5);
     }
   }
 
@@ -1422,7 +1257,7 @@ export class PolarArenaScene extends Phaser.Scene {
     this.cameras.main.shake(600, 0.014);
     const title = lt(this, GAME_W / 2, GAME_H * 0.42, '👑 ¡NANUK\nDERROTADO!', 40, '#ffe066', 900).setDepth(120).setScale(0.3).setScrollFactor(0);
     this.tweens.add({ targets: title, scale: 1, duration: 500, ease: 'Back.Out' });
-    const p = this.add.particles(this.bx, this.by, 'coin', { speed: { min: 150, max: 380 }, angle: { min: 200, max: 340 }, gravityY: 500, scale: { start: 1, end: 0.4 }, lifespan: 1400, emitting: false }).setDepth(110);
+    const p = this.add.particles(this.px, this.py - 80, 'coin', { speed: { min: 150, max: 380 }, angle: { min: 200, max: 340 }, gravityY: 500, scale: { start: 1, end: 0.4 }, lifespan: 1400, emitting: false }).setDepth(110);
     p.explode(50);
     const meta = getMeta();
     meta.killTotal++;
@@ -1473,7 +1308,7 @@ export class PolarArenaScene extends Phaser.Scene {
     const layer = modal(this, GAME_W - 80, 380, GRAD.night, 0x7dd3fc, 190);
     const y0 = (GAME_H - 380) / 2;
     layer.add(label(this, GAME_W / 2, y0 + 60, 'PAUSA', 32, '#ffffff', 900).setLetterSpacing(2));
-    layer.add(label(this, GAME_W / 2, y0 + 94, '👑 Cueva de Nanuk', 14, '#cbd5e1', 800));
+    layer.add(label(this, GAME_W / 2, y0 + 94, '👑 Agujeros de Nanuk', 14, '#cbd5e1', 800));
     const resume = () => {
       this.tweens.resumeAll();
       this.time.paused = false;

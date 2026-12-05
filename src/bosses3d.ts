@@ -663,6 +663,7 @@ export interface BearPose {
   eat: number; // 0–1, cabeza agachada comiendo
   flash: number;
   dead: number;
+  walk?: number; // 0–1, andando sobre el hielo
 }
 
 /** Cuerpo de una pieza, de la grupa al hocico, a partir de perfiles (centro, alto y ancho a lo largo del eje). */
@@ -827,13 +828,15 @@ export class PolarBearModel {
     const target = p.face >= 0 ? 0 : Math.PI;
     this.faceA += (target - this.faceA) * Math.min(1, dt * 6);
     // Al comer agacha el morro; nadando, cabecea con el braceo
-    const pitch = p.tilt * (1 - p.stand) - p.eat * 0.22 + Math.sin(p.swim * 2) * 0.03 * (1 - p.stand);
+    const pitch = p.tilt - p.eat * 0.22 + Math.sin(p.swim * 2) * 0.03 * (1 - p.stand);
     this.obj.rotation.set(p.dead * Math.PI * 0.9, -this.faceA + 0.35 * Math.cos(this.faceA), pitch);
     for (const l of this.legs) {
       const ph = p.swim + (l.front ? 0 : Math.PI) + (l.side > 0 ? 0 : Math.PI * 0.5);
       // Nadando, las patas bracean como un perro; de pie, rectas
       const paddle = (Math.sin(ph) * 0.75 + (l.front ? -0.35 : 0.55)) * (1 - p.stand);
-      let rot = paddle + (p.stand > 0.5 ? Math.sin(p.swim) * 0.02 : 0);
+      // Andando: paso alterno de las cuatro patas
+      const step = Math.sin(p.swim * 1.6 + (l.front ? 0 : Math.PI) + (l.side > 0 ? 0 : Math.PI)) * 0.45 * (p.walk ?? 0) * p.stand;
+      let rot = paddle + step;
       if (l.front && l.side > 0) rot = rot * (1 - p.swipe) + p.swipe * (1.9 + Math.sin(p.swipe * Math.PI) * 0.5);
       l.g.rotation.z = rot;
     }

@@ -182,20 +182,21 @@ cartel de **«CUIDADO · PINZAS»**.
   vez en cuando, contrae la campana y se impulsa.
   Su picadura envenena (sigue quitando oxígeno un rato). Los disparos cortan los tentáculos (el trozo cae) y así se
   llega a la campana; vuelven a crecer poco a poco.
-- **Nanuk, el oso polar** (nivel 12, tras la puerta de hielo con el cartel «CUIDADO · OSO POLAR»): una cueva de hielo
-  medio llena de agua. Arriba hay aire (en la superficie se respira) y un témpano flotante donde vive el oso.
-  - Desde el témpano da zarpazos al agua si te acercas a la superficie; luego se tira de un salto a por ti.
-  - En el agua es rápido y alterna **mordiscos** (se lanza con la boca abierta) y **zarpazos** (barre con la pata
-    delantera); en la fase 3 repite mordiscos.
-  - **Salto al témpano:** cuando tiene peces guardados, nada hasta el borde del témpano y salta encima. Al caer, el
-    hielo se hunde y lanza **ondas de corriente** hacia abajo (anillos con flechas): si te pillan, te empujan hasta el
-    fondo. Justo después se pone a comer: cada pez le da escudo y vida. Si esquivaste las ondas, estás cerca para
-    tirarlo con el ancla antes de que acabe; si no, te habrán mandado demasiado lejos.
-  - Caza los peces de la cueva (tú no puedes cogerlos) y los lanza a su témpano. El **escudo** (empieza lleno) absorbe
-    tus golpes antes que la vida, que es mucha.
-  - **Arma: arpón-ancla** (⚓). Hace daño y, si se clava en algo que flota, tira de ello con fuerza.
-    Clavado en el témpano, lo inclina: los peces vuelven al agua y, si Nanuk está encima, cae aturdido, y mientras
-    está aturdido los golpes le quitan vida directamente.
+- **Nanuk, el oso polar** (nivel 12, tras la puerta de hielo con el cartel «CUIDADO · OSO POLAR»): caza en los
+  **agujeros de respiración**, como los osos de verdad.
+  - **Sala:** bajo una placa de hielo gruesa con cinco agujeros; solo entra luz (y solo hay aire) por ellos. El agua
+    está helada: la botella dura menos que en otras salas, así que hay que ir a respirar.
+  - **El oso** camina por encima del hielo (siempre a la vista), se aposta junto al agujero más cercano a ti y espera
+    agazapado. Si te acercas, se alza, caen trocitos de hielo y una franja roja marca el agujero: mete la zarpa y la
+    cabeza de golpe.
+  - **Momento de atacar:** tras el golpe se queda un momento con la cabeza metida bajo el hielo, buscándote (círculo
+    amarillo). Solo entonces le hace daño el arpón. Si te pegas demasiado, muerde. Bajo el agua, su grasa le protege.
+  - **Arma: señuelo de foca** (🦭, dos cargas que se recargan). Flota hasta el agujero más cercano; el oso va a por
+    él, lo revienta y se queda **aturdido** con la cabeza dentro mucho más tiempo (y recibe más daño).
+  - **Fase 2:** si te alejas de los agujeros o pasa un rato, se tira al agua a perseguirte (mordiscos y zarpazos) y
+    luego vuelve a salir por un agujero.
+  - **Fase 3:** más rápido, avisa menos, a veces amaga en un agujero y corre a otro, sus golpes sueltan trozos de
+    hielo y **dos agujeros se congelan** (menos sitios para respirar).
 
 ### Peligros y enemigos especiales
 - **Remolinos:** arrastran en espiral hacia el centro; hay que nadar con fuerza para salir.
