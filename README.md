@@ -177,8 +177,9 @@ cartel de **«CUIDADO · PINZAS»**.
   sueltas). Si se estrella, el colmillo se queda clavado unos segundos y recibe el doble de daño.
 - **Melena, la medusa melena de león** (nivel 8): modelo propio basado en el animal real: campana enorme de ocho
   lóbulos (granate en el centro, ámbar en el borde), una cortina de brazos orales con volantes y ocho racimos de
-  tentáculos finísimos y larguísimos, con física: cuelgan y se arrastran detrás cuando se mueve. Deriva intentando
-  quedarse encima de ti para que su cortina te caiga encima y, de vez en cuando, contrae la campana y se impulsa.
+  tentáculos finísimos y larguísimos, con física: cuelgan, se arrastran detrás cuando se mueve y **te buscan** si estás
+  a su alcance (si te pegas a la campana, se cierran todos sobre ti). Deriva intentando quedarse encima de ti y, de
+  vez en cuando, contrae la campana y se impulsa.
   Su picadura envenena (sigue quitando oxígeno un rato). Los disparos cortan los tentáculos (el trozo cae) y así se
   llega a la campana; vuelven a crecer poco a poco.
 - **Nanuk, el oso polar** (nivel 12, tras la puerta de hielo con el cartel «CUIDADO · OSO POLAR»): una cueva de hielo
@@ -187,10 +188,10 @@ cartel de **«CUIDADO · PINZAS»**.
   - En el agua es rápido y alterna **mordiscos** (se lanza con la boca abierta) y **zarpazos** (barre con la pata
     delantera); en la fase 3 repite mordiscos.
   - **Torbellino:** nada en círculos a tu alrededor cada vez más deprisa; el remolino te arrastra en espiral hacia el
-    fondo (lejos del aire) y al acabar se lanza a morder. También lo usa si te quedas respirando en la superficie.
-  - Caza los peces de la cueva (tú no puedes cogerlos) y los lanza a su témpano. Al perder vida o cada cierto tiempo,
-    sube a comérselos (también cuando se queda sin escudo): cada pez le recarga un punto de **escudo** (empieza lleno),
-    que absorbe tus golpes antes que la vida.
+    fondo (lejos del aire). Nada más acabar sube corriendo a su témpano a comerse los peces: cada uno le da escudo y
+    vida. Si te atrapó, no llegarás a tiempo de impedirlo; si lo esquivaste, puedes tirarlo con el ancla.
+  - Caza los peces de la cueva (tú no puedes cogerlos) y los lanza a su témpano. El **escudo** (empieza lleno) absorbe
+    tus golpes antes que la vida, que es mucha.
   - **Arma: arpón-ancla** (⚓). Hace daño y, si se clava en algo que flota, tira de ello con fuerza.
     Clavado en el témpano, lo inclina: los peces vuelven al agua y, si Nanuk está encima, cae aturdido, y mientras
     está aturdido los golpes le quitan vida directamente.

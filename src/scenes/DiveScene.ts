@@ -2675,7 +2675,7 @@ export class DiveScene extends Phaser.Scene {
       const t = tents[i];
       if (t.regrowT > 0) t.regrowT -= dt;
       else if (t.active < TENT_N) {
-        t.regrowT = 1.1;
+        t.regrowT = 0.55;
         const last = t.nodes[t.active - 1];
         t.nodes[t.active] = { x: last.x, y: last.y + 2, ox: last.x, oy: last.y + 2 };
         t.active++;
@@ -2685,6 +2685,11 @@ export class DiveScene extends Phaser.Scene {
       n0.y = e.y + R * 0.12;
       n0.ox = n0.x;
       n0.oy = n0.y;
+      // Los tentáculos te buscan: se tienden hacia ti si estás a su alcance (y se cierran si te pegas a la campana)
+      const dRoot = Math.hypot(this.px - n0.x, this.py - n0.y);
+      const reach = t.seg * t.active * 1.15;
+      const close = Math.hypot(this.px - e.x, this.py - e.y) < R * 2.6;
+      const seek = dRoot < reach ? (e.state === 'lash' || close ? 260 : 120) : 0;
       for (let k = 1; k < t.active; k++) {
         const q = t.nodes[k];
         const vx = (q.x - q.ox) * 0.9;
@@ -2693,6 +2698,14 @@ export class DiveScene extends Phaser.Scene {
         q.oy = q.y;
         q.x += vx + Math.sin(this.time0 * 1.3 + k * 0.45 + i * 1.1) * 0.35;
         q.y += vy + 140 * dt * dt;
+        if (seek > 0 && k > 2) {
+          const ddx = this.px - q.x;
+          const ddy = this.py - q.y;
+          const dl = Math.hypot(ddx, ddy) || 1;
+          const f = seek * dt * dt * 8 * (k / TENT_N);
+          q.x += (ddx / dl) * f;
+          q.y += (ddy / dl) * f;
+        }
       }
       for (let k = 1; k < t.active; k++) {
         const a = t.nodes[k - 1];
@@ -2777,7 +2790,7 @@ export class DiveScene extends Phaser.Scene {
     // El trozo cortado se suelta y cae
     this.debris.push({ pts: t.nodes.slice(k, t.active).map((q) => ({ x: q.x, y: q.y })), life: 2.2 });
     t.active = k;
-    t.regrowT = 6;
+    t.regrowT = 3.5;
     const p = t.nodes[k];
     this.bubbles.explode(6, p.x, p.y);
     // La medusa se encoge un poco por el corte
