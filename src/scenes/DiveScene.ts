@@ -273,6 +273,7 @@ export class DiveScene extends Phaser.Scene {
   private boostV = 0;
   private boostDir = Math.PI / 2;
   private tiles = new Map<string, { img: Phaser.GameObjects.Image; key: string; used: number; ready: boolean; tile: string }>();
+  private workerSeen = 0;
   private pendingTiles = new Map<number, { img: Phaser.GameObjects.Image; key: string; used: number; ready: boolean; tile: string }>();
   private tileReq = 0;
   private worker: Worker | null = null;
@@ -562,6 +563,9 @@ export class DiveScene extends Phaser.Scene {
     try {
       this.worker = new Worker(new URL('../rockWorker.ts', import.meta.url), { type: 'module' });
       this.worker.onmessage = (ev) => this.onTileReady(ev.data);
+      // Si el navegador o la página no dejan cargar el worker, la roca se pinta aquí mismo
+      this.worker.onerror = () => this.dropWorker();
+      this.worker.onmessageerror = () => this.dropWorker();
       this.worker.postMessage({ type: 'init', src: this.cave.rockSource() });
     } catch {
       this.worker = null;
@@ -4485,6 +4489,8 @@ export class DiveScene extends Phaser.Scene {
     const ty1 = clamp(Math.floor((top + GAME_H + 600) / TH), 0, maxTy);
     const now = this.time0;
     const MAX_TILES = 14;
+    // Si el worker no contesta en un rato (bloqueado, sin cargar...), se deja de usar
+    if (this.worker && this.pendingTiles.size > 0 && performance.now() - this.workerSeen > 2500) this.dropWorker();
     let syncBudget = this.tiles.size === 0 ? 8 : 1;
     // Primero las visibles, luego las de alrededor
     const order: [number, number][] = [];
@@ -4523,6 +4529,7 @@ export class DiveScene extends Phaser.Scene {
       const sc = this.rockScale;
       if (this.worker) {
         const id = ++this.tileReq;
+        if (this.pendingTiles.size === 0) this.workerSeen = performance.now();
         this.pendingTiles.set(id, entry);
         this.worker.postMessage({ type: 'tile', id, x0, y0, w: TW / sc, h: TH / sc, scale: sc });
       } else {
@@ -4533,7 +4540,20 @@ export class DiveScene extends Phaser.Scene {
     }
   }
 
+  /** Sin worker: las baldosas que esperaba se vuelven a pedir y se pintan en el hilo principal. */
+  private dropWorker(): void {
+    if (!this.worker) return;
+    this.worker.terminate();
+    this.worker = null;
+    for (const e of this.pendingTiles.values()) {
+      if (this.tiles.get(e.tile) === e) this.tiles.delete(e.tile);
+      e.img.setVisible(false);
+    }
+    this.pendingTiles.clear();
+  }
+
   private onTileReady(msg: { id: number; buf: Uint8ClampedArray }): void {
+    this.workerSeen = performance.now();
     const entry = this.pendingTiles.get(msg.id);
     this.pendingTiles.delete(msg.id);
     if (!entry || this.tiles.get(entry.tile) !== entry) return; // se reutilizó mientras tanto
