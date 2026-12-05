@@ -111,10 +111,15 @@ class Facing {
 // ================================================================ camarón mantis
 
 /**
- * Camarón mantis pavo real (Odontodactylus scyllarus): cuerpo largo y algo aplanado de una pieza, verde con el
- * caparazón moteado, ojos trinoculares en pedúnculo, escamas antenales naranjas, patas rojas, abanico de cola con
- * manchas azules y rojas, y los mazos (apéndices raptores) plegados bajo la cabeza como una navaja.
- * mouth: carga (los mazos se recogen). extend: golpe (salen disparados hacia delante).
+ * Camarón mantis pavo real (Odontodactylus scyllarus), visto de lado:
+ * - cuerpo largo, casi de la misma altura de punta a punta y algo aplanado, con la cabeza un poco levantada;
+ * - seis segmentos del abdomen y tres del tórax bien marcados, con el reborde naranja en los costados;
+ * - caparazón corto verde oliva con motas oscuras (piel de leopardo) y borde claro;
+ * - cabeza roma con ojos de seta en pedúnculo (con su franja central), placa rostral, escamas antenales ovaladas
+ *   naranjas con borde rojo y anténulas de tres látigos;
+ * - mazos (apéndices raptores) plegados bajo la cabeza en V, con el «codo» abultado delante: es el arma;
+ * - patas marchadoras rojas y finas; abanico de cola ancho con telson espinoso y urópodos azules y naranjas.
+ * mouth: carga (recoge los mazos). extend: golpe (los mazos se despliegan hacia delante).
  */
 export class MantisShrimpModel implements Model3D {
   readonly obj = new THREE.Group();
@@ -130,131 +135,202 @@ export class MantisShrimpModel implements Model3D {
     const L = def.len * 1.3;
     const H = def.h * 1.3;
     this.obj.add(this.body);
-    const GREEN = col(0x2f9a52);
-    const LIME = col(0x8fd04a);
-    const OLIVE = col(0x5e7a2c);
-    const DARK = col(0x1d4a2a);
-    const BELLY = col(0xf0a868);
-    const BLUE = col(0x2a6cf0);
-    // Abdomen de 6 segmentos con borde marcado; caparazón delante (u > 0.62)
-    const base = keyed([[0, 0, 0.14, 0.2], [0.05, 0, 0.28, 0.36], [0.14, 0.01, 0.38, 0.46], [0.4, 0.03, 0.44, 0.5], [0.6, 0.04, 0.45, 0.5], [0.64, 0.04, 0.43, 0.48], [0.8, 0.03, 0.38, 0.42], [0.92, 0.01, 0.28, 0.3], [1, 0, 0.12, 0.14]]);
-    const segOf = (u: number) => (u > 0.06 && u < 0.62 ? (u - 0.06) / 0.56 * 6 : -1);
+    const GREEN = col(0x2f9e4a);
+    const LIME = col(0x86c94a);
+    const OLIVE = col(0x5f8a34);
+    const GROOVE = col(0x14402a);
+    const ORANGE = col(0xf08a2e);
+    const BELLY = col(0xf3b27a);
+    const SPOT = col(0x1e3418);
+    // Eje algo arqueado: la cola un poco abajo y la cabeza un poco arriba
+    const sy = (u: number) => H * (0.32 * u * u - 0.12);
+    const spine = (u: number) => new THREE.Vector2(L * (u - 0.5), sy(u));
+    // Tramos: 6 segmentos de abdomen (0.07–0.55), 3 de tórax (0.55–0.67), caparazón (0.67–0.88), cabeza (0.88–1)
+    const seg = (u: number) => (u < 0.015 ? -1 : u < 0.55 ? (u - 0.015) / 0.089 : u < 0.67 ? 6 + (u - 0.55) / 0.04 : -1);
+    const base = keyed([[0, 0, 0.18, 0.3], [0.03, 0, 0.22, 0.4], [0.07, 0, 0.27, 0.46], [0.15, 0, 0.32, 0.52], [0.35, 0.01, 0.37, 0.57], [0.55, 0.01, 0.38, 0.58], [0.67, 0.02, 0.36, 0.55], [0.7, 0.04, 0.4, 0.56], [0.86, 0.04, 0.38, 0.5], [0.9, 0.02, 0.3, 0.4], [0.97, 0.02, 0.22, 0.3], [1, 0.02, 0.1, 0.16]]);
     const prof = (u: number): [number, number, number] => {
       const [cy, hh, hw] = base(u);
-      const s = segOf(u);
-      const k = s >= 0 ? 0.93 + 0.07 * frac(s) : 1;
-      return [cy, hh * k, hw * k];
+      const s = seg(u);
+      if (s < 0) return [cy, hh, hw];
+      // Cada placa es algo más alta por su borde delantero y hay un surco entre placas
+      const f = s - Math.floor(s);
+      const k = f > 0.9 ? 0.9 : 0.95 + 0.05 * f;
+      return [cy, hh * k, hw * (0.97 + 0.03 * f)];
     };
     const g = loft(L, H, prof, (u, yn, zn) => {
-      if (yn < -0.45) return BELLY.clone().lerp(col(0xffd8a8), sstep(-0.6, -1, yn));
-      const s = segOf(u);
-      let c = GREEN.clone().lerp(LIME, sstep(0.1, -0.4, yn) * 0.7);
-      if (s >= 0 && frac(s) > 0.88) c = DARK.clone().lerp(BLUE, 0.35);
-      if (u >= 0.62) {
-        c = OLIVE.clone().lerp(LIME, sstep(0.2, -0.4, yn) * 0.5);
-        if (noise(u * 8, zn * 3 + yn * 2, 1.7) > 0.35) c = DARK.clone();
+      const side = Math.abs(zn);
+      if (yn < -0.55) return BELLY.clone();
+      const s = seg(u);
+      let c = GREEN.clone().lerp(LIME, sstep(0.2, -0.5, yn) * 0.55);
+      if (s >= 0) {
+        const f = s - Math.floor(s);
+        if (f > 0.86) c = GROOVE.clone();
+        else if (f < 0.12) c.lerp(col(0x2a7ad0), 0.35); // línea azulada tras cada surco
+        // Reborde de las pleuras (costados), naranja
+        if (side > 0.88 && yn < -0.26 && yn > -0.46) c = ORANGE.clone();
+        else if (side > 0.86 && yn < -0.2 && yn > -0.52) c.lerp(col(0xffd060), 0.45);
+      } else if (u >= 0.67 && u < 0.9) {
+        // Caparazón: oliva con motas de leopardo y borde claro
+        c = OLIVE.clone().lerp(LIME, sstep(0.3, -0.4, yn) * 0.45);
+        const n1 = noise(u * 14, zn * 4 + yn * 3, 1.3);
+        if (n1 > 0.42) c = SPOT.clone();
+        else if (n1 > 0.3) c.lerp(SPOT, 0.4);
+        if (side > 0.82 && yn < 0.2) c = col(0xc8e070);
+      } else if (u >= 0.9) {
+        c = OLIVE.clone().lerp(col(0x3aa070), 0.5).lerp(col(0xe8603a), sstep(0.96, 1, u));
+      } else {
+        c = GREEN.clone().multiplyScalar(0.8);
       }
-      if (u > 0.9) c = col(0xe8603a).lerp(col(0xffa040), sstep(0.92, 1, u));
-      if (Math.abs(zn) > 0.92 && yn > -0.3 && u < 0.62) c.lerp(col(0xff8a3a), 0.5); // reborde naranja a los lados
       return c;
-    }, 64, 26);
+    }, 110, 28, spine);
     this.body.add(mesh(g, this.mats));
-    // Ojos: pedúnculo y ojo alargado con su franja central
+    const at = (u: number, up: number, z = 0) => new THREE.Vector3(L * (u - 0.5), sy(u) + up * H, z * H);
+
+    // Placa rostral entre los ojos
+    const rg = new THREE.SphereGeometry(1, 12, 8);
+    rg.scale(L * 0.035, H * 0.04, H * 0.12);
+    const rostral = mesh(rg, this.mats, solid(0x3aa070));
+    rostral.position.copy(at(0.985, 0.18));
+    this.body.add(rostral);
+    // Ojos de seta en pedúnculo, con la franja central
     for (const s of [1, -1]) {
       const eg = new THREE.Group();
-      eg.position.set(L * 0.47, H * 0.18, s * H * 0.09);
-      eg.rotation.z = -0.35;
-      eg.rotation.x = s * -0.25;
-      const st = mesh(new THREE.CylinderGeometry(H * 0.05, H * 0.07, H * 0.32, 8), this.mats, solid(0x2f8a52));
-      st.position.y = H * 0.16;
+      eg.position.copy(at(0.97, 0.16, s * 0.12));
+      eg.rotation.set(s * -0.35, 0, -0.25);
+      const st = mesh(new THREE.CylinderGeometry(H * 0.06, H * 0.08, H * 0.26, 10), this.mats, solid(0x3a9a6a));
+      st.position.y = H * 0.13;
       eg.add(st);
-      const eg2 = new THREE.SphereGeometry(H * 0.13, 14, 12);
-      eg2.scale(1, 1.45, 1);
-      const eye = mesh(eg2, this.mats, (_x, y) => (Math.abs(y) < H * 0.025 ? col(0x14202a) : y > 0 ? col(0x36d0c0) : col(0x1aa0b8)));
-      eye.position.y = H * 0.42;
+      const e = new THREE.SphereGeometry(H * 0.17, 18, 14);
+      e.scale(1.15, 0.85, 1.15);
+      const eye = mesh(e, this.mats, (_x, y) => {
+        const yy = y / (H * 0.17 * 0.85);
+        if (Math.abs(yy) < 0.14) return col(0x24304a); // franja media
+        if (Math.abs(yy) < 0.22) return col(0xd8f0a0);
+        return yy > 0 ? col(0x40c8a0) : col(0x2a98b0);
+      });
+      eye.position.y = H * 0.36;
       eg.add(eye);
+      const pupil = mesh(new THREE.SphereGeometry(H * 0.045, 8, 6), this.mats, solid(0x0a0e14));
+      pupil.position.set(H * 0.12, H * 0.36, s * H * 0.08);
+      eg.add(pupil);
       this.body.add(eg);
       this.eyes.push(eg);
     }
-    // Escamas antenales (paletas naranjas con borde rojo) y anténulas
+    // Escamas antenales: paletas ovaladas, naranjas con borde rojo, abiertas hacia los lados
     for (const s of [1, -1]) {
-      const sg = new THREE.SphereGeometry(1, 12, 8);
-      sg.scale(L * 0.075, H * 0.035, H * 0.14);
-      const sc = mesh(sg, this.mats, (x) => (x > L * 0.05 ? col(0xd8303a) : col(0xff9a3a)));
-      sc.position.set(L * 0.53, H * 0.04, s * H * 0.24);
-      sc.rotation.set(s * 0.5, s * 0.3, 0.15);
+      const sg = new THREE.SphereGeometry(1, 18, 12);
+      sg.scale(L * 0.065, H * 0.12, H * 0.02);
+      sg.translate(L * 0.06, 0, 0);
+      const sc = mesh(sg, this.mats, (x, y) => {
+        const d = Math.hypot((x - L * 0.06) / (L * 0.065), y / (H * 0.12));
+        return d > 0.84 ? col(0xe0303a) : col(0xff9a34).lerp(col(0xffe090), (1 - d) * 0.8);
+      });
+      sc.position.copy(at(0.95, 0.02, s * 0.32));
+      sc.rotation.set(0, s * -0.5, 0.3);
       this.body.add(sc);
-      for (const k of [0, 1]) {
-        const al = L * (0.32 + k * 0.08);
-        const ag = new THREE.CylinderGeometry(H * 0.012, H * 0.03, al, 5);
+    }
+    // Anténulas: tres látigos por lado, con bandas
+    for (const s of [1, -1]) {
+      for (let k = 0; k < 3; k++) {
+        const al = L * (0.2 + k * 0.05);
+        const ag = new THREE.CylinderGeometry(H * 0.012, H * 0.028, al, 5);
         ag.translate(0, al / 2, 0);
-        const an = mesh(ag, this.mats, (_x, y) => (Math.floor(y / (H * 0.12)) % 2 ? col(0xffd060) : col(0xe86030)));
-        an.position.set(L * 0.5, H * 0.1, s * H * (0.06 + k * 0.06));
-        an.rotation.set(s * (0.25 + k * 0.2), 0, -1.05 + k * 0.25);
+        const an = mesh(ag, this.mats, (_x, y) => (Math.floor(y / (H * 0.07)) % 2 ? col(0xfff0d0) : col(0xe0402a)));
+        an.position.copy(at(0.99, 0.1, s * 0.06));
+        an.rotation.set(s * (0.15 + k * 0.18), 0, -0.95 + k * 0.18);
         this.body.add(an);
       }
     }
-    // Mazos: mero (grueso, rojo con motas blancas) + antebrazo con el mazo (bola), plegados como una navaja
+    // Mazos: mero grueso hacia delante y abajo, «codo» abultado (talón del dáctilo) y propodio doblado hacia atrás
     for (const s of [1, -1]) {
       const merus = new THREE.Group();
-      merus.position.set(L * 0.38, -H * 0.3, s * H * 0.28);
-      const mg = new THREE.SphereGeometry(1, 14, 10);
-      mg.scale(L * 0.12, H * 0.11, H * 0.1);
-      mg.translate(L * 0.12, 0, 0);
-      merus.add(mesh(mg, this.mats, (x, y, z) => (noise(x * 0.3, y * 0.3 + z * 0.2) > 0.55 ? col(0xfff2e0) : col(0xd8344a).lerp(col(0xff7a5a), sstep(0, H * 0.1, y)))));
+      merus.position.copy(at(0.84, -0.3, s * 0.3));
+      const mg = new THREE.SphereGeometry(1, 16, 12);
+      mg.scale(L * 0.1, H * 0.15, H * 0.12);
+      mg.translate(L * 0.1, 0, 0);
+      merus.add(mesh(mg, this.mats, (x, y, z) => {
+        if (noise(x * 0.35, y * 0.35 + z * 0.3, 1.1) > 0.5) return col(0xfff0e6);
+        return col(0xd8405a).lerp(col(0xff8a6a), sstep(-H * 0.05, H * 0.12, y));
+      }));
       const fore = new THREE.Group();
-      fore.position.x = L * 0.23;
-      const fg = new THREE.CylinderGeometry(H * 0.06, H * 0.08, L * 0.14, 8);
-      fg.rotateZ(-Math.PI / 2);
-      fg.translate(L * 0.07, 0, 0);
-      fore.add(mesh(fg, this.mats, solid(0xe84a5a)));
-      const cg = new THREE.SphereGeometry(H * 0.13, 14, 12);
-      cg.scale(1.35, 1, 0.9);
-      const club = mesh(cg, this.mats, (x) => (x > H * 0.08 ? col(0xfff4e8) : col(0xc8203a)));
-      club.position.x = L * 0.16;
-      fore.add(club);
+      fore.position.x = L * 0.19;
+      // Codo: el mazo
+      const kg = new THREE.SphereGeometry(H * 0.14, 18, 14);
+      kg.scale(1.1, 1, 0.95);
+      fore.add(mesh(kg, this.mats, (x, y) => (x > H * 0.09 ? col(0xe8303a) : y > H * 0.06 ? col(0xfff2ea) : col(0xffc8c0))));
+      // Propodio pálido con su fila de espinas, plegado hacia atrás
+      const pg = new THREE.SphereGeometry(1, 14, 10);
+      pg.scale(L * 0.09, H * 0.08, H * 0.08);
+      pg.translate(L * 0.09, 0, 0);
+      fore.add(mesh(pg, this.mats, (x) => (Math.sin(x * 0.9) > 0.7 ? col(0xe8506a) : col(0xffd8d0))));
       merus.add(fore);
       this.body.add(merus);
       this.clubs.push({ merus, fore });
     }
-    // Patas marchadoras (rojas, finas) bajo el tórax
+    // Patas marchadoras: tres pares finos, rojos con bandas, dobladas
     for (let k = 0; k < 3; k++) {
       for (const s of [1, -1]) {
         const lg = new THREE.Group();
-        lg.position.set(L * (0.22 - k * 0.055), -H * 0.32, s * H * 0.32);
-        const a = mesh(new THREE.CylinderGeometry(H * 0.025, H * 0.035, H * 0.4, 5), this.mats, solid(0xd83a3a));
-        a.position.y = -H * 0.18;
-        a.rotation.z = 0.25;
-        lg.add(a);
-        lg.rotation.x = s * 0.35;
+        lg.position.copy(at(0.6 + k * 0.035, -0.3, s * 0.4));
+        const up = mesh(new THREE.CylinderGeometry(H * 0.022, H * 0.03, H * 0.22, 6), this.mats, (_x, y) => (Math.abs(y) < H * 0.03 ? col(0xfff0d0) : col(0xd8302e)));
+        up.position.set(-H * 0.03, -H * 0.1, 0);
+        up.rotation.z = -0.35;
+        lg.add(up);
+        const lo = mesh(new THREE.CylinderGeometry(H * 0.014, H * 0.022, H * 0.2, 6), this.mats, solid(0xe8503a));
+        lo.position.set(-H * 0.02, -H * 0.27, 0);
+        lo.rotation.z = 0.4;
+        lg.add(lo);
+        lg.rotation.x = s * 0.25;
         this.body.add(lg);
         this.legs.push(lg);
       }
     }
-    // Pleópodos (paletas nadadoras) bajo el abdomen
+    // Pleópodos: paletas planas bajo el abdomen (se ve el fleco)
     for (let k = 0; k < 5; k++) {
-      const pg = new THREE.SphereGeometry(1, 8, 6);
-      pg.scale(L * 0.035, H * 0.12, H * 0.02);
-      pg.translate(0, -H * 0.1, 0);
-      const pl = mesh(pg, this.mats, solid(0xf08a50));
-      pl.position.set(L * (0.06 - k * 0.085), -H * 0.3, 0);
+      const pg = new THREE.SphereGeometry(1, 10, 6);
+      pg.scale(L * 0.03, H * 0.06, H * 0.32);
+      pg.translate(0, -H * 0.03, 0);
+      const pl = mesh(pg, this.mats, (_x, y) => (y < -H * 0.06 ? col(0xe8702e) : col(0xd8904a)));
+      pl.position.copy(at(0.47 - k * 0.085, -0.27));
       this.body.add(pl);
       this.pleo.push(pl);
     }
-    // Abanico de la cola: telson verde con quillas y urópodos con manchas azules y rojas
-    this.fan.position.set(-L * 0.47, H * 0.01, 0);
-    const tg = new THREE.SphereGeometry(1, 14, 8);
-    tg.scale(L * 0.11, H * 0.07, H * 0.3);
-    tg.translate(-L * 0.06, 0, 0);
-    this.fan.add(mesh(tg, this.mats, (x, _y, z) => (Math.abs(Math.sin(z * 0.6)) < 0.2 ? col(0xffc040) : x < -L * 0.11 ? col(0x1d4a2a) : col(0x3aa858))));
+    // Abanico de la cola, algo inclinado para que se vea desde el lado
+    this.fan.position.copy(at(0.035, 0));
+    this.fan.rotation.x = 0.75;
+    const tShape = new THREE.Shape();
+    tShape.moveTo(0, -H * 0.3);
+    tShape.lineTo(-L * 0.1, -H * 0.3);
+    for (let k = 0; k <= 6; k++) {
+      // Borde trasero con espinas
+      const zz = -H * 0.3 + (k / 6) * H * 0.6;
+      tShape.lineTo(-L * 0.14 - (k % 2 ? L * 0.03 : 0), zz);
+    }
+    tShape.lineTo(-L * 0.1, H * 0.3);
+    tShape.lineTo(0, H * 0.3);
+    tShape.lineTo(0, -H * 0.3);
+    const tg = new THREE.ShapeGeometry(tShape);
+    const telson = mesh(tg, this.mats, (x, y) => {
+      if (Math.abs(y) < H * 0.05) return col(0x1e5a32); // quilla
+      if (x < -L * 0.12) return col(0xffc040);
+      return col(0x3aa858).lerp(col(0x90d050), Math.abs(y) / (H * 0.3) * 0.5);
+    }, THREE.DoubleSide);
+    telson.rotation.x = -Math.PI / 2;
+    this.fan.add(telson);
+    const uShape = new THREE.Shape();
+    uShape.ellipse(0, 0, L * 0.1, H * 0.13, 0, Math.PI * 2, false, 0);
     for (const s of [1, -1]) {
       for (const k of [0, 1]) {
-        const ug = new THREE.SphereGeometry(1, 12, 8);
-        ug.scale(L * 0.11, H * 0.05, H * 0.2);
-        ug.translate(-L * 0.06, 0, 0);
-        const u = mesh(ug, this.mats, (x) => (x < -L * 0.1 ? col(0xe83a2a) : x < -L * 0.04 ? BLUE.clone() : col(0xffb040)));
-        u.position.set(0, 0, s * H * (0.16 + k * 0.12));
-        u.rotation.set(s * (0.3 + k * 0.25), s * (0.35 + k * 0.3), (k ? -1 : 1) * 0.35);
+        const ug = new THREE.ShapeGeometry(uShape, 16);
+        ug.translate(-L * 0.09, 0, 0);
+        const u = mesh(ug, this.mats, (x) => {
+          const t = -x / (L * 0.19);
+          if (t > 0.78) return col(0xe8302a);
+          if (t > 0.42) return k ? col(0x3a5ae8) : col(0x6a40c8);
+          return col(0xffb030);
+        }, THREE.DoubleSide);
+        u.rotation.set(-Math.PI / 2, 0, s * (0.45 + k * 0.4));
+        u.position.set(-L * 0.01, -H * 0.02 * k, s * H * 0.15);
         this.fan.add(u);
       }
     }
@@ -266,14 +342,14 @@ export class MantisShrimpModel implements Model3D {
     const charge = p.mouth;
     const punch = p.extend;
     for (const c of this.clubs) {
-      // Plegado: mero hacia delante y abajo, antebrazo doblado hacia atrás bajo él
-      c.merus.rotation.z = punch > 0 ? -0.15 + punch * 0.25 : -0.55 + charge * 0.25;
-      c.fore.rotation.z = punch > 0 ? -2.9 * (1 - punch) : -2.75 - charge * 0.2;
+      // Plegado en V: mero hacia delante y abajo, propodio doblado hacia atrás bajo él
+      c.merus.rotation.z = punch > 0 ? -0.1 + punch * 0.2 : -0.6 + charge * 0.2;
+      c.fore.rotation.z = punch > 0 ? Math.PI * 0.85 * (1 - punch) : Math.PI * 0.88 + charge * 0.1;
     }
-    this.pleo.forEach((q, i) => (q.rotation.z = Math.sin(p.phase * 6 - i * 0.9) * 0.5));
-    this.legs.forEach((l, i) => (l.rotation.z = Math.sin(p.phase * 2.5 + i) * 0.15));
-    this.eyes.forEach((e, i) => (e.rotation.y = Math.sin(p.phase * 0.6 + i * 2.1) * 0.5));
-    this.fan.rotation.z = Math.sin(p.phase * 1.4) * 0.15;
+    this.pleo.forEach((q, i) => (q.rotation.z = Math.sin(p.phase * 6 - i * 0.9) * 0.45));
+    this.legs.forEach((l, i) => (l.rotation.z = Math.sin(p.phase * 2.5 + i) * 0.12));
+    this.eyes.forEach((e, i) => (e.rotation.y = Math.sin(p.phase * 0.6 + i * 2.1) * 0.4));
+    this.fan.rotation.z = Math.sin(p.phase * 1.4) * 0.1;
     setFx(this.mats, p.flash, p.freeze);
   }
   dispose(): void {

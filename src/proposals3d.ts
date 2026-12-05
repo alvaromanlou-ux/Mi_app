@@ -147,7 +147,7 @@ export class MantisShrimpModel implements Model3D {
     const spine = (u: number) => new THREE.Vector2(L * (u - 0.5), sy(u));
     // Tramos: 6 segmentos de abdomen (0.07–0.55), 3 de tórax (0.55–0.67), caparazón (0.67–0.88), cabeza (0.88–1)
     const seg = (u: number) => (u < 0.015 ? -1 : u < 0.55 ? (u - 0.015) / 0.089 : u < 0.67 ? 6 + (u - 0.55) / 0.04 : -1);
-    const base = keyed([[0, 0, 0.18, 0.3], [0.03, 0, 0.22, 0.4], [0.07, 0, 0.27, 0.46], [0.15, 0, 0.32, 0.52], [0.35, 0.01, 0.37, 0.57], [0.55, 0.01, 0.38, 0.58], [0.67, 0.02, 0.36, 0.55], [0.7, 0.04, 0.4, 0.56], [0.86, 0.04, 0.38, 0.5], [0.9, 0.02, 0.3, 0.4], [0.97, 0.02, 0.22, 0.3], [1, 0.02, 0.1, 0.16]]);
+    const base = keyed([[0, 0, 0.14, 0.26], [0.03, 0, 0.18, 0.34], [0.08, 0, 0.23, 0.4], [0.18, 0, 0.28, 0.46], [0.36, 0.01, 0.34, 0.54], [0.55, 0.01, 0.38, 0.58], [0.67, 0.02, 0.36, 0.55], [0.7, 0.04, 0.4, 0.56], [0.86, 0.04, 0.38, 0.5], [0.9, 0.02, 0.3, 0.4], [0.97, 0.02, 0.22, 0.3], [1, 0.02, 0.1, 0.16]]);
     const prof = (u: number): [number, number, number] => {
       const [cy, hh, hw] = base(u);
       const s = seg(u);
@@ -244,16 +244,16 @@ export class MantisShrimpModel implements Model3D {
     // Mazos: mero grueso hacia delante y abajo, «codo» abultado (talón del dáctilo) y propodio doblado hacia atrás
     for (const s of [1, -1]) {
       const merus = new THREE.Group();
-      merus.position.copy(at(0.84, -0.3, s * 0.3));
+      merus.position.copy(at(0.82, -0.36, s * 0.36));
       const mg = new THREE.SphereGeometry(1, 16, 12);
-      mg.scale(L * 0.1, H * 0.15, H * 0.12);
-      mg.translate(L * 0.1, 0, 0);
+      mg.scale(L * 0.115, H * 0.14, H * 0.11);
+      mg.translate(L * 0.115, 0, 0);
       merus.add(mesh(mg, this.mats, (x, y, z) => {
-        if (noise(x * 0.35, y * 0.35 + z * 0.3, 1.1) > 0.5) return col(0xfff0e6);
-        return col(0xd8405a).lerp(col(0xff8a6a), sstep(-H * 0.05, H * 0.12, y));
+        if (noise(x * 0.4, y * 0.4 + z * 0.3, 1.1) > 0.45) return col(0xffffff);
+        return col(0xe8384a).lerp(col(0xff9a5a), sstep(-H * 0.05, H * 0.12, y));
       }));
       const fore = new THREE.Group();
-      fore.position.x = L * 0.19;
+      fore.position.x = L * 0.22;
       // Codo: el mazo
       const kg = new THREE.SphereGeometry(H * 0.14, 18, 14);
       kg.scale(1.1, 1, 0.95);
@@ -288,12 +288,20 @@ export class MantisShrimpModel implements Model3D {
     // Pleópodos: paletas planas bajo el abdomen (se ve el fleco)
     for (let k = 0; k < 5; k++) {
       const pg = new THREE.SphereGeometry(1, 10, 6);
-      pg.scale(L * 0.03, H * 0.06, H * 0.32);
-      pg.translate(0, -H * 0.03, 0);
-      const pl = mesh(pg, this.mats, (_x, y) => (y < -H * 0.06 ? col(0xe8702e) : col(0xd8904a)));
-      pl.position.copy(at(0.47 - k * 0.085, -0.27));
+      pg.scale(L * 0.028, H * 0.045, H * 0.3);
+      pg.translate(0, -H * 0.02, 0);
+      const pl = mesh(pg, this.mats, (_x, y) => (y < -H * 0.04 ? col(0xd85a2a) : col(0xc87a3a)));
+      pl.position.copy(at(0.47 - k * 0.085, -0.25));
       this.body.add(pl);
       this.pleo.push(pl);
+    }
+    // Espinas (carenas) del sexto segmento del abdomen, justo antes de la cola
+    for (const z of [-0.2, 0, 0.2]) {
+      const cg2 = new THREE.ConeGeometry(H * 0.035, H * 0.12, 5);
+      cg2.rotateZ(Math.PI / 2 + 0.5);
+      const sp = mesh(cg2, this.mats, solid(0xffc040));
+      sp.position.copy(at(0.035, 0.2, z));
+      this.body.add(sp);
     }
     // Abanico de la cola, algo inclinado para que se vea desde el lado
     this.fan.position.copy(at(0.035, 0));
@@ -343,8 +351,8 @@ export class MantisShrimpModel implements Model3D {
     const punch = p.extend;
     for (const c of this.clubs) {
       // Plegado en V: mero hacia delante y abajo, propodio doblado hacia atrás bajo él
-      c.merus.rotation.z = punch > 0 ? -0.1 + punch * 0.2 : -0.6 + charge * 0.2;
-      c.fore.rotation.z = punch > 0 ? Math.PI * 0.85 * (1 - punch) : Math.PI * 0.88 + charge * 0.1;
+      c.merus.rotation.z = punch > 0 ? -0.2 + punch * 0.3 : -0.72 + charge * 0.25;
+      c.fore.rotation.z = punch > 0 ? Math.PI * 0.85 * (1 - punch) : Math.PI * 0.82 + charge * 0.12;
     }
     this.pleo.forEach((q, i) => (q.rotation.z = Math.sin(p.phase * 6 - i * 0.9) * 0.45));
     this.legs.forEach((l, i) => (l.rotation.z = Math.sin(p.phase * 2.5 + i) * 0.12));
