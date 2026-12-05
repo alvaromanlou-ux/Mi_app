@@ -4230,34 +4230,9 @@ export class DiveScene extends Phaser.Scene {
           const lm = c as unknown as { setClusters?: (cl: Pt[][]) => void };
           lm.setClusters?.(e.tents.map((t) => t.nodes.map((q, k) => (k < t.active ? q : t.nodes[t.active - 1]))));
         }
-        if (e.def.kind === 'inkOcto' && e.extend > 0.05 && e.state !== 'dead') {
-          // Tentáculo largo que se estira hacia el buceador
-          const reach = this.biteReach(e);
-          const ex = e.x + Math.cos(e.angle) * reach;
-          const ey = e.y + Math.sin(e.angle) * reach;
-          const n = Math.max(16, Math.round(reach / 9));
-          for (let k = 0; k < n; k++) {
-            const f = k / n;
-            const wob = Math.sin(f * 6 + this.time0 * 8) * 6 * (1 - f);
-            const x = e.x + (ex - e.x) * f - Math.sin(e.angle) * wob;
-            const y = e.y + (ey - e.y) * f + Math.cos(e.angle) * wob;
-            this.fxLate.push({ x, y, r: 10 - f * 6, c: k % 4 === 0 ? 0xf0b090 : 0xb5532a });
-          }
-        }
         if (e.def.kind === 'blueRing') {
           const inv = e.invisT > 0 && e.state !== 'dead';
           setModelAlpha(c, inv ? (this.sonarT > 0 ? 0.45 : 0.06) : 1);
-          // Anillos azules que se encienden (más fuerte cuando va a atacar)
-          if (!inv && e.state !== 'dead') {
-            const hot = e.state === 'windup' || e.state === 'lunge' ? 1 : 0.45 + 0.25 * Math.sin(this.time0 * 5);
-            for (let k = 0; k < 7; k++) {
-              const a = (k / 7) * Math.PI * 2 + this.time0 * 0.3;
-              const rx = e.x + Math.cos(a) * e.def.len * 0.24;
-              const ry = e.y - e.def.h * 0.1 + Math.sin(a) * e.def.h * 0.22;
-              this.glow(rx, ry, 7, 0x1d4ed8, hot);
-              this.glow(rx, ry, 3, 0x3b82f6, hot);
-            }
-          }
         }
       } else drawEnemy(e.def.move === 'anchored' ? this.eelG : eg, e.def, pose);
       if (e.freeze > 0) {

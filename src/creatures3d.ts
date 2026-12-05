@@ -7,7 +7,7 @@ import {
 } from './models3d';
 import { addRim, toonGradient } from './three3d';
 import { LionsManeModel, RockPalette, RockfishModel, SpotPrawnModel } from './bosses3d';
-import { MantisShrimpModel, SeaOtterModel } from './proposals3d';
+import { BlueRingOctopusModel, GiantOctopusModel, MantisShrimpModel, SeaOtterModel } from './proposals3d';
 
 export interface Pose3D {
   x: number;
@@ -101,8 +101,11 @@ export class Tubes {
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;
   }
-  /** spines[i] = puntos (x,y,z) del eje de cada tubo. */
-  set(spines: THREE.Vector3[][]): void {
+  /**
+   * spines[i] = puntos (x,y,z) del eje de cada tubo. refs (opcional) = una dirección por punto que marca el ángulo 0
+   * de la sección (p. ej. la cara de dentro de un brazo); sin refs, la sección se orienta respecto al eje Z.
+   */
+  set(spines: THREE.Vector3[][], refs?: THREE.Vector3[][]): void {
     const ring = this.sides;
     const vpt = (this.segs + 1) * ring;
     const t = new THREE.Vector3();
@@ -115,7 +118,9 @@ export class Tubes {
         const a = sp[Math.max(0, s - 1)];
         const b = sp[Math.min(this.segs, s + 1)];
         t.subVectors(b, a).normalize();
-        nrm.crossVectors(t, up);
+        const ref = refs?.[i]?.[s];
+        if (ref) nrm.copy(ref).addScaledVector(t, -ref.dot(t));
+        else nrm.crossVectors(t, up);
         if (nrm.lengthSq() < 1e-4) nrm.set(1, 0, 0);
         nrm.normalize();
         bin.crossVectors(t, nrm).normalize();
@@ -856,6 +861,8 @@ export function makeEnemyModel(def: EnemyDef, pal?: RockPalette): Model3D | null
   if (def.kind === 'narwhalBoss') return new RollModel(new BodyModel(enemyGeometry(def), def.len, 0.09, def.h));
   if (def.kind === 'lionsMane') return new LionsManeModel(def.len * 0.62);
   if (def.kind === 'spotPrawn') return new SpotPrawnModel(def);
+  if (def.kind === 'blueRing') return new BlueRingOctopusModel(def);
+  if (def.kind === 'inkOcto') return new GiantOctopusModel(def);
   if (def.kind === 'rockfish') return new RockfishModel(def, pal ?? { rock: 0x6a7a8a, rockLight: 0xb8c8d8, rockDark: 0x2f3a48 });
   if (enemyHas3D(def)) {
     const amp = def.style === 'serpent' ? 0.13 : def.style === 'seal' ? 0.07 : 0.09;

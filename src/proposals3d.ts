@@ -1066,7 +1066,7 @@ export class GiantOctopusModel implements Model3D {
     const ASIDES = 44;
     const armR = (t: number) => H * (0.13 + 0.09 * ramp(0.12, 0, t)) * (1 - t * 0.88) + 0.6;
     const armLen = (i: number) => L * 1.05 * (1 + ((i * 7) % 3) * 0.07);
-    const SUCK_A = -1.0; // cara de abajo, algo girada hacia la cámara para que se vean las ventosas
+    const SUCK_A = 0; // cara de dentro del brazo (la que mira a la boca): desde fuera no se ven
     const amat = vcMat();
     this.mats.push(amat);
     this.arms = new Tubes(8, SEGS, ASIDES, armR, (t, i, a) => {
@@ -1099,10 +1099,14 @@ export class GiantOctopusModel implements Model3D {
     this.f.apply(this.obj, p, dt, 0.35);
     const L = this.L;
     const H = this.H;
-    const grab = p.extend;
+    const strike = p.extend; // 0–1: alcance del golpe (en el juego, el brazo llega a L·(0.45 + 2.3·extend))
     const pulse = Math.sin(p.phase * 0.6);
     this.mantle.scale.set(1 + pulse * 0.04, 1 - pulse * 0.05, 1 - pulse * 0.05);
+    // Punto al que llega el golpe, en coordenadas del modelo
+    const reach = L * (0.45 + 2.3 * strike);
+    const tip = new THREE.Vector3(Math.cos(p.angle) * reach, -Math.sin(p.angle) * reach, 0).applyQuaternion(this.obj.quaternion.clone().invert());
     const spines: THREE.Vector3[][] = [];
+    const refs: THREE.Vector3[][] = [];
     const N = 130;
     for (let i = 0; i < 8; i++) {
       const th = ((i + 0.5) / 8) * Math.PI * 2 + 0.2;
@@ -1114,19 +1118,41 @@ export class GiantOctopusModel implements Model3D {
       let head = -1.1 + Math.sin(p.phase * 0.8 + i) * 0.08;
       const step = len / N;
       const pts: THREE.Vector3[] = [];
+      const ors: THREE.Vector3[] = [];
       for (let s = 0; s <= N; s++) {
         const t = s / N;
-        const px = r * cs * (1 - grab) + grab * (H * 0.3 + len * t * 0.92) - 0.4 * len * t * (1 - grab) * 0.5;
-        const pz = r * sn * (1 - grab * 0.8);
-        pts.push(new THREE.Vector3(px, y * (1 - grab * 0.7), pz));
+        pts.push(new THREE.Vector3(r * cs - 0.2 * len * t, y, r * sn));
+        // Cara de dentro: hacia el centro de la curva del brazo, es decir, hacia la boca (abajo y adentro)
+        ors.push(new THREE.Vector3(Math.sin(head) * cs, -Math.cos(head), Math.sin(head) * sn));
         const k = t < 0.55 ? 0.5 : 0.5 + ((t - 0.55) / 0.45) ** 1.5 * 9;
-        head += (k / len) * step + Math.sin(p.phase * 1.1 + t * 5 + i * 1.7) * 1.1 / N;
+        head += (k / len) * step + (Math.sin(p.phase * 1.1 + t * 5 + i * 1.7) * 1.1) / N;
         r += Math.cos(head) * step;
         y += Math.sin(head) * step;
       }
+      // Los dos brazos delanteros se estiran hasta el punto del golpe
+      const hitter = i === 0 || i === 7;
+      const w = hitter ? Math.min(1, strike * 4) : 0;
+      if (w > 0) {
+        const base = pts[0];
+        const side = new THREE.Vector3(0, 0, i === 0 ? 1 : -1);
+        const dir = tip.clone().sub(base);
+        const perp = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 0, 1)).normalize();
+        for (let s = 0; s <= N; s++) {
+          const t = s / N;
+          // Línea hacia el objetivo, algo arqueada y con un latigazo que se va calmando al llegar
+          // Los dos brazos van juntos, arqueados hacia el mismo lado; la punta se enrosca para agarrar
+          const arc = Math.sin(Math.PI * t) * H * (0.22 + 0.4 * (1 - strike)) * (i === 0 ? 1 : 0.8);
+          const lash = Math.sin(t * 9 - p.phase * 6) * H * 0.08 * t * (1 - strike);
+          const hook = t > 0.82 ? ((t - 0.82) / 0.18) ** 2 : 0;
+          const q = base.clone().addScaledVector(dir, t - hook * 0.05).addScaledVector(perp, arc + lash - hook * H * 0.35).addScaledVector(side, Math.sin(Math.PI * t) * H * 0.05);
+          pts[s].lerp(q, w);
+          ors[s].lerp(perp.clone().negate(), w).normalize();
+        }
+      }
       spines.push(pts);
+      refs.push(ors);
     }
-    this.arms.set(spines);
+    this.arms.set(spines, refs);
     // Se oscurece al ir a atacar
     const flush = Math.min(1, p.mouth * 1.5);
     for (const m of this.mats) m.color.setRGB(1 - flush * 0.35, 1 - flush * 0.5, 1 - flush * 0.5);
