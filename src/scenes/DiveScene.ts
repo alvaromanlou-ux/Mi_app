@@ -71,7 +71,15 @@ interface Jelly {
   color: number;
 }
 
-type EState = 'patrol' | 'chase' | 'windup' | 'lunge' | 'recover' | 'hide' | 'dead';
+type EState = 'patrol' | 'chase' | 'windup' | 'lunge' | 'recover' | 'hide' | 'dead' | 'stuck' | 'lash';
+
+/** Tentáculo de la medusa melena de león (se puede cortar). */
+interface Tentacle {
+  max: number;
+  cut: number;
+  regrowT: number;
+  pts: Pt[];
+}
 
 interface Enemy {
   def: EnemyDef;
@@ -109,6 +117,11 @@ interface Enemy {
   elite: boolean; // guardia de élite: más grande y duro
   stones: number; // nutria: piedras que le quedan (camarón: veces que puede enterrarse)
   healT: number; // camarón moteado enterrado curándose
+  spin?: number; // narval: giro de taladro (0–1)
+  spinA?: number;
+  carry?: boolean; // narval: lleva al buceador ensartado
+  ext?: number; // medusa: cuánto se estiran los tentáculos
+  tents?: Tentacle[];
   cloudT: number; // pulpo de anillos azules: próxima nube de veneno
   invisT: number; // tiempo que le queda invisible
   invisCd: number;
@@ -383,6 +396,7 @@ export class DiveScene extends Phaser.Scene {
   private sonarT = 0;
   private sonarRing = -1;
   private shieldT = 0;
+  private poisonT = 0;
   // Dron compañero
   private droneLvl = 0;
   private drone: { x: number; y: number; vx: number; vy: number; zapT: number; zap: { x: number; y: number; t: number } | null; obj: THREE.Group; prop: THREE.Mesh; top: THREE.Mesh | null; ring: THREE.Mesh | null } | null = null;
@@ -437,6 +451,7 @@ export class DiveScene extends Phaser.Scene {
     this.sonarT = 0;
     this.sonarRing = -1;
     this.shieldT = 0;
+    this.poisonT = 0;
     this.droneLvl = save.upgrades.drone ?? 0;
     this.relicsFound = [];
     this.hitStop = 0;
@@ -706,7 +721,7 @@ export class DiveScene extends Phaser.Scene {
   }
 
   /** Jefe de arena de este nivel, si lo tiene. */
-  private arena(): 'colmillo' | 'dragon' | 'boxcrab' | undefined {
+  private arena(): 'colmillo' | 'dragon' | 'boxcrab' | 'polarbear' | undefined {
     return this.endless ? undefined : ARENA_BOSS[this.levelIdx];
   }
 
@@ -756,6 +771,29 @@ export class DiveScene extends Phaser.Scene {
     g.fillCircle(gx + 16, base - 96, 10);
     const dragon = this.arena() === 'dragon';
     const crab = this.arena() === 'boxcrab';
+    const bear = this.arena() === 'polarbear';
+    if (bear) {
+      // Escarcha y carámbanos colgando del arco
+      g.fillStyle(0xf2fbff, 0.95);
+      for (let k = 0; k < 11; k++) {
+        const a = Math.PI + (k / 10) * Math.PI;
+        const x = gx + Math.cos(a) * 74;
+        const y = base - 122 + Math.sin(a) * 74;
+        const h = 18 + ((k * 7) % 4) * 8;
+        g.fillTriangle(x - 7, y, x + 7, y, x, y + h);
+      }
+      g.fillStyle(0xffffff, 0.9);
+      g.fillEllipse(gx, base - 196, 170, 20);
+      for (const sx of [-130, 120]) g.fillEllipse(gx + sx, base - 4, 70, 14);
+      // Huellas de oso en la arena
+      g.fillStyle(0x3a4a5a, 0.5);
+      for (let k = 0; k < 4; k++) {
+        const x = gx - 200 + k * 46;
+        const y = base + 8 + (k % 2) * 6;
+        g.fillEllipse(x, y, 16, 10);
+        for (let j = -1; j <= 1; j++) g.fillCircle(x + j * 6, y - 8, 2.5);
+      }
+    }
     if (crab) {
       // Esponjas de cristal enmarcando el arco
       for (const [sx, h] of [[-112, 120], [-92, 80], [96, 140], [118, 90]] as [number, number][]) {
@@ -787,7 +825,7 @@ export class DiveScene extends Phaser.Scene {
     }
     // Mandíbula de tiburón tallada alrededor del arco
     g.fillStyle(0xeee6d2);
-    if (!dragon && !crab) {
+    if (!dragon && !crab && !bear) {
     for (let k = 0; k < 9; k++) {
       const a = Math.PI + (k / 8) * Math.PI;
       const x = gx + Math.cos(a) * 66;
@@ -838,6 +876,10 @@ export class DiveScene extends Phaser.Scene {
       g.fillStyle(0xffd23f);
       g.fillCircle(sx + 19, base - 128, 2);
       g.fillCircle(sx + 25, base - 128, 2);
+    } else if (bear) {
+      // Huella de oso en el cartel
+      g.fillEllipse(sx + 22, base - 114, 22, 16);
+      for (let j = -1.5; j <= 1.5; j += 1) g.fillCircle(sx + 22 + j * 7, base - 128 - Math.abs(j) * -1, 3.5);
     } else if (crab) {
       // Pinza abierta en el cartel
       g.fillEllipse(sx + 18, base - 116, 30, 16);
@@ -849,15 +891,15 @@ export class DiveScene extends Phaser.Scene {
       g.fillTriangle(sx + 16, base - 126, sx + 24, base - 142, sx + 30, base - 126);
       g.fillTriangle(sx - 2, base - 120, sx - 12, base - 130, sx - 12, base - 110);
     }
-    text(this, sx, base - 150, dragon || crab ? 'CUIDADO' : 'PELIGRO', 13, '#ffd23f').setDepth(3).setRotation(-0.04);
-    text(this, sx + 6, base - 98, dragon ? 'ALGAS VIVAS' : crab ? 'PINZAS' : 'TIBURONES', 11, '#f4e0b0', false).setDepth(3).setRotation(-0.04);
+    text(this, sx, base - 150, dragon || crab || bear ? 'CUIDADO' : 'PELIGRO', 13, '#ffd23f').setDepth(3).setRotation(-0.04);
+    text(this, sx + 6, base - 98, dragon ? 'ALGAS VIVAS' : crab ? 'PINZAS' : bear ? 'OSO POLAR' : 'TIBURONES', 11, '#f4e0b0', false).setDepth(3).setRotation(-0.04);
     text(this, gx, base - 270, `META ${this.level.goalM} m`, 18, '#ffe066').setDepth(92);
   }
 
   /** Cruza la puerta: empieza la batalla en la arena, con lo conseguido hasta aquí. */
   private enterArena(): void {
     if (this.phase === 'over') return;
-    if (BOT.on && this.botSkipBoss(ENEMIES[({ colmillo: 'tiger', dragon: 'octoBoss', boxcrab: 'boxCrab' } as const)[this.arena()!]], this.py)) return;
+    if (BOT.on && this.botSkipBoss(ENEMIES[({ colmillo: 'tiger', dragon: 'octoBoss', boxcrab: 'boxCrab', polarbear: 'polarBear' } as const)[this.arena()!]], this.py)) return;
     if (BOT.on) BOT.last = { ...(this.bot?.stats ?? {}), arena: true, reason: 'door', o2Left: this.oxygen };
     this.phase = 'over';
     this.joyActive = false;
@@ -880,7 +922,7 @@ export class DiveScene extends Phaser.Scene {
       newSeen: this.newSeen,
     };
     this.cameras.main.fadeOut(500, 0, 0, 0);
-    this.time.delayedCall(550, () => this.scene.start({ colmillo: 'Arena', dragon: 'DragonArena', boxcrab: 'BoxCrabArena' }[this.arena()!], { carry }));
+    this.time.delayedCall(550, () => this.scene.start({ colmillo: 'Arena', dragon: 'DragonArena', boxcrab: 'BoxCrabArena', polarbear: 'PolarArena' }[this.arena()!], { carry }));
   }
 
   private launcherHeight(): number {
@@ -1283,6 +1325,13 @@ export class DiveScene extends Phaser.Scene {
       state: def.kind === 'eel' || def.ambush ? 'hide' : 'patrol', t: 0, homeX: x, homeY: y, tx: x, ty: y, mouth: 0, flash: 0, extend: 0,
       ldx: 0, ldy: 0, ax: 0, ay: 0, anx: 0, any: 0, reach: 0, lostT: 0, stun: 0, freeze: 0, group: -1, revealed: !def.ambush, cloudT: 3, invisCd: 6, invisT: 0, elite: false, stones: def.kind === 'spotPrawn' ? 2 : 3, healT: 0,
     };
+    if (def.kind === 'lionsMane') {
+      e.ext = 0.6;
+      e.tents = Array.from({ length: 9 }, (_, i) => {
+        const max = 470 * (0.85 + ((i * 37) % 10) / 66);
+        return { max, cut: max, regrowT: 0, pts: [] };
+      });
+    }
     if (a) {
       e.ax = a.x;
       e.ay = a.y;
@@ -1933,6 +1982,11 @@ export class DiveScene extends Phaser.Scene {
 
     this.maxDepthPx = Math.max(this.maxDepthPx, this.py);
     this.oxygen -= dt;
+    // Veneno de la medusa: sigue quitando oxígeno un rato
+    if (this.poisonT > 0) {
+      this.poisonT -= dt;
+      this.oxygen -= dt * 0.8;
+    }
     this.hurtT = Math.max(0, this.hurtT - dt);
     for (const a of ABILITIES) this.abilCd[a.id] = Math.max(0, this.abilCd[a.id] - dt);
     this.sonarT = Math.max(0, this.sonarT - dt);
@@ -2455,6 +2509,289 @@ export class DiveScene extends Phaser.Scene {
   }
 
   /** Camarón moteado: rápido; dispara chorros que lo impulsan hacia atrás y, con poca vida, se entierra para curarse. */
+  /** Narval: gira como un taladro y embiste en línea recta; si te ensarta, te lleva hasta chocar. Clavado en el hielo, es vulnerable. */
+  private narwhalAI(e: Enemy, dt: number, dx: number, dy: number, dist: number, sees: boolean): { x: number; y: number; face: boolean } {
+    const def = e.def;
+    const ph = e.hp > e.maxHp * 0.5 ? 1 : 2;
+    e.spinA = (e.spinA ?? 0) + dt * (e.spin ?? 0) * 26;
+    const dirx = Math.cos(e.angle);
+    const diry = Math.sin(e.angle);
+    const tip = { x: e.x + dirx * def.len * 0.95, y: e.y + diry * def.len * 0.95 };
+    // Taladro en marcha
+    if (e.state === 'lunge') {
+      e.t -= dt;
+      e.spin = 1;
+      const sp = def.lungeSpeed * (ph === 2 ? 1.12 : 1);
+      e.vx = e.ldx * sp;
+      e.vy = e.ldy * sp;
+      if (Math.random() < 0.7) this.bubbles.explode(1, e.x - dirx * def.len * 0.4, e.y - diry * def.len * 0.4);
+      // Te ensarta
+      if (!e.carry && this.dashT <= 0 && Math.hypot(tip.x - this.px, tip.y - this.py) < 34 + DIVER_R) {
+        e.carry = true;
+        if (this.hurtT <= 0) this.hurt(def.damage * e.dmgMult * 0.6, '¡Ensartado!', true);
+        this.hurtT = Math.max(this.hurtT, 0.5);
+        this.floatText(this.px, this.py - 60, '¡Acelerón para soltarte!', '#ffe066', 16, 1100);
+      }
+      if (e.carry) {
+        if (this.dashT > 0) {
+          e.carry = false;
+          this.floatText(this.px, this.py - 40, '¡Te sueltas!', '#bff6ff', 18, 800);
+        } else {
+          this.px = tip.x + e.ldx * 12;
+          this.py = tip.y + e.ldy * 12;
+          this.vx = e.vx;
+          this.vy = e.vy;
+        }
+      }
+      // Choca contra el hielo: el colmillo se queda clavado
+      const ahead = { x: e.x + e.ldx * (def.len * 0.95 + 26), y: e.y + e.ldy * (def.len * 0.95 + 26) };
+      if (this.cave.sample(ahead.x, ahead.y) > -0.05) {
+        e.state = 'stuck';
+        e.t = ph === 2 ? 1.6 : 2.0;
+        e.vx = 0;
+        e.vy = 0;
+        this.cameras.main.shake(320, 0.014);
+        audio.hit();
+        this.blasts.push({ x: ahead.x, y: ahead.y, r: 60, life: 0.4, color: 0xdff6ff });
+        this.bubbles.explode(16, ahead.x, ahead.y);
+        if (e.carry) {
+          e.carry = false;
+          this.hurtT = 0;
+          this.hurt(def.damage * e.dmgMult * 1.6, '¡Empotrado!', true);
+          this.knock = { vx: -e.ldx * 380, vy: -e.ldy * 380, t: 0.5 };
+        }
+        this.floatText(e.x, e.y - 60, '¡Atascado!', '#ffe066', 20, 900);
+      } else if (e.t <= 0) {
+        e.state = 'recover';
+        e.t = 0.8;
+        e.carry = false;
+      }
+      return { x: e.vx, y: e.vy, face: false };
+    }
+    e.carry = false;
+    if (e.state === 'stuck') {
+      // Colmillo clavado: forcejea sin moverse
+      e.spin = Math.max(0, (e.spin ?? 0) - dt * 3);
+      e.angle += Math.sin(this.time0 * 30) * 0.004;
+      if (e.t <= 0) {
+        e.state = 'recover';
+        e.t = 0.6;
+      }
+      return { x: 0, y: 0, face: false };
+    }
+    if (e.state === 'windup') {
+      // Empieza a girar cada vez más deprisa, apuntándote
+      e.spin = Math.min(1, (e.spin ?? 0) + dt * 1.2);
+      if (Math.random() < 0.5) this.bubbles.explode(1, tip.x, tip.y);
+      if (e.t <= 0) {
+        e.state = 'lunge';
+        e.t = def.lungeTime;
+        e.ldx = dx / dist;
+        e.ldy = dy / dist;
+        e.angle = Math.atan2(dy, dx);
+        audio.boost();
+      }
+      return { x: -(dx / dist) * 30, y: -(dy / dist) * 30, face: true };
+    }
+    e.spin = Math.max(0, (e.spin ?? 0) - dt * 2);
+    if (e.state === 'recover') {
+      if (e.t <= 0) {
+        e.state = 'chase';
+        e.cloudT = ph === 2 ? 1.6 : 2.4;
+      }
+      return { x: -(dx / dist) * def.speed, y: -(dy / dist) * def.speed, face: true };
+    }
+    if (!sees) {
+      e.state = 'patrol';
+      return { x: Math.cos(e.phase * 0.2) * def.speed * 0.6, y: Math.sin(e.phase * 0.15) * 30, face: false };
+    }
+    e.state = 'chase';
+    e.cloudT -= dt;
+    if (e.cloudT <= 0 && dist < def.attackR && this.cave.lineOfSight(e.x, e.y, this.px, this.py)) {
+      e.state = 'windup';
+      e.t = ph === 2 ? 0.8 : 1.1;
+      audio.growl();
+      return { x: 0, y: 0, face: true };
+    }
+    // Ronda a media distancia
+    const want = dist > 340 ? 1 : dist < 220 ? -1 : 0;
+    const side = Math.sin(this.time0 * 0.6 + e.phase) > 0 ? 1 : -1;
+    return { x: (dx / dist) * def.chaseSpeed * want - (dy / dist) * def.speed * side, y: (dy / dist) * def.chaseSpeed * want + (dx / dist) * def.speed * side, face: true };
+  }
+
+  /** Medusa melena de león: tentáculos larguísimos que se tienden hacia ti y envenenan. Cortándolos se llega a su cuerpo. */
+  private lionsManeAI(e: Enemy, dt: number, dx: number, dy: number, dist: number, sees: boolean): { x: number; y: number; face: boolean } {
+    const def = e.def;
+    const tents = e.tents ?? [];
+    // Ataque: brilla, y los tentáculos se lanzan hacia ti
+    e.cloudT -= dt;
+    if (e.state === 'windup') {
+      e.flash = 0.25 + 0.25 * Math.sin(this.time0 * 18);
+      e.ext = Math.max(0.5, (e.ext ?? 0.6) - dt * 0.3);
+      if (e.t <= 0) {
+        e.state = 'lash';
+        e.t = 0.55;
+        audio.slash();
+      }
+    } else if (e.state === 'lash') {
+      e.ext = Math.min(1, (e.ext ?? 0.6) + dt * 2.2);
+      if (e.t <= 0) {
+        e.state = 'chase';
+        e.cloudT = e.hp > e.maxHp * 0.5 ? 3.6 : 2.6;
+      }
+    } else {
+      e.state = sees ? 'chase' : 'patrol';
+      e.ext = Math.max(0.6, (e.ext ?? 0.6) - dt * 0.35);
+      if (sees && e.cloudT <= 0 && dist < 560) {
+        e.state = 'windup';
+        e.t = 0.75;
+      }
+    }
+    // Tentáculos: salen del borde de la campana, ondulan y apuntan hacia el buceador como una cortina
+    const n = tents.length;
+    const lashing = e.state === 'lash';
+    for (let i = 0; i < n; i++) {
+      const t = tents[i];
+      if (t.regrowT > 0) t.regrowT -= dt;
+      else t.cut = Math.min(t.max, t.cut + 22 * dt);
+      const f = n > 1 ? i / (n - 1) - 0.5 : 0;
+      const bx = e.x + f * def.len * 0.7;
+      const by = e.y + def.h * 0.22;
+      const aim = Math.atan2(this.py - by, this.px - bx);
+      const rest = Math.PI / 2;
+      const towards = sees ? 0.8 : 0.2;
+      let base = rest + this.angleDiff(aim, rest) * towards;
+      base += f * (lashing ? 0.35 : 0.95);
+      const len = Math.min(t.cut, t.max * (e.ext ?? 0.6));
+      const N = 16;
+      const seg = len / N;
+      const pts: Pt[] = [{ x: bx, y: by }];
+      let x = bx;
+      let y = by;
+      for (let k = 1; k <= N; k++) {
+        const a = base + Math.sin(this.time0 * 1.8 + k * 0.45 + i * 1.3) * 0.22 * (k / N);
+        x += Math.cos(a) * seg;
+        y += Math.sin(a) * seg;
+        pts.push({ x, y });
+      }
+      t.pts = pts;
+      // Picadura: envenena
+      for (let k = 2; k < pts.length; k++) {
+        if (Math.hypot(pts[k].x - this.px, pts[k].y - this.py) < 10 + DIVER_R) {
+          if (this.hurtT <= 0) this.hurt(def.damage * e.dmgMult, '¡Picadura!');
+          if (this.poisonT <= 0) this.floatText(this.px, this.py - 64, '¡Envenenado!', '#b6ff7a', 18, 900);
+          this.poisonT = 3.5;
+          break;
+        }
+      }
+    }
+    // El cuchillo corta los tentáculos que te rozan
+    if (this.weaponCd <= 0) {
+      for (const t of tents) {
+        const k = t.pts.findIndex((q, j) => j > 1 && Math.hypot(q.x - this.px, q.y - this.py) < WEAPONS.knife.range);
+        if (k > 1) {
+          this.cutTentacle(t, k);
+          this.slash = 1;
+          this.weaponCd = WEAPONS.knife.cooldown;
+          audio.slash();
+          break;
+        }
+      }
+    }
+    // Se acerca despacio, sin pegarse
+    const want = dist > 300 ? 1 : dist < 200 ? -0.6 : 0;
+    return { x: (dx / dist) * def.chaseSpeed * want, y: (dy / dist) * def.chaseSpeed * want + Math.sin(this.time0 * 1.4) * 12, face: false };
+  }
+
+  /** Efecto de taladro alrededor del colmillo del narval. */
+  private drawDrill(g: Phaser.GameObjects.Graphics, e: Enemy): void {
+    const sp = e.spin ?? 0;
+    if (sp < 0.05) return;
+    const a = e.angle;
+    const ux = Math.cos(a);
+    const uy = Math.sin(a);
+    const nx = -uy;
+    const ny = ux;
+    const L = e.def.len;
+    const x0 = e.x + ux * L * 0.4;
+    const y0 = e.y + uy * L * 0.4;
+    const len = L * 0.75;
+    const turn = e.spinA ?? 0;
+    for (let s = 0; s < 3; s++) {
+      g.lineStyle(3, s === 0 ? 0xffffff : 0xbff4ff, 0.75 * sp);
+      g.beginPath();
+      for (let k = 0; k <= 18; k++) {
+        const t = k / 18;
+        const r = (1 - t) * 26 * sp + 3;
+        const w = Math.sin(t * Math.PI * 5 - turn + (s * Math.PI * 2) / 3);
+        const x = x0 + ux * len * t + nx * r * w;
+        const y = y0 + uy * len * t + ny * r * w;
+        if (k === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+      g.strokePath();
+    }
+    // Remolino de agua en la punta
+    g.lineStyle(2, 0xffffff, 0.35 * sp);
+    g.strokeCircle(x0 + ux * len, y0 + uy * len, 8 + Math.sin(turn) * 3);
+  }
+
+  /** Tentáculos de la medusa melena de león: brillan antes de lanzarse. */
+  private drawTentacles(g: Phaser.GameObjects.Graphics, e: Enemy): void {
+    const glow = e.state === 'windup' ? 0.5 + 0.5 * Math.sin(this.time0 * 18) : 0;
+    for (const t of e.tents ?? []) {
+      const p = t.pts;
+      for (let k = 1; k < p.length; k++) {
+        const f = k / p.length;
+        g.lineStyle(6 - f * 4, glow > 0 ? 0xffe0a0 : 0xe08a3a, 0.85 - f * 0.35);
+        g.lineBetween(p[k - 1].x, p[k - 1].y, p[k].x, p[k].y);
+      }
+      // Filamentos finos
+      for (let k = 3; k < p.length; k += 3) {
+        g.lineStyle(1.5, 0xffc27a, 0.5);
+        g.lineBetween(p[k].x, p[k].y, p[k].x + Math.sin(this.time0 * 2 + k) * 10, p[k].y + 12);
+      }
+      if (t.cut < t.max - 1 && p.length) {
+        const q = p[p.length - 1];
+        g.fillStyle(0xfff0d0, 0.9);
+        g.fillCircle(q.x, q.y, 3.5);
+      }
+    }
+  }
+
+  private angleDiff(a: number, b: number): number {
+    let d = a - b;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
+  private cutTentacle(t: Tentacle, k: number): void {
+    const seg = Math.hypot(t.pts[1].x - t.pts[0].x, t.pts[1].y - t.pts[0].y);
+    t.cut = Math.max(28, seg * (k - 0.5));
+    t.regrowT = 3;
+    const p = t.pts[k];
+    this.bubbles.explode(6, p.x, p.y);
+    this.blasts.push({ x: p.x, y: p.y, r: 24, life: 0.25, color: 0xffc27a });
+    this.floatText(p.x, p.y - 20, '¡Cortado!', '#ffd8a8', 15, 600);
+  }
+
+  /** ¿Un disparo choca con un tentáculo? Lo corta por ahí y se queda en él. */
+  private tentacleCut(x: number, y: number): boolean {
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || !e.tents) continue;
+      for (const t of e.tents) {
+        for (let k = 2; k < t.pts.length; k++) {
+          if (Math.hypot(t.pts[k].x - x, t.pts[k].y - y) < 14) {
+            this.cutTentacle(t, k);
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   private prawnAI(e: Enemy, dt: number, dx: number, dy: number, dist: number, sees: boolean): { x: number; y: number; face: boolean } {
     const def = e.def;
     const nx = dx / dist;
@@ -2883,6 +3220,15 @@ export class DiveScene extends Phaser.Scene {
       if (stunned) {
         e.stun -= dt;
         e.mouth = 0.2;
+      } else if (def.kind === 'narwhalBoss') {
+        const v = this.narwhalAI(e, dt, dx, dy, dist, sees);
+        tvx = v.x;
+        tvy = v.y;
+        faceDiver = v.face;
+      } else if (def.kind === 'lionsMane') {
+        const v = this.lionsManeAI(e, dt, dx, dy, dist, sees);
+        tvx = v.x;
+        tvy = v.y;
       } else if (def.kind === 'spotPrawn') {
         const v = this.prawnAI(e, dt, dx, dy, dist, sees);
         tvx = v.x;
@@ -3291,6 +3637,7 @@ export class DiveScene extends Phaser.Scene {
   private damage(e: Enemy, dmg: number): void {
     if (e.state === 'dead') return;
     if (e.def.style === 'otter' && e.state === 'recover') dmg *= 1.5;
+    if (e.def.kind === 'narwhalBoss' && e.state === 'stuck') dmg *= 2; // con el colmillo clavado en el hielo
     if (e.def.kind === 'spotPrawn' && e.healT > 0) {
       // Pillado mientras se entierra: sale disparado sin terminar de curarse
       e.healT = 0;
@@ -3404,6 +3751,10 @@ export class DiveScene extends Phaser.Scene {
           } else {
             s.stuck = 0.8; // se clava en la roca
           }
+          break;
+        }
+        if (this.tentacleCut(s.x, s.y)) {
+          s.life = 0;
           break;
         }
         for (const e of this.enemies) {
@@ -3786,7 +4137,7 @@ export class DiveScene extends Phaser.Scene {
       const shake = e.state === 'windup' ? Math.sin(t * 60) * 2 : 0;
       if (e.def.kind === 'rockfish') e.extend = e.revealed ? Math.min(1, e.extend + (1 / 60) * 0.9) : 0;
       const buried = e.def.kind === 'spotPrawn' && e.healT > 0 ? e.def.h * 0.9 : 0;
-      const pose = { x: e.x + shake, y: e.y + buried, angle: e.angle, phase: e.freeze > 0 ? e.phase : e.phase, mouth: e.mouth, flash: e.flash, extend: e.extend, dead: e.state === 'dead' };
+      const pose = { x: e.x + shake, y: e.y + buried, angle: e.angle, phase: e.freeze > 0 ? e.phase : e.phase, mouth: e.mouth, flash: e.flash, extend: e.def.kind === 'narwhalBoss' ? (e.spinA ?? 0) : e.extend, dead: e.state === 'dead' };
       let c = this.enemy3d.get(e);
       if (!c) {
         const m = makeEnemyModel(e.def, this.level.biome);
@@ -3807,6 +4158,8 @@ export class DiveScene extends Phaser.Scene {
           this.glow(e.x, e.y, e.def.r * 1.4, 0xfff3b0, 0.25);
         }
         if (e.def.kind === 'spotPrawn') setModelAlpha(c, e.healT > 0 ? 0.55 : 1);
+        if (e.def.kind === 'narwhalBoss' && e.state !== 'dead') this.drawDrill(eg, e);
+        if (e.tents && e.state !== 'dead') this.drawTentacles(eg, e);
         if (e.def.kind === 'inkOcto' && e.extend > 0.05 && e.state !== 'dead') {
           // Tentáculo largo que se estira hacia el buceador
           const reach = this.biteReach(e);

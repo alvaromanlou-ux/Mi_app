@@ -1099,7 +1099,28 @@ export function makeBoulderModel(r: number, color: number, seed: number): THREE.
 
 // ----------------------------------------------------------------- fábrica
 
+/** Envuelve un modelo para hacerlo girar sobre su propio eje (narval en modo taladro). extend = ángulo de giro. */
+class RollModel implements Model3D {
+  readonly obj = new THREE.Group();
+  private axis = new THREE.Vector3();
+  constructor(private inner: Model3D) {
+    this.obj.add(inner.obj);
+  }
+  update(p: Pose3D, dt: number): void {
+    this.obj.position.set(p.x, -p.y, 0);
+    this.inner.update({ ...p, x: 0, y: 0 }, dt);
+    this.axis.set(Math.cos(p.angle), -Math.sin(p.angle), 0);
+    this.obj.quaternion.setFromAxisAngle(this.axis, p.extend);
+  }
+  dispose(): void {
+    this.inner.dispose();
+    disposeObj(this.obj);
+  }
+}
+
 export function makeEnemyModel(def: EnemyDef, pal?: RockPalette): Model3D | null {
+  if (def.kind === 'narwhalBoss') return new RollModel(new BodyModel(enemyGeometry(def), def.len, 0.09, def.h));
+  if (def.kind === 'lionsMane') return new JellyModel(def.len * 0.48, def.top, true);
   if (def.kind === 'spotPrawn') return new SpotPrawnModel(def);
   if (def.kind === 'rockfish') return new RockfishModel(def, pal ?? { rock: 0x6a7a8a, rockLight: 0xb8c8d8, rockDark: 0x2f3a48 });
   if (enemyHas3D(def)) {

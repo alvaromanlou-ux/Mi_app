@@ -34,7 +34,7 @@ export interface Hazards {
   mines: number;
   boulders: number;
 }
-const OCEANS_COUNT = 3;
+const OCEANS_COUNT = 4;
 
 // ------------------------------------------------------------------ mejoras
 
@@ -243,6 +243,14 @@ export const FISH_POOLS: FishDef[][] = [
     F('Rocote tigre', 9, 140, 40, 40, 18, 0xd04a3a, 0xf8c0a8, 0x5a1a14, 'stripes', [1, 2]),
     F('Pez linterna', 13, 260, 60, 32, 11, 0x2a3a7c, 0x4a5aa0, 0x9ff7ff, 'lantern', [3, 6], 0x9ff7ff),
   ],
+  // Mar de Hielo (peces árticos)
+  [
+    F('Capelán', 2, 0, 85, 24, 7, 0x6a8a9a, 0xeef6fa, 0x8aa8b8, 'line', [6, 10]),
+    F('Bacalao polar', 4, 20, 70, 30, 10, 0x9a9070, 0xf0ecd8, 0x7a7050, 'spots', [3, 6]),
+    F('Lumpo', 7, 80, 30, 32, 24, 0x5a8a4a, 0xc8e0a0, 0x3a6a2a, 'spots', [1, 2]),
+    F('Fletán', 11, 180, 35, 54, 22, 0x6a5a4a, 0xf0ece4, 0x4a3a2a, 'plain', [1, 1]),
+    F('Pez de hielo', 15, 280, 45, 40, 11, 0xd8eef8, 0xffffff, 0xa8d0e8, 'line', [2, 4], 0xcff4ff),
+  ],
 ];
 
 /** Lista plana (para la tienda). */
@@ -258,9 +266,10 @@ export type EnemyKind =
   | 'tiger' | 'octoBoss' | 'orcaBoss' | 'serpentBoss' | 'kraken'
   | 'piranha' | 'stonefish' | 'camoOcto'
   | 'blueRing' | 'mantis' | 'otter' | 'inkOcto'
-  | 'kingCrab' | 'chimera' | 'wolfEel' | 'sixgill' | 'rockfish' | 'spotPrawn' | 'boxCrab';
+  | 'kingCrab' | 'chimera' | 'wolfEel' | 'sixgill' | 'rockfish' | 'spotPrawn' | 'boxCrab'
+  | 'beardedSeal' | 'greenland' | 'narwhalBoss' | 'lionsMane' | 'polarBear';
 
-export type EnemyStyle = 'shark' | 'fish' | 'lionfish' | 'eel' | 'ray' | 'crab' | 'octopus' | 'seal' | 'orca' | 'narwhal' | 'isopod' | 'serpent' | 'angler' | 'squid' | 'plesio' | 'stonefish' | 'mantis' | 'otter';
+export type EnemyStyle = 'shark' | 'fish' | 'lionfish' | 'eel' | 'ray' | 'crab' | 'octopus' | 'seal' | 'orca' | 'narwhal' | 'isopod' | 'serpent' | 'angler' | 'squid' | 'plesio' | 'stonefish' | 'mantis' | 'otter' | 'jelly' | 'bear';
 export type EnemyAttack = 'lunge' | 'charge' | 'zap' | 'spikes' | 'grab' | 'strike';
 export type EnemyMove = 'swim' | 'anchored' | 'crawl';
 
@@ -341,6 +350,12 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = Object.fromEntries(
     rockfish: E({ name: 'Pez roca', style: 'stonefish', attack: 'lunge', move: 'swim', hp: 26, len: 130, h: 64, speed: 30, chaseSpeed: 60, aggro: 90, attackR: 120, lungeSpeed: 300, lungeTime: 0.45, damage: 3, r: 44, coins: 1100, top: 0x7a6a5a, belly: 0xb8a890, fin: 0x5a4e40, boss: true, ambush: true }),
     spotPrawn: E({ name: 'Camarón moteado', style: 'mantis', attack: 'lunge', move: 'swim', hp: 13, len: 76, h: 24, speed: 120, chaseSpeed: 230, aggro: 560, attackR: 0, lungeSpeed: 0, lungeTime: 0, damage: 4, r: 22, coins: 1300, top: 0xc0503a, belly: 0xf4e0d0, fin: 0xff8a6a, boss: true }),
     boxCrab: E({ name: 'Cangrejo de caja', style: 'crab', attack: 'grab', move: 'crawl', hp: 30, len: 240, h: 110, speed: 30, chaseSpeed: 50, aggro: 600, attackR: 220, lungeSpeed: 200, lungeTime: 0.8, damage: 6, r: 90, coins: 2400, top: 0xd9893a, belly: 0xf4d8a8, fin: 0x8a4a1a, boss: true }),
+    // Mar de Hielo
+    beardedSeal: E({ name: 'Foca barbuda', style: 'seal', attack: 'lunge', move: 'swim', hp: 3, len: 124, h: 40, speed: 90, chaseSpeed: 160, aggro: 300, attackR: 160, lungeSpeed: 560, lungeTime: 0.4, damage: 5, r: 24, coins: 30, top: 0x7a6a5a, belly: 0xc0b0a0, fin: 0x5a4a3a, accent: 0x3a3028 }),
+    greenland: E({ name: 'Tiburón de Groenlandia', style: 'shark', attack: 'lunge', move: 'swim', hp: 7, len: 200, h: 48, speed: 35, chaseSpeed: 80, aggro: 300, attackR: 150, lungeSpeed: 380, lungeTime: 0.5, damage: 6, r: 30, coins: 60, top: 0x5a6068, belly: 0x8a9098, fin: 0x444a50 }),
+    narwhalBoss: E({ name: 'Narval', style: 'narwhal', attack: 'charge', move: 'swim', hp: 22, len: 180, h: 52, speed: 70, chaseSpeed: 110, aggro: 620, attackR: 560, lungeSpeed: 700, lungeTime: 1.4, damage: 5, r: 32, coins: 1500, top: 0x7c8690, belly: 0xe2e8ec, fin: 0x5c6670, accent: 0x40484f, boss: true }),
+    lionsMane: E({ name: 'Medusa melena de león', style: 'jelly', attack: 'zap', move: 'swim', hp: 18, len: 130, h: 100, speed: 22, chaseSpeed: 38, aggro: 700, attackR: 0, lungeSpeed: 0, lungeTime: 0, damage: 3, r: 54, coins: 1600, top: 0xd8722a, belly: 0xffc27a, fin: 0xa04a1a, boss: true }),
+    polarBear: E({ name: 'Oso polar', style: 'bear', attack: 'lunge', move: 'swim', hp: 12, len: 220, h: 110, speed: 90, chaseSpeed: 130, aggro: 900, attackR: 160, lungeSpeed: 460, lungeTime: 0.35, damage: 6, r: 60, coins: 2600, top: 0xf2f0e6, belly: 0xe6e0cc, fin: 0x2a2a2a, boss: true }),
     kraken: E({ name: 'Kraken', style: 'squid', attack: 'grab', move: 'swim', hp: 70, len: 330, h: 96, speed: 70, chaseSpeed: 170, aggro: 900, attackR: 320, lungeSpeed: 560, lungeTime: 0.6, damage: 18, r: 64, coins: 12000, top: 0x5a1a3a, belly: 0xc0507a, fin: 0x3a0a22, boss: true }),
   }).map(([kind, d]) => [kind, { kind, ...d }]),
 ) as Record<EnemyKind, EnemyDef>;
@@ -383,7 +398,6 @@ const B = (o: Biome) => o;
  * Se guarda solo el título y quién era su jefe, por si se recuperan más adelante.
  */
 export const RETIRED_OCEANS: { name: string; icon: string; boss: string }[] = [
-  { name: 'Mar de Hielo', icon: '🧊', boss: 'Orca alfa («Témpano, la reina de los hielos»)' },
   { name: 'Océano Volcánico', icon: '🌋', boss: 'Serpiente de magma («Magmora, la serpiente de fuego»)' },
   { name: 'Abismo Eterno', icon: '🦑', boss: 'Kraken («Abisario, el kraken de las profundidades»)' },
 ];
@@ -439,6 +453,21 @@ export const OCEANS: Ocean[] = [
     ],
     weapons: [{ kind: 'speargun', from: 0 }, { kind: 'ice', from: 3 }, { kind: 'crossbow', from: 6 }, { kind: 'triple', from: 8 }],
     boss: 'boxCrab', jellyColors: [0xe8f4ff, 0xbfe8ff, 0xd8c8ff], hazards: {}, dark: [0.25, 0.55], depthMult: 1.6,
+  },
+  {
+    name: 'Mar de Hielo', desc: 'Aguas árticas bajo la banquisa', icon: '🧊',
+    biomes: [
+      B({ name: 'Bajo la Banquisa', surface: 0x8fd0ea, deep: 0x0c3a5a, rock: 0x8ab4cc, rockLight: 0xeaf8ff, rockDark: 0x40627c, top: 0xffffff, topAmount: 0.85, glowCracks: 0, decor: 'ice' }),
+      B({ name: 'Grietas de Hielo', surface: 0x5aa8cc, deep: 0x06223a, rock: 0x6c96b2, rockLight: 0xcfeeff, rockDark: 0x2e4a62, top: 0xf0faff, topAmount: 0.6, glowCracks: 0, decor: 'ice' }),
+    ],
+    enemies: [
+      { kind: 'beardedSeal', from: 0, per100m: 0.9 },
+      { kind: 'greenland', from: 0, per100m: 0.5 },
+      { kind: 'wolfEel', from: 2, per100m: 0.7 },
+      { kind: 'orca', from: 5, per100m: 0.3 },
+    ],
+    weapons: [{ kind: 'speargun', from: 0 }, { kind: 'ice', from: 0 }, { kind: 'crossbow', from: 4 }, { kind: 'triple', from: 7 }],
+    boss: 'polarBear', jellyColors: [0xf0a050, 0xffd0a0, 0xe8f4ff], hazards: { icicles: true }, dark: [0.35, 0.65], depthMult: 1.9,
   },
 ];
 
@@ -531,7 +560,7 @@ function buildLevels(): LevelDef[] {
         index: g,
         ocean: o,
         local: i,
-        name: g === 11 ? `${biome.name}: Colmillo` : g === 23 ? `${biome.name}: Fronda` : g === 35 ? `${biome.name}: Acorazado` : boss ? `${biome.name}: ${ENEMIES[boss].name}` : `${biome.name} ${SUFFIX[i]}`,
+        name: g === 11 ? `${biome.name}: Colmillo` : g === 23 ? `${biome.name}: Fronda` : g === 35 ? `${biome.name}: Acorazado` : g === 47 ? `${biome.name}: Nanuk` : boss ? `${biome.name}: ${ENEMIES[boss].name}` : `${biome.name} ${SUFFIX[i]}`,
         biome,
         goalM,
         worldW: Math.round(900 + d * 800),
@@ -685,10 +714,10 @@ export function bandAt(level: LevelDef, y: number): Band | null {
 
 /** Jefes que aparecen como minijefes cada 1000 m del modo infinito. */
 /** Guardianes de mitad de océano: cierran la meta de ese nivel hasta que los derrotas (índice global → enemigo). */
-export const GUARDIANS: Record<number, EnemyKind> = { 3: 'blueRing', 7: 'mantis', 15: 'otter', 19: 'inkOcto', 27: 'rockfish', 31: 'spotPrawn' };
+export const GUARDIANS: Record<number, EnemyKind> = { 3: 'blueRing', 7: 'mantis', 15: 'otter', 19: 'inkOcto', 27: 'rockfish', 31: 'spotPrawn', 39: 'narwhalBoss', 43: 'lionsMane' };
 
 /** Niveles cuyo jefe final se pelea en una arena propia tras una puerta (índice global → jefe). */
-export const ARENA_BOSS: Record<number, 'colmillo' | 'dragon' | 'boxcrab'> = { 11: 'colmillo', 23: 'dragon', 35: 'boxcrab' };
+export const ARENA_BOSS: Record<number, 'colmillo' | 'dragon' | 'boxcrab' | 'polarbear'> = { 11: 'colmillo', 23: 'dragon', 35: 'boxcrab', 47: 'polarbear' };
 
 /** Nombre épico de cada jefe para su presentación. */
 export const BOSS_TITLES: Partial<Record<EnemyKind, [string, string]>> = {
@@ -704,6 +733,9 @@ export const BOSS_TITLES: Partial<Record<EnemyKind, [string, string]>> = {
   rockfish: ['PEDRUSCO', 'el pez roca'],
   spotPrawn: ['CENTELLA', 'el camarón moteado'],
   boxCrab: ['ACORAZADO', 'el cangrejo de caja'],
+  narwhalBoss: ['TALADRO', 'el narval'],
+  lionsMane: ['MELENA', 'la medusa melena de león'],
+  polarBear: ['NANUK', 'el oso polar'],
 };
 
 export const ENDLESS_BOSSES: EnemyKind[] = ['tiger', 'octoBoss', 'sixgill'];

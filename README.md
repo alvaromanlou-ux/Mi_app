@@ -15,7 +15,7 @@ Cuevas más anchas que la pantalla, generadas a partir de un campo de densidad:
 pozo de entrada vertical, camino principal en zigzag, **callejones sin salida** con tesoros o armas al final,
 **grietas** estrechas que sirven de atajo y cámaras amplias.
 
-## Océanos (3 × 12 niveles = 36, por ahora)
+## Océanos (4 × 12 niveles = 48, por ahora)
 Biomas reales, uno tras otro. Cada océano tiene su paleta, peces, enemigos, armas y peligros, dos **guardianes**
 (niveles 4 y 8) y un **jefe de arena** tras una puerta en el nivel 12.
 Vamos océano a océano, ajustando la progresión según se juega.
@@ -25,9 +25,10 @@ Vamos océano a océano, ajustando la progresión según se juega.
 | 🐠 Mar Turquesa | Barracuda, pez león, tiburón, morena | Arpón, burbujas | Medusas | Tiburón tigre colosal |
 | 🌿 Océano Esmeralda (bosques de kelp) | Morena, cangrejo gigante, raya eléctrica, martillo, pez espada | Arpón, triple, ballesta | Medusas | Fronda, el dragón de mar foliáceo |
 | 💠 Mar de Cristal (arrecifes de esponjas de cristal) | Cangrejo real, quimera, pez lobo, pulpo camuflado, tiburón de seis branquias | Arpón, hielo, ballesta, triple | Oscuridad | Acorazado, el cangrejo de caja |
+| 🧊 Mar de Hielo (el Ártico, bajo la banquisa) | Foca barbuda, tiburón de Groenlandia, pez lobo, orca | Arpón, hielo, ballesta, triple | Carámbanos, oscuridad | Nanuk, el oso polar |
 
 **Océanos retirados** (de momento solo queda la idea del jefe, por si se recuperan):
-🧊 Mar de Hielo, con la orca alfa *Témpano*; 🌋 Océano Volcánico, con la serpiente de magma *Magmora*;
+🌋 Océano Volcánico, con la serpiente de magma *Magmora*;
 🦑 Abismo Eterno, con el kraken *Abisario*. Están en `RETIRED_OCEANS` (`src/config.ts`).
 
 ### Pausa, ajustes y tutorial
@@ -169,6 +170,24 @@ cartel de **«CUIDADO · PINZAS»**.
 - **Si te quedas encima de él** (fases 2 y 3), cierra las dos pinzas por encima de su cabeza (aviso con dos franjas rojas).
 - Tres fases (3 golpes cada una): en la 2 barre dos veces seguidas (una pinza y luego la otra); en la 3 a veces
   hace **tijera** con las dos a la vez, avisa menos, anda más deprisa y se queda menos tiempo expuesto.
+
+### Mar de Hielo: guardianes y jefe
+- **Taladro, el narval** (nivel 4): ronda a media distancia; de pronto empieza a girar sobre sí mismo con un efecto de
+  taladro y embiste en línea recta. Si te ensarta, te lleva consigo hasta chocar contra el hielo (con el acelerón te
+  sueltas). Si se estrella, el colmillo se queda clavado unos segundos y recibe el doble de daño.
+- **Melena, la medusa melena de león** (nivel 8): tentáculos larguísimos que se tienden hacia ti como una cortina y
+  envenenan (siguen quitando oxígeno un rato). Los disparos y el cuchillo cortan los tentáculos; así se abre paso hasta
+  su campana. Vuelven a crecer poco a poco.
+- **Nanuk, el oso polar** (nivel 12, tras la puerta de hielo con el cartel «CUIDADO · OSO POLAR»): una cueva de hielo
+  medio llena de agua. Arriba hay aire (en la superficie se respira) y un témpano flotante donde vive el oso.
+  - Desde el témpano da zarpazos al agua si te acercas a la superficie; luego se tira de un salto a por ti.
+  - En el agua alterna **mordiscos** (se lanza con la boca abierta) y **zarpazos** (barre con la pata delantera);
+    en la fase 3 repite mordiscos.
+  - Caza los peces de la cueva (tú no puedes cogerlos) y los lanza a su témpano. Al perder vida o cada cierto tiempo,
+    sube a comérselos: cada pez le recarga un punto de **escudo**, que absorbe tus golpes antes que la vida.
+  - **Arma: arpón-ancla** (⚓). Hace daño y, si se clava en algo que flota, tira de ello con fuerza.
+    Clavado en el témpano, lo inclina: los peces vuelven al agua y, si Nanuk está encima, cae aturdido, y mientras
+    está aturdido los golpes le quitan vida directamente.
 
 ### Peligros y enemigos especiales
 - **Remolinos:** arrastran en espiral hacia el centro; hay que nadar con fuerza para salir.

@@ -639,3 +639,144 @@ export class BoxCrabFrontModel {
     disposeObj(this.obj);
   }
 }
+
+// ================================================================= oso polar
+
+export interface BearPose {
+  x: number;
+  y: number;
+  face: number; // 1 derecha, -1 izquierda
+  tilt: number; // cabeceo (rad, + = morro hacia arriba)
+  swim: number; // fase del braceo
+  mouth: number; // 0–1
+  swipe: number; // 0–1, zarpa delantera levantada y lanzada
+  stand: number; // 0–1, de pie sobre el hielo
+  eat: number; // 0–1, cabeza agachada comiendo
+  flash: number;
+  dead: number;
+}
+
+/** Oso polar: cuerpo macizo con joroba, cabeza alargada, patas anchas con garras. */
+export class PolarBearModel {
+  readonly obj = new THREE.Group();
+  private body = new THREE.Group();
+  private head = new THREE.Group();
+  private jaw = new THREE.Group();
+  private legs: { g: THREE.Group; front: boolean; side: number }[] = [];
+  private mats: THREE.MeshToonMaterial[] = [];
+  private faceA = 0;
+  constructor(L = 220, H = 110) {
+    const FUR = col(0xf4f1e6);
+    const SHADE = col(0xd6cfb8);
+    const fur = (top: THREE.Color, low: THREE.Color, r: number) => (_x: number, y: number) => top.clone().lerp(low, THREE.MathUtils.clamp(0.5 - y / (r * 2), 0, 1));
+    this.obj.add(this.body);
+    // Tronco con joroba en los hombros
+    const tg = new THREE.SphereGeometry(1, 22, 14);
+    tg.scale(L * 0.4, H * 0.36, H * 0.38);
+    const trunk = vmesh(tg, this.mats, fur(FUR, SHADE, H * 0.36));
+    this.body.add(trunk);
+    const hg = new THREE.SphereGeometry(1, 16, 12);
+    hg.scale(L * 0.18, H * 0.3, H * 0.34);
+    const hump = vmesh(hg, this.mats, fur(FUR, SHADE, H * 0.3));
+    hump.position.set(L * 0.14, H * 0.12, 0);
+    this.body.add(hump);
+    const rg = new THREE.SphereGeometry(1, 14, 10);
+    rg.scale(L * 0.17, H * 0.3, H * 0.34);
+    const rump = vmesh(rg, this.mats, fur(FUR, SHADE, H * 0.3));
+    rump.position.set(-L * 0.26, H * 0.02, 0);
+    this.body.add(rump);
+    const tail = vmesh(new THREE.SphereGeometry(H * 0.07, 8, 6), this.mats, solid(0xe8e2d0));
+    tail.position.set(-L * 0.42, H * 0.08, 0);
+    this.body.add(tail);
+    // Cuello y cabeza
+    const ng = new THREE.SphereGeometry(1, 14, 10);
+    ng.scale(L * 0.14, H * 0.24, H * 0.26);
+    const neck = vmesh(ng, this.mats, fur(FUR, SHADE, H * 0.24));
+    neck.position.set(L * 0.34, H * 0.06, 0);
+    this.body.add(neck);
+    this.head.position.set(L * 0.44, H * 0.1, 0);
+    this.body.add(this.head);
+    const sk = new THREE.SphereGeometry(1, 16, 12);
+    sk.scale(H * 0.27, H * 0.21, H * 0.2);
+    this.head.add(vmesh(sk, this.mats, fur(FUR, SHADE, H * 0.21)));
+    const sn = new THREE.SphereGeometry(1, 14, 10);
+    sn.scale(H * 0.2, H * 0.12, H * 0.13);
+    const snout = vmesh(sn, this.mats, fur(col(0xf0ece0), SHADE, H * 0.12));
+    snout.position.set(H * 0.24, -H * 0.03, 0);
+    this.head.add(snout);
+    const nose = vmesh(new THREE.SphereGeometry(H * 0.05, 8, 6), this.mats, solid(0x161616));
+    nose.position.set(H * 0.42, -H * 0.01, 0);
+    this.head.add(nose);
+    for (const s of [1, -1]) {
+      const eye = vmesh(new THREE.SphereGeometry(H * 0.03, 8, 6), this.mats, solid(0x121212));
+      eye.position.set(H * 0.14, H * 0.08, s * H * 0.12);
+      this.head.add(eye);
+      const ear = vmesh(new THREE.SphereGeometry(H * 0.055, 8, 6), this.mats, solid(0xe6e0cc));
+      ear.position.set(-H * 0.06, H * 0.19, s * H * 0.12);
+      this.head.add(ear);
+    }
+    // Mandíbula
+    this.jaw.position.set(H * 0.1, -H * 0.09, 0);
+    const jg = new THREE.SphereGeometry(1, 12, 8);
+    jg.scale(H * 0.22, H * 0.05, H * 0.11);
+    jg.translate(H * 0.16, 0, 0);
+    this.jaw.add(vmesh(jg, this.mats, solid(0xe8e2d0)));
+    const mouthIn = vmesh(new THREE.SphereGeometry(1, 10, 6), this.mats, solid(0x5a1a22));
+    mouthIn.scale.set(H * 0.16, H * 0.03, H * 0.08);
+    mouthIn.position.set(H * 0.16, H * 0.04, 0);
+    this.jaw.add(mouthIn);
+    for (const s of [1, -1]) {
+      const fang = vmesh(new THREE.ConeGeometry(H * 0.018, H * 0.06, 4), this.mats, solid(0xffffff));
+      fang.position.set(H * 0.32, H * 0.05, s * H * 0.05);
+      this.jaw.add(fang);
+    }
+    this.head.add(this.jaw);
+    // Patas: delanteras bajo los hombros, traseras bajo la grupa
+    for (const [x, front] of [[L * 0.2, true], [-L * 0.24, false]] as [number, boolean][]) {
+      for (const s of [1, -1]) {
+        const g = new THREE.Group();
+        g.position.set(x, -H * 0.18, s * H * 0.22);
+        const lg = new THREE.CylinderGeometry(H * 0.1, H * 0.12, H * 0.5, 10);
+        lg.translate(0, -H * 0.25, 0);
+        g.add(vmesh(lg, this.mats, fur(FUR, SHADE, H * 0.25)));
+        const pg = new THREE.SphereGeometry(1, 12, 8);
+        pg.scale(H * 0.16, H * 0.07, H * 0.13);
+        const paw = vmesh(pg, this.mats, solid(0xece6d4));
+        paw.position.set(H * 0.05, -H * 0.52, 0);
+        g.add(paw);
+        for (let k = -1; k <= 1; k++) {
+          const cg = new THREE.ConeGeometry(H * 0.016, H * 0.07, 4);
+          cg.rotateZ(-Math.PI / 2);
+          const claw = vmesh(cg, this.mats, solid(0x2a2622));
+          claw.position.set(H * 0.2, -H * 0.54, k * H * 0.045);
+          g.add(claw);
+        }
+        this.body.add(g);
+        this.legs.push({ g, front, side: s });
+      }
+    }
+    this.obj.traverse((o) => (o.frustumCulled = false));
+  }
+
+  update(p: BearPose, dt: number): void {
+    this.obj.position.set(p.x, -p.y - p.dead * 20, 0);
+    const target = p.face >= 0 ? 0 : Math.PI;
+    this.faceA += (target - this.faceA) * Math.min(1, dt * 6);
+    this.obj.rotation.set(p.dead * Math.PI * 0.9, -this.faceA + 0.35 * Math.cos(this.faceA), p.tilt * (1 - p.stand));
+    // Patas: braceo al nadar, rectas de pie
+    for (const l of this.legs) {
+      const ph = p.swim + (l.front ? 0 : Math.PI) + (l.side > 0 ? 0 : Math.PI * 0.5);
+      const paddle = Math.sin(ph) * 0.7 * (1 - p.stand);
+      let rot = paddle + (1 - p.stand) * (l.front ? -0.5 : 0.6);
+      // Zarpazo: la pata delantera cercana se levanta y se lanza hacia delante
+      if (l.front && l.side > 0) rot = rot * (1 - p.swipe) + p.swipe * (-2.3 + Math.sin(p.swipe * Math.PI) * 0.6);
+      l.g.rotation.z = rot;
+    }
+    this.head.rotation.z = -p.eat * 0.7 + p.mouth * 0.15;
+    this.jaw.rotation.z = -p.mouth * 0.6;
+    setFx(this.mats, p.flash, 0);
+  }
+  dispose(): void {
+    disposeObj(this.obj);
+  }
+}

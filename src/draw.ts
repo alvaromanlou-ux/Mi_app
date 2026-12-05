@@ -445,8 +445,45 @@ export function drawEnemy(g: G, def: EnemyDef, p: EnemyPose): void {
     case 'squid': return drawBigSquid(g, def, p);
     case 'lionfish': return drawLionfish(g, def, p);
     case 'serpent': return drawSerpent(g, def, p);
+    case 'jelly': return drawBigJelly(g, def, p);
+    case 'bear': return drawBear(g, def, p);
     default: return drawSharkLike(g, def, p);
   }
+}
+
+/** Medusa grande (bestiario): campana y una melena de tentáculos. */
+function drawBigJelly(g: G, def: EnemyDef, p: EnemyPose): void {
+  const w = def.len * 0.5;
+  for (let k = 0; k < 9; k++) {
+    const x = p.x - w * 0.7 + (k / 8) * w * 1.4;
+    g.lineStyle(2.5, def.top, 0.8);
+    g.beginPath();
+    g.moveTo(x, p.y);
+    for (let j = 1; j <= 8; j++) g.lineTo(x + Math.sin(j * 0.9 + k) * 6, p.y + j * def.h * 0.12);
+    g.strokePath();
+  }
+  g.fillStyle(def.belly, 0.9);
+  g.slice(p.x, p.y, w, Math.PI, 0, false);
+  g.fillPath();
+  g.fillStyle(def.top, 0.9);
+  g.fillEllipse(p.x, p.y - w * 0.35, w * 1.1, w * 0.5);
+}
+
+/** Oso polar (bestiario), de perfil nadando. */
+function drawBear(g: G, def: EnemyDef, p: EnemyPose): void {
+  const L = def.len * 0.5;
+  const H = def.h * 0.5;
+  g.fillStyle(0xd8d4c4);
+  g.fillEllipse(p.x - L * 0.3, p.y + H * 0.45, L * 0.35, H * 0.5);
+  g.fillEllipse(p.x + L * 0.2, p.y + H * 0.45, L * 0.35, H * 0.5);
+  g.fillStyle(def.top);
+  g.fillEllipse(p.x, p.y, L * 1.6, H * 1.1);
+  g.fillEllipse(p.x + L * 0.85, p.y - H * 0.25, L * 0.6, H * 0.7);
+  g.fillEllipse(p.x + L * 1.15, p.y - H * 0.15, L * 0.35, H * 0.4);
+  g.fillCircle(p.x + L * 0.7, p.y - H * 0.6, H * 0.15);
+  g.fillStyle(0x1a1a1a);
+  g.fillCircle(p.x + L * 1.3, p.y - H * 0.18, H * 0.09);
+  g.fillCircle(p.x + L * 0.95, p.y - H * 0.35, H * 0.06);
 }
 
 const sealProfile: Profile = (u) => (u < 0.18 ? 0.55 + 0.45 * Math.sin((u / 0.18) * (Math.PI / 2)) : Math.cos((((u - 0.18) / 0.82) * Math.PI) / 2) * 0.8 + 0.2);
