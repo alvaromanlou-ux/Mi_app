@@ -374,7 +374,7 @@ export class MantisShrimpModel implements Model3D {
  * - cola gruesa y plana como un remo, de punta redondeada, estirada hacia atrás;
  * - cabeza redonda y canosa algo levantada, de frente ancha, hocico corto con dos almohadillas de bigotes abultadas,
  *   nariz negra grande, ojos pequeños y brillantes y orejitas redondas;
- * - patas traseras anchas y palmeadas, asomando hacia arriba; manitas sujetando una piedra sobre el pecho.
+ * - patas traseras anchas y palmeadas, asomando hacia arriba; manitas colgando bajo el pecho con una piedra.
  * mouth: levanta la piedra para lanzarla; extend > 0.5: ya la ha lanzado.
  */
 export class SeaOtterModel implements Model3D {
@@ -489,7 +489,7 @@ export class SeaOtterModel implements Model3D {
       this.feet.push(ft);
       // Brazos cortos del hombro a la piedra (se orientan solos hacia ella), con manitas
       const arm = new THREE.Group();
-      arm.position.set(tAt(0.86), H * 0.38, s * H * 0.3);
+      arm.position.set(tAt(0.86), -H * 0.18, s * H * 0.3);
       const ag = new THREE.CylinderGeometry(H * 0.075, H * 0.095, 1, 10);
       ag.translate(0, 0.5, 0);
       const limb = mesh(ag, this.mats, () => FUR.clone().lerp(GREY, 0.25));
@@ -502,10 +502,11 @@ export class SeaOtterModel implements Model3D {
       this.body.add(arm);
       this.arms.push(arm);
     }
-    // Piedra apoyada sobre el pecho
+    // Piedra en las manitas, bajo el pecho
     this.stone = mesh(new THREE.IcosahedronGeometry(H * 0.16, 1), this.mats, (x, y) => (noise(x * 0.3, y * 0.3) > 0.3 ? col(0x6e737a) : col(0x9aa0a8)));
-    const [cy, hh] = prof(0.72);
-    this.stoneBase.set(tAt(0.74), H * (cy + hh) + H * 0.06, 0);
+    // Las manitas cuelgan bajo el pecho con la piedra
+    const [cy, hh] = prof(0.8);
+    this.stoneBase.set(tAt(0.86) + H * 0.12, H * (cy - hh * 0.92) - H * 0.2, 0);
     this.stone.position.copy(this.stoneBase);
     this.body.add(this.stone);
     this.obj.traverse((o) => (o.frustumCulled = false));
@@ -518,12 +519,12 @@ export class SeaOtterModel implements Model3D {
     const lift = p.mouth;
     const thrown = p.extend >= 0.5;
     this.stone.visible = !thrown;
-    this.stone.position.copy(this.stoneBase).add(new THREE.Vector3(-lift * H * 0.25, lift * H * 0.5, 0));
+    this.stone.position.copy(this.stoneBase).add(new THREE.Vector3(-lift * H * 0.35, -lift * H * 0.1, 0));
     // Cada manita va a un lado de la piedra (o al pecho si ya la lanzó)
     this.arms.forEach((a, i) => {
       const { limb, pw, side } = a.userData as { limb: THREE.Mesh; pw: THREE.Mesh; side: number };
       const target = thrown
-        ? this.stoneBase.clone().add(new THREE.Vector3(H * 0.05, -H * 0.12, side * H * 0.16))
+        ? this.stoneBase.clone().add(new THREE.Vector3(H * 0.05, H * 0.05, side * H * 0.16))
         : this.stone.position.clone().add(new THREE.Vector3(H * 0.02, -H * 0.02, side * H * 0.15));
       target.y += Math.sin(p.phase * 1.4 + i) * H * 0.02;
       const d = target.sub(a.position);
