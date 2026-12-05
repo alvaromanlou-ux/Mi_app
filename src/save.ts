@@ -12,6 +12,7 @@ export interface Settings {
   tutorialDone: boolean;
   aimTip?: boolean;
   controls?: Partial<import('./controls').Controls>;
+  creatorTp?: boolean; // creador: botón de teletransporte al fondo en la pausa
 }
 
 const DEFAULT_SETTINGS: Settings = { music: 0.8, sfx: 0.9, vibration: true, sensitivity: 1, joystick: 'floating', tutorialDone: false };

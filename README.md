@@ -197,7 +197,8 @@ cartel de **«CUIDADO · PINZAS»**.
   - **Arma: señuelo de foca** (🦭, dos cargas que se recargan). Flota hasta el agujero más cercano; el oso va a por
     él, lo revienta y se queda **aturdido** con la cabeza dentro mucho más tiempo (y recibe más daño).
   - **Fase 2:** si te alejas de los agujeros o pasa un rato, se tira al agua a perseguirte (mordiscos y zarpazos) y
-    luego vuelve a salir por un agujero.
+    luego vuelve a salir por un agujero. Si sueltas la foca mientras nada, se queda flotando donde la sueltas; el oso
+    va a por ella, la muerde y se queda **aturdido** flotando, con la cabeza al descubierto: ahí sí le hace daño el arpón.
   - **Fase 3:** más rápido, avisa menos, a veces amaga en un agujero y corre a otro, sus golpes sueltan trozos de
     hielo y **dos agujeros se congelan** (menos sitios para respirar).
 
@@ -254,6 +255,8 @@ La roca se pinta en un **Web Worker**, así que no congela el juego al bajar rá
 
 ## Modo creador
 En la tienda, **🛠 Creador**: desbloquear todo, mejoras al máximo o a cero, +100.000 monedas o borrar el progreso.
+También **Teletransporte al fondo** (SÍ/NO): con él activado, la pausa de cada nivel muestra **🛠 Ir al fondo**, que te
+lleva al instante justo encima de los guardianes, el jefe o la puerta (con el aire lleno).
 
 ## Técnica
 - Phaser 3 + Three.js + TypeScript + Vite. Todo se genera por código: no hay imágenes, modelos ni archivos de audio.

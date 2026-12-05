@@ -2208,22 +2208,59 @@ export class DiveScene extends Phaser.Scene {
     audio.click();
     this.tweens.pauseAll();
     this.time.paused = true;
-    const layer = modal(this, GAME_W - 80, 520, GRAD.night, 0x60a5fa, 190);
+    const tp = !!getSettings().creatorTp && !this.endless && this.phase !== 'over';
+    const H = tp ? 592 : 520;
+    const layer = modal(this, GAME_W - 80, H, GRAD.night, 0x60a5fa, 190);
     this.pauseLayer = layer;
-    const top = (GAME_H - 520) / 2;
+    const top = (GAME_H - H) / 2;
     layer.add(label(this, GAME_W / 2, top + 60, '⏸', 40, '#ffffff', 800));
     layer.add(label(this, GAME_W / 2, top + 112, 'PAUSA', 34, '#ffffff', 900).setLetterSpacing(2));
     const lv = this.endless ? '♾️ Modo infinito' : `${OCEANS[this.level.ocean].icon} ${this.level.name}`;
     layer.add(label(this, GAME_W / 2, top + 148, lv, 15, 'rgba(255,255,255,0.75)', 800));
     const items: [string, () => void, PillOpts][] = [
       ['▶  Continuar', () => this.closePause(), { color: C.ink }],
+      ...(tp ? [['🛠  Ir al fondo', () => this.creatorTeleport(), { fill: 0xfde68a, color: '#92400e' }] as [string, () => void, PillOpts]] : []),
       ['⚙️  Ajustes', () => openSettings(this, undefined, 210), { outline: 0xffffff, color: '#ffffff' }],
       ['↻  Reiniciar', () => this.quitTo('Dive'), { outline: 0xffffff, color: '#ffffff' }],
       ['🏠  Salir al menú', () => this.quitTo('Shop'), { outline: 0xffffff, color: '#ffffff' }],
     ];
     items.forEach(([txt, fn, o], i) => layer.add(pill(this, GAME_W / 2, top + 210 + i * 72, GAME_W - 140, 56, txt, fn, { size: 19, ...o })));
-    layer.add(label(this, GAME_W / 2, top + 496, 'Salir o reiniciar pierde lo conseguido en esta inmersión', 12, 'rgba(255,255,255,0.6)', 700));
+    layer.add(label(this, GAME_W / 2, top + H - 24, 'Salir o reiniciar pierde lo conseguido en esta inmersión', 12, 'rgba(255,255,255,0.6)', 700));
     pinToScreen(layer);
+  }
+
+  /** Creador: salta al fondo del nivel, justo encima de los guardianes, el jefe o la puerta. */
+  private creatorTeleport(): void {
+    const c = this.cave;
+    let spot: { x: number; y: number } | null = null;
+    for (let dy = 420; dy < 1400 && !spot; dy += 40) {
+      for (const dx of [0, -80, 80, -160, 160, -240, 240, -320, 320]) {
+        const x = c.goal.x + dx;
+        const y = c.goalPx - dy;
+        if (y > 80 && c.isOpen(x, y, 40)) {
+          spot = { x, y };
+          break;
+        }
+      }
+    }
+    if (!spot) spot = c.randomOpen(new Rng(7), c.goalPx - 900, c.goalPx - 300, 30) ?? { x: c.goal.x, y: c.goalPx - 300 };
+    this.closePause();
+    if (this.phase !== 'water') {
+      this.meter.clear();
+      this.hint.setVisible(false);
+      this.px = spot.x;
+      this.py = spot.y;
+      this.enterWater();
+    }
+    this.boostV = 0;
+    this.px = spot.x;
+    this.py = spot.y;
+    this.vx = 0;
+    this.vy = 0;
+    this.oxygen = this.stats.oxygen;
+    this.cameras.main.setScroll(clamp(this.px - GAME_W / 2, 0, Math.max(0, c.W - GAME_W)), this.py - GAME_H * 0.45);
+    this.cameras.main.flash(250, 255, 240, 180);
+    audio.boost();
   }
 
   private closePause(): void {

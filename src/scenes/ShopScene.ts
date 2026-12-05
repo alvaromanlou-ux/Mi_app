@@ -4,7 +4,7 @@ import { ENDLESS_BAND_M, ENDLESS_DARK_M, ENDLESS_LEVEL, GAME_W, LEVELS, LEVELS_P
 import { C, GRAD, L, glass, header, iconBadge, label, lt, modal, panel, pill, pinToScreen, segmented, tappable } from '../kit';
 import { menuOcean } from '../menuBg';
 import { fishGoal, starCount } from '../meta';
-import { GameMode, getMeta, getMode, getSave, persist, resetSave, setMode } from '../save';
+import { GameMode, getMeta, getMode, getSave, getSettings, persist, resetSave, setMode } from '../save';
 import { openSettings } from '../settingsUi';
 import { setupCamera } from '../ui';
 
@@ -216,7 +216,12 @@ export class ShopScene extends Phaser.Scene {
       this.scene.restart();
       this.time.delayedCall(50, () => this.toast(msg));
     };
+    const tp = !!getSettings().creatorTp;
     const items: [string, () => void][] = [
+      [`Teletransporte al fondo: ${tp ? 'SÍ' : 'NO'}`, () => {
+        getSettings().creatorTp = !tp;
+        finish(tp ? 'Teletransporte desactivado' : 'Teletransporte activado: está en la pausa');
+      }],
       ['Todo desbloqueado y al máximo', () => {
         save.unlocked = LEVELS.length - 1;
         for (const u of UPGRADES) save.upgrades[u.id] = u.maxLevel;
@@ -241,7 +246,7 @@ export class ShopScene extends Phaser.Scene {
         finish('Progreso borrado');
       }],
     ];
-    items.forEach(([txt, fn], i) => layer.add(pill(this, GAME_W / 2, 310 + i * 70, GAME_W - 130, 56, txt, fn, { size: 17, color: i === 4 ? '#b91c1c' : C.ink })));
+    items.forEach(([txt, fn], i) => layer.add(pill(this, GAME_W / 2, 296 + i * 64, GAME_W - 130, 52, txt, fn, { size: 17, color: i === 5 ? '#b91c1c' : i === 0 ? '#92400e' : C.ink })));
     layer.add(pill(this, GAME_W / 2, 690, 200, 52, 'Cerrar', () => layer.destroy(), { outline: 0xffffff, color: '#ffffff' }));
     pinToScreen(layer);
   }
