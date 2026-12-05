@@ -6,7 +6,7 @@ import {
   BodySpec, Creature3D, JAW_Y, bodyGeometry, eelP, enemyGeometry, enemyHas3D, eyes, fishP, merge, mouthParts, orient, shapeFin, sphereGeo, cylGeo, swimMaterial,
 } from './models3d';
 import { addRim, toonGradient } from './three3d';
-import { RockPalette, RockfishModel, SpotPrawnModel } from './bosses3d';
+import { LionsManeModel, RockPalette, RockfishModel, SpotPrawnModel } from './bosses3d';
 
 export interface Pose3D {
   x: number;
@@ -1120,7 +1120,7 @@ class RollModel implements Model3D {
 
 export function makeEnemyModel(def: EnemyDef, pal?: RockPalette): Model3D | null {
   if (def.kind === 'narwhalBoss') return new RollModel(new BodyModel(enemyGeometry(def), def.len, 0.09, def.h));
-  if (def.kind === 'lionsMane') return new JellyModel(def.len * 0.48, def.top, true);
+  if (def.kind === 'lionsMane') return new LionsManeModel(def.len * 0.62);
   if (def.kind === 'spotPrawn') return new SpotPrawnModel(def);
   if (def.kind === 'rockfish') return new RockfishModel(def, pal ?? { rock: 0x6a7a8a, rockLight: 0xb8c8d8, rockDark: 0x2f3a48 });
   if (enemyHas3D(def)) {

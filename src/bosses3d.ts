@@ -30,6 +30,15 @@ function vmesh(g: THREE.BufferGeometry, mats: THREE.MeshToonMaterial[], fn: (x: 
 }
 const solid = (c: number) => () => col(c);
 
+/** Malla que conserva los colores por vértice que ya trae la geometría. */
+function vkeep(g: THREE.BufferGeometry, mats: THREE.MeshToonMaterial[]): THREE.Mesh {
+  const m = vcMat();
+  mats.push(m);
+  const mesh = new THREE.Mesh(g, m);
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
 // ============================================================ camarón moteado
 
 /**
@@ -656,99 +665,154 @@ export interface BearPose {
   dead: number;
 }
 
-/** Oso polar: cuerpo macizo con joroba, cabeza alargada, patas anchas con garras. */
+/** Cuerpo de una pieza, de la grupa al hocico, a partir de perfiles (centro, alto y ancho a lo largo del eje). */
+function loftBody(L: number, H: number, keys: [number, number, number, number][], color: (u: number, yn: number, zn: number) => THREE.Color, rings = 40, sides = 22): THREE.BufferGeometry {
+  const at = (u: number) => {
+    let i = 0;
+    while (i < keys.length - 2 && keys[i + 1][0] < u) i++;
+    const a = keys[i];
+    const b = keys[i + 1];
+    const t = THREE.MathUtils.clamp((u - a[0]) / (b[0] - a[0] || 1), 0, 1);
+    const e = t * t * (3 - 2 * t);
+    return [a[1] + (b[1] - a[1]) * e, a[2] + (b[2] - a[2]) * e, a[3] + (b[3] - a[3]) * e];
+  };
+  const pos: number[] = [];
+  const colr: number[] = [];
+  const idx: number[] = [];
+  for (let r = 0; r <= rings; r++) {
+    const u = r / rings;
+    const [cy, hh, hw] = at(u);
+    const x = L * (u - 0.5);
+    for (let k = 0; k < sides; k++) {
+      const a = (k / sides) * Math.PI * 2;
+      let yn = Math.sin(a);
+      const zn = Math.cos(a);
+      // Vientre algo más plano que el lomo
+      if (yn < 0) yn *= 0.88;
+      pos.push(x, H * (cy + yn * hh), H * zn * hw);
+      const c = color(u, Math.sin(a), zn);
+      colr.push(c.r, c.g, c.b);
+    }
+  }
+  for (let r = 0; r < rings; r++) {
+    for (let k = 0; k < sides; k++) {
+      const a = r * sides + k;
+      const b = r * sides + ((k + 1) % sides);
+      const c = (r + 1) * sides + k;
+      const d = (r + 1) * sides + ((k + 1) % sides);
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  // Tapas
+  const t0 = pos.length / 3;
+  const c0 = at(0);
+  pos.push(-L * 0.5 - 1, H * c0[0], 0);
+  const cc0 = color(0, 0, 0);
+  colr.push(cc0.r, cc0.g, cc0.b);
+  const t1 = pos.length / 3;
+  const c1 = at(1);
+  pos.push(L * 0.5 + 1, H * c1[0], 0);
+  const cc1 = color(1, 0, 0);
+  colr.push(cc1.r, cc1.g, cc1.b);
+  for (let k = 0; k < sides; k++) {
+    idx.push(t0, (k + 1) % sides, k);
+    const base = rings * sides;
+    idx.push(t1, base + k, base + ((k + 1) % sides));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Pata gruesa y cónica con una zarpa ancha (eje hacia abajo). */
+function bearLeg(H: number, len: number, thick: number, front: boolean): THREE.BufferGeometry {
+  const keys: [number, number, number, number][] = front
+    ? [[0, 0, thick * 1.05, thick * 0.95], [0.35, 0, thick * 0.9, thick * 0.8], [0.75, 0.02, thick * 0.62, thick * 0.6], [0.9, 0.05, thick * 0.66, thick * 0.72], [1, 0.08, thick * 0.3, thick * 0.4]]
+    : [[0, 0, thick * 1.35, thick * 1.1], [0.3, 0, thick * 1.15, thick], [0.65, -0.02, thick * 0.66, thick * 0.6], [0.9, 0.04, thick * 0.66, thick * 0.74], [1, 0.08, thick * 0.3, thick * 0.4]];
+  const FUR = col(0xf3efe2);
+  const SH = col(0xd6cdb4);
+  const g = loftBody(len, H, keys, (u, yn) => FUR.clone().lerp(SH, THREE.MathUtils.clamp(u * 0.6 - yn * 0.2, 0, 0.7)), 14, 14);
+  // El eje de la pata va hacia abajo: la "u" de 0 a 1 es de la cadera a la zarpa
+  g.rotateZ(-Math.PI / 2);
+  g.translate(0, -len / 2, 0);
+  return g;
+}
+
+/** Oso polar: cuerpo alargado de una pieza (grupa ancha, joroba en los hombros, cuello largo, cabeza pequeña y hocico). */
 export class PolarBearModel {
   readonly obj = new THREE.Group();
   private body = new THREE.Group();
-  private head = new THREE.Group();
   private jaw = new THREE.Group();
   private legs: { g: THREE.Group; front: boolean; side: number }[] = [];
   private mats: THREE.MeshToonMaterial[] = [];
   private faceA = 0;
   constructor(L = 220, H = 110) {
-    const FUR = col(0xf4f1e6);
-    const SHADE = col(0xd6cfb8);
-    const fur = (top: THREE.Color, low: THREE.Color, r: number) => (_x: number, y: number) => top.clone().lerp(low, THREE.MathUtils.clamp(0.5 - y / (r * 2), 0, 1));
+    const FUR = col(0xf6f3ea);
+    const CREAM = col(0xe9e1c9);
+    const SHADE = col(0xcfc4a6);
+    const DARK = col(0x1b1b1d);
     this.obj.add(this.body);
-    // Tronco con joroba en los hombros
-    const tg = new THREE.SphereGeometry(1, 22, 14);
-    tg.scale(L * 0.4, H * 0.36, H * 0.38);
-    const trunk = vmesh(tg, this.mats, fur(FUR, SHADE, H * 0.36));
-    this.body.add(trunk);
-    const hg = new THREE.SphereGeometry(1, 16, 12);
-    hg.scale(L * 0.18, H * 0.3, H * 0.34);
-    const hump = vmesh(hg, this.mats, fur(FUR, SHADE, H * 0.3));
-    hump.position.set(L * 0.14, H * 0.12, 0);
-    this.body.add(hump);
-    const rg = new THREE.SphereGeometry(1, 14, 10);
-    rg.scale(L * 0.17, H * 0.3, H * 0.34);
-    const rump = vmesh(rg, this.mats, fur(FUR, SHADE, H * 0.3));
-    rump.position.set(-L * 0.26, H * 0.02, 0);
-    this.body.add(rump);
-    const tail = vmesh(new THREE.SphereGeometry(H * 0.07, 8, 6), this.mats, solid(0xe8e2d0));
-    tail.position.set(-L * 0.42, H * 0.08, 0);
-    this.body.add(tail);
-    // Cuello y cabeza
-    const ng = new THREE.SphereGeometry(1, 14, 10);
-    ng.scale(L * 0.14, H * 0.24, H * 0.26);
-    const neck = vmesh(ng, this.mats, fur(FUR, SHADE, H * 0.24));
-    neck.position.set(L * 0.34, H * 0.06, 0);
-    this.body.add(neck);
-    this.head.position.set(L * 0.44, H * 0.1, 0);
-    this.body.add(this.head);
-    const sk = new THREE.SphereGeometry(1, 16, 12);
-    sk.scale(H * 0.27, H * 0.21, H * 0.2);
-    this.head.add(vmesh(sk, this.mats, fur(FUR, SHADE, H * 0.21)));
-    const sn = new THREE.SphereGeometry(1, 14, 10);
-    sn.scale(H * 0.2, H * 0.12, H * 0.13);
-    const snout = vmesh(sn, this.mats, fur(col(0xf0ece0), SHADE, H * 0.12));
-    snout.position.set(H * 0.24, -H * 0.03, 0);
-    this.head.add(snout);
-    const nose = vmesh(new THREE.SphereGeometry(H * 0.05, 8, 6), this.mats, solid(0x161616));
-    nose.position.set(H * 0.42, -H * 0.01, 0);
-    this.head.add(nose);
+    // u: 0 grupa → 1 punta del hocico; [u, centro, semialto, semiancho] en unidades de H
+    const keys: [number, number, number, number][] = [
+      [0, 0.08, 0.04, 0.04], [0.035, 0.08, 0.27, 0.27], [0.1, 0.05, 0.4, 0.38], [0.26, 0.02, 0.43, 0.41],
+      [0.44, 0.07, 0.46, 0.4], [0.55, 0.08, 0.39, 0.33], [0.64, 0.1, 0.27, 0.24], [0.72, 0.1, 0.24, 0.22],
+      [0.79, 0.09, 0.25, 0.23], [0.86, 0.06, 0.21, 0.2], [0.92, 0.02, 0.135, 0.13], [0.975, 0.0, 0.085, 0.085], [1, 0.0, 0.02, 0.02],
+    ];
+    const body = loftBody(L, H, keys, (u, yn, zn) => {
+      const n = Math.sin(u * 61 + zn * 9) * Math.sin(yn * 13 + u * 23);
+      let c = FUR.clone().lerp(CREAM, THREE.MathUtils.clamp(0.35 - yn * 0.55, 0, 1)).lerp(SHADE, THREE.MathUtils.clamp(-yn - 0.4, 0, 0.6));
+      if (n > 0.55) c = c.lerp(SHADE, 0.18);
+      if (u > 0.985) c = DARK.clone(); // nariz
+      return c;
+    });
+    this.body.add(vkeep(body, this.mats));
+    // Nariz, ojos y orejas
+    const nose = vmesh(new THREE.SphereGeometry(1, 12, 8), this.mats, solid(0x141416));
+    nose.scale.set(H * 0.05, H * 0.045, H * 0.065);
+    nose.position.set(L * 0.5 - H * 0.02, H * 0.02, 0);
+    this.body.add(nose);
     for (const s of [1, -1]) {
-      const eye = vmesh(new THREE.SphereGeometry(H * 0.03, 8, 6), this.mats, solid(0x121212));
-      eye.position.set(H * 0.14, H * 0.08, s * H * 0.12);
-      this.head.add(eye);
-      const ear = vmesh(new THREE.SphereGeometry(H * 0.055, 8, 6), this.mats, solid(0xe6e0cc));
-      ear.position.set(-H * 0.06, H * 0.19, s * H * 0.12);
-      this.head.add(ear);
+      const eye = vmesh(new THREE.SphereGeometry(H * 0.026, 8, 6), this.mats, solid(0x0e0e10));
+      eye.position.set(L * 0.36, H * 0.17, s * H * 0.12);
+      this.body.add(eye);
+      const ear = vmesh(new THREE.SphereGeometry(1, 10, 8), this.mats, (_x, y) => (y < 0 ? col(0x6a6056) : col(0xece6d6)));
+      ear.scale.set(H * 0.04, H * 0.055, H * 0.025);
+      ear.position.set(L * 0.29, H * 0.31, s * H * 0.12);
+      ear.rotation.y = s * 0.4;
+      this.body.add(ear);
     }
-    // Mandíbula
-    this.jaw.position.set(H * 0.1, -H * 0.09, 0);
-    const jg = new THREE.SphereGeometry(1, 12, 8);
-    jg.scale(H * 0.22, H * 0.05, H * 0.11);
-    jg.translate(H * 0.16, 0, 0);
-    this.jaw.add(vmesh(jg, this.mats, solid(0xe8e2d0)));
-    const mouthIn = vmesh(new THREE.SphereGeometry(1, 10, 6), this.mats, solid(0x5a1a22));
-    mouthIn.scale.set(H * 0.16, H * 0.03, H * 0.08);
-    mouthIn.position.set(H * 0.16, H * 0.04, 0);
-    this.jaw.add(mouthIn);
+    // Mandíbula inferior (se abre al morder)
+    this.jaw.position.set(L * 0.385, -H * 0.03, 0);
+    const jg = loftBody(H * 0.26, H, [[0, 0, 0.07, 0.1], [0.6, -0.01, 0.055, 0.08], [1, -0.02, 0.02, 0.03]], () => CREAM.clone(), 10, 10);
+    jg.translate(H * 0.13, -H * 0.04, 0);
+    const jaw = vmesh(jg, this.mats, () => CREAM.clone());
+    this.jaw.add(jaw);
+    const inner = vmesh(new THREE.SphereGeometry(1, 10, 6), this.mats, solid(0x5a1c24));
+    inner.scale.set(H * 0.11, H * 0.025, H * 0.06);
+    inner.position.set(H * 0.12, -H * 0.01, 0);
+    this.jaw.add(inner);
     for (const s of [1, -1]) {
-      const fang = vmesh(new THREE.ConeGeometry(H * 0.018, H * 0.06, 4), this.mats, solid(0xffffff));
-      fang.position.set(H * 0.32, H * 0.05, s * H * 0.05);
+      const fang = vmesh(new THREE.ConeGeometry(H * 0.014, H * 0.05, 4), this.mats, solid(0xfdfdf5));
+      fang.position.set(H * 0.21, H * 0.02, s * H * 0.035);
       this.jaw.add(fang);
     }
-    this.head.add(this.jaw);
-    // Patas: delanteras bajo los hombros, traseras bajo la grupa
-    for (const [x, front] of [[L * 0.2, true], [-L * 0.24, false]] as [number, boolean][]) {
+    this.body.add(this.jaw);
+    // Patas
+    const legLen = H * 0.62;
+    for (const [x, front] of [[L * 0.06, true], [-L * 0.32, false]] as [number, boolean][]) {
       for (const s of [1, -1]) {
         const g = new THREE.Group();
-        g.position.set(x, -H * 0.18, s * H * 0.22);
-        const lg = new THREE.CylinderGeometry(H * 0.1, H * 0.12, H * 0.5, 10);
-        lg.translate(0, -H * 0.25, 0);
-        g.add(vmesh(lg, this.mats, fur(FUR, SHADE, H * 0.25)));
-        const pg = new THREE.SphereGeometry(1, 12, 8);
-        pg.scale(H * 0.16, H * 0.07, H * 0.13);
-        const paw = vmesh(pg, this.mats, solid(0xece6d4));
-        paw.position.set(H * 0.05, -H * 0.52, 0);
-        g.add(paw);
-        for (let k = -1; k <= 1; k++) {
-          const cg = new THREE.ConeGeometry(H * 0.016, H * 0.07, 4);
-          cg.rotateZ(-Math.PI / 2);
-          const claw = vmesh(cg, this.mats, solid(0x2a2622));
-          claw.position.set(H * 0.2, -H * 0.54, k * H * 0.045);
+        g.position.set(x, -H * 0.14, s * H * 0.24);
+        g.add(vkeep(bearLeg(H, legLen, front ? 0.15 : 0.17, front), this.mats));
+        // Garras negras
+        for (let k = -2; k <= 2; k++) {
+          const cg = new THREE.ConeGeometry(H * 0.012, H * 0.06, 4);
+          cg.rotateZ(-Math.PI / 2 - 0.6);
+          const claw = vmesh(cg, this.mats, solid(0x221e1a));
+          claw.position.set(H * 0.07, -legLen - H * 0.02, k * H * 0.03);
           g.add(claw);
         }
         this.body.add(g);
@@ -762,19 +826,148 @@ export class PolarBearModel {
     this.obj.position.set(p.x, -p.y - p.dead * 20, 0);
     const target = p.face >= 0 ? 0 : Math.PI;
     this.faceA += (target - this.faceA) * Math.min(1, dt * 6);
-    this.obj.rotation.set(p.dead * Math.PI * 0.9, -this.faceA + 0.35 * Math.cos(this.faceA), p.tilt * (1 - p.stand));
-    // Patas: braceo al nadar, rectas de pie
+    // Al comer agacha el morro; nadando, cabecea con el braceo
+    const pitch = p.tilt * (1 - p.stand) - p.eat * 0.22 + Math.sin(p.swim * 2) * 0.03 * (1 - p.stand);
+    this.obj.rotation.set(p.dead * Math.PI * 0.9, -this.faceA + 0.35 * Math.cos(this.faceA), pitch);
     for (const l of this.legs) {
       const ph = p.swim + (l.front ? 0 : Math.PI) + (l.side > 0 ? 0 : Math.PI * 0.5);
-      const paddle = Math.sin(ph) * 0.7 * (1 - p.stand);
-      let rot = paddle + (1 - p.stand) * (l.front ? -0.5 : 0.6);
-      // Zarpazo: la pata delantera cercana se levanta y se lanza hacia delante
-      if (l.front && l.side > 0) rot = rot * (1 - p.swipe) + p.swipe * (-2.3 + Math.sin(p.swipe * Math.PI) * 0.6);
+      // Nadando, las patas bracean como un perro; de pie, rectas
+      const paddle = (Math.sin(ph) * 0.75 + (l.front ? -0.35 : 0.55)) * (1 - p.stand);
+      let rot = paddle + (p.stand > 0.5 ? Math.sin(p.swim) * 0.02 : 0);
+      if (l.front && l.side > 0) rot = rot * (1 - p.swipe) + p.swipe * (1.9 + Math.sin(p.swipe * Math.PI) * 0.5);
       l.g.rotation.z = rot;
     }
-    this.head.rotation.z = -p.eat * 0.7 + p.mouth * 0.15;
-    this.jaw.rotation.z = -p.mouth * 0.6;
+    this.jaw.rotation.z = -p.mouth * 0.55;
     setFx(this.mats, p.flash, 0);
+  }
+  dispose(): void {
+    disposeObj(this.obj);
+  }
+}
+
+// ======================================================= medusa melena de león
+
+/**
+ * Medusa melena de león (Cyanea capillata): campana enorme con ocho lóbulos, de granate en el centro a ámbar
+ * en el borde; debajo, una cortina de brazos orales con volantes (la «melena») y ocho racimos de tentáculos
+ * finísimos y larguísimos. Los racimos los mueve la escena (física de cadena) y se pasan con setClusters().
+ * extend = contracción de la campana al impulsarse.
+ */
+export class LionsManeModel implements Model3D {
+  readonly obj = new THREE.Group();
+  private bell: THREE.Group = new THREE.Group();
+  private oral: Tubes;
+  private strands: Tubes;
+  private mats: THREE.MeshToonMaterial[] = [];
+  private clusters: { x: number; y: number }[][] = [];
+  private px = 0;
+  private py = 0;
+  static readonly STRANDS = 5;
+  constructor(private R: number, private nClusters = 8, private nodes = 18) {
+    const CRIMSON = col(0x8a2014);
+    const AMBER = col(0xd8742c);
+    const PALE = col(0xffd9a6);
+    // Campana con ocho lóbulos y canales radiales
+    const bg = new THREE.SphereGeometry(1, 72, 20, 0, Math.PI * 2, 0, Math.PI * 0.52);
+    bg.deleteAttribute('uv');
+    const p = bg.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i);
+      const y = p.getY(i);
+      const z = p.getZ(i);
+      const rho = Math.min(1, Math.hypot(x, z));
+      const th = Math.atan2(z, x);
+      const lobe = Math.cos(th * 8);
+      const k = 1 + 0.07 * lobe * rho * rho;
+      p.setXYZ(i, x * k * R, (y * 0.58 - Math.max(0, lobe) * 0.07 * Math.pow(rho, 4)) * R, z * k * R);
+    }
+    bg.computeVertexNormals();
+    paint(bg, (x, y, z) => {
+      const rho = Math.min(1, Math.hypot(x, z) / R);
+      const th = Math.atan2(z, x);
+      let c = CRIMSON.clone().lerp(AMBER, THREE.MathUtils.smoothstep(rho, 0.15, 0.7)).lerp(PALE, THREE.MathUtils.smoothstep(rho, 0.75, 1));
+      const canal = Math.abs(Math.sin(th * 8));
+      if (canal < 0.12 && rho > 0.25) c = c.lerp(CRIMSON, 0.45);
+      if (y > R * 0.5) c = c.lerp(col(0x6a140c), 0.3);
+      return c;
+    });
+    const bm = vcMat({ transparent: true, opacity: 0.9, emissive: AMBER.clone().multiplyScalar(0.18) });
+    this.mats.push(bm);
+    const bell = new THREE.Mesh(bg, bm);
+    bell.frustumCulled = false;
+    this.bell.add(bell);
+    // Subumbrela oscura con pliegues
+    const sg = new THREE.CircleGeometry(R * 0.96, 48);
+    sg.rotateX(Math.PI / 2);
+    sg.deleteAttribute('uv');
+    paint(sg, (x, _y, z) => (Math.sin(Math.atan2(z, x) * 16) > 0.6 ? col(0x9a2a18) : col(0x5a120c)));
+    const sm = vcMat({ transparent: true, opacity: 0.85 });
+    this.mats.push(sm);
+    const sub = new THREE.Mesh(sg, sm);
+    sub.position.y = -R * 0.02;
+    sub.frustumCulled = false;
+    this.bell.add(sub);
+    this.obj.add(this.bell);
+    // Brazos orales: cortinas anchas con volantes
+    const om = vcMat({ transparent: true, opacity: 0.88 });
+    this.mats.push(om);
+    this.oral = new Tubes(5, 14, 7, (t) => R * (0.12 - t * 0.07), (t) => CRIMSON.clone().lerp(AMBER, t * 0.6), om);
+    this.obj.add(this.oral.mesh);
+    // Tentáculos: racimos de filamentos finísimos
+    const tm = vcMat({ transparent: true, opacity: 0.75, emissive: AMBER.clone().multiplyScalar(0.12) });
+    this.mats.push(tm);
+    this.strands = new Tubes(nClusters * LionsManeModel.STRANDS, nodes - 1, 3, (t) => 1.7 - t * 1.1, (t, i) => PALE.clone().lerp(AMBER, (i % 3) * 0.2 + t * 0.2), tm);
+    this.obj.add(this.strands.mesh);
+    this.obj.traverse((o) => (o.frustumCulled = false));
+  }
+
+  /** Puntos (en el mundo) de cada racimo de tentáculos, del borde de la campana a la punta. */
+  setClusters(c: { x: number; y: number }[][]): void {
+    this.clusters = c;
+  }
+
+  update(p: Pose3D, _dt: number): void {
+    this.px = p.x;
+    this.py = p.y;
+    this.obj.position.set(p.x, -p.y, -40);
+    const c = THREE.MathUtils.clamp(p.extend, 0, 1);
+    const pulse = Math.sin(p.phase * 2) * 0.04;
+    this.bell.scale.set(1 - c * 0.2 + pulse, 1 + c * 0.18 - pulse, 1 - c * 0.2 + pulse);
+    const R = this.R;
+    // Brazos orales colgando del centro, ondulando como cortinas
+    const oral: THREE.Vector3[][] = [];
+    for (let i = 0; i < 5; i++) {
+      const pts: THREE.Vector3[] = [];
+      const off = (i - 2) * R * 0.12;
+      for (let k = 0; k <= 14; k++) {
+        const t = k / 14;
+        pts.push(new THREE.Vector3(off + Math.sin(p.phase * 1.4 + t * 5 + i) * R * 0.12 * t, -R * 0.05 - t * R * 1.5, Math.cos(p.phase + t * 4 + i * 1.7) * R * 0.15 * t));
+      }
+      oral.push(pts);
+    }
+    this.oral.set(oral);
+    // Filamentos: cada racimo se abre en abanico a lo largo del tentáculo
+    const spines: THREE.Vector3[][] = [];
+    const S = LionsManeModel.STRANDS;
+    for (let i = 0; i < this.nClusters; i++) {
+      const cl = this.clusters[i];
+      for (let j = 0; j < S; j++) {
+        const pts: THREE.Vector3[] = [];
+        for (let k = 0; k < this.nodes; k++) {
+          const q = cl?.[Math.min(k, (cl?.length ?? 1) - 1)] ?? { x: p.x, y: p.y + k * 10 };
+          const q2 = cl?.[Math.min(k + 1, (cl?.length ?? 1) - 1)] ?? q;
+          const tx = q2.x - q.x;
+          const ty = q2.y - q.y;
+          const tl = Math.hypot(tx, ty) || 1;
+          const t = k / (this.nodes - 1);
+          const spread = (j - (S - 1) / 2) * (1.5 + t * 9) + Math.sin(p.phase * 1.7 + k * 0.6 + j * 1.3 + i) * 4 * t;
+          pts.push(new THREE.Vector3(q.x - this.px + (ty / tl) * spread, -(q.y - this.py) + (tx / tl) * spread, ((j % 2) - 0.5) * 8 * t + 30));
+        }
+        spines.push(pts);
+      }
+    }
+    this.strands.set(spines);
+    setFx(this.mats, p.flash, p.freeze);
   }
   dispose(): void {
     disposeObj(this.obj);

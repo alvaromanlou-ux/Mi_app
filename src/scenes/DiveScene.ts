@@ -75,11 +75,14 @@ type EState = 'patrol' | 'chase' | 'windup' | 'lunge' | 'recover' | 'hide' | 'de
 
 /** Tentáculo de la medusa melena de león (se puede cortar). */
 interface Tentacle {
-  max: number;
-  cut: number;
+  nodes: { x: number; y: number; ox: number; oy: number }[]; // cadena física (siempre N nodos)
+  active: number; // nodos que siguen unidos a la medusa
+  seg: number;
   regrowT: number;
-  pts: Pt[];
+  pts: Pt[]; // nodos activos (para colisiones)
 }
+
+const TENT_N = 18;
 
 interface Enemy {
   def: EnemyDef;
@@ -1326,10 +1329,11 @@ export class DiveScene extends Phaser.Scene {
       ldx: 0, ldy: 0, ax: 0, ay: 0, anx: 0, any: 0, reach: 0, lostT: 0, stun: 0, freeze: 0, group: -1, revealed: !def.ambush, cloudT: 3, invisCd: 6, invisT: 0, elite: false, stones: def.kind === 'spotPrawn' ? 2 : 3, healT: 0,
     };
     if (def.kind === 'lionsMane') {
-      e.ext = 0.6;
-      e.tents = Array.from({ length: 9 }, (_, i) => {
-        const max = 470 * (0.85 + ((i * 37) % 10) / 66);
-        return { max, cut: max, regrowT: 0, pts: [] };
+      e.ext = 0;
+      e.tents = Array.from({ length: 8 }, (_, i) => {
+        const seg = (440 * (0.85 + ((i * 37) % 10) / 66)) / TENT_N;
+        const nodes = Array.from({ length: TENT_N }, (_, k) => ({ x: x + (i / 7 - 0.5) * def.len, y: y + k * seg, ox: x + (i / 7 - 0.5) * def.len, oy: y + k * seg }));
+        return { nodes, active: TENT_N, seg, regrowT: 0, pts: [] };
       });
     }
     if (a) {
@@ -2619,65 +2623,95 @@ export class DiveScene extends Phaser.Scene {
     return { x: (dx / dist) * def.chaseSpeed * want - (dy / dist) * def.speed * side, y: (dy / dist) * def.chaseSpeed * want + (dx / dist) * def.speed * side, face: true };
   }
 
-  /** Medusa melena de león: tentáculos larguísimos que se tienden hacia ti y envenenan. Cortándolos se llega a su cuerpo. */
-  private lionsManeAI(e: Enemy, dt: number, dx: number, dy: number, dist: number, sees: boolean): { x: number; y: number; face: boolean } {
+  /**
+   * Medusa melena de león: deriva despacio intentando quedarse encima de ti, para que su cortina de tentáculos
+   * te caiga encima. De vez en cuando contrae la campana y se impulsa; los tentáculos van detrás, arrastrados.
+   */
+  private lionsManeAI(e: Enemy, dt: number, _dx: number, _dy: number, _dist: number, sees: boolean): { x: number; y: number; face: boolean } {
     const def = e.def;
+    const R = def.len * 0.6;
     const tents = e.tents ?? [];
-    // Ataque: brilla, y los tentáculos se lanzan hacia ti
     e.cloudT -= dt;
+    const tx = this.px + Math.sin(this.time0 * 0.5) * 60;
+    const ty = this.py - 240;
+    const ax = tx - e.x;
+    const ay = ty - e.y;
+    const al = Math.hypot(ax, ay) || 1;
+    let tvx = 0;
+    let tvy = 0;
     if (e.state === 'windup') {
-      e.flash = 0.25 + 0.25 * Math.sin(this.time0 * 18);
-      e.ext = Math.max(0.5, (e.ext ?? 0.6) - dt * 0.3);
+      // Contrae la campana...
+      e.ext = Math.min(1, (e.ext ?? 0) + dt * 2.4);
       if (e.t <= 0) {
         e.state = 'lash';
-        e.t = 0.55;
-        audio.slash();
+        e.t = 0.7;
+        e.ldx = ax / al;
+        e.ldy = ay / al;
+        this.bubbles.explode(10, e.x, e.y + R * 0.3);
       }
     } else if (e.state === 'lash') {
-      e.ext = Math.min(1, (e.ext ?? 0.6) + dt * 2.2);
+      // ...y se impulsa de golpe
+      e.ext = Math.max(0, (e.ext ?? 0) - dt * 2.2);
+      const sp = 260 * (e.t / 0.7) + 40;
+      tvx = e.ldx * sp;
+      tvy = e.ldy * sp;
       if (e.t <= 0) {
         e.state = 'chase';
-        e.cloudT = e.hp > e.maxHp * 0.5 ? 3.6 : 2.6;
+        e.cloudT = e.hp > e.maxHp * 0.5 ? 3.2 : 2.2;
       }
     } else {
       e.state = sees ? 'chase' : 'patrol';
-      e.ext = Math.max(0.6, (e.ext ?? 0.6) - dt * 0.35);
-      if (sees && e.cloudT <= 0 && dist < 560) {
+      e.ext = Math.max(0, (e.ext ?? 0) - dt * 1.5);
+      const sp = def.chaseSpeed * Math.min(1, al / 140);
+      tvx = (ax / al) * sp;
+      tvy = (ay / al) * sp + Math.sin(this.time0 * 1.4) * 10;
+      if (sees && e.cloudT <= 0 && al > 80) {
         e.state = 'windup';
-        e.t = 0.75;
+        e.t = 0.5;
       }
     }
-    // Tentáculos: salen del borde de la campana, ondulan y apuntan hacia el buceador como una cortina
-    const n = tents.length;
-    const lashing = e.state === 'lash';
-    for (let i = 0; i < n; i++) {
+    // Tentáculos: cadenas que cuelgan del borde de la campana y se arrastran con la inercia
+    for (let i = 0; i < tents.length; i++) {
       const t = tents[i];
       if (t.regrowT > 0) t.regrowT -= dt;
-      else t.cut = Math.min(t.max, t.cut + 22 * dt);
-      const f = n > 1 ? i / (n - 1) - 0.5 : 0;
-      const bx = e.x + f * def.len * 0.7;
-      const by = e.y + def.h * 0.22;
-      const aim = Math.atan2(this.py - by, this.px - bx);
-      const rest = Math.PI / 2;
-      const towards = sees ? 0.8 : 0.2;
-      let base = rest + this.angleDiff(aim, rest) * towards;
-      base += f * (lashing ? 0.35 : 0.95);
-      const len = Math.min(t.cut, t.max * (e.ext ?? 0.6));
-      const N = 16;
-      const seg = len / N;
-      const pts: Pt[] = [{ x: bx, y: by }];
-      let x = bx;
-      let y = by;
-      for (let k = 1; k <= N; k++) {
-        const a = base + Math.sin(this.time0 * 1.8 + k * 0.45 + i * 1.3) * 0.22 * (k / N);
-        x += Math.cos(a) * seg;
-        y += Math.sin(a) * seg;
-        pts.push({ x, y });
+      else if (t.active < TENT_N) {
+        t.regrowT = 1.1;
+        const last = t.nodes[t.active - 1];
+        t.nodes[t.active] = { x: last.x, y: last.y + 2, ox: last.x, oy: last.y + 2 };
+        t.active++;
       }
-      t.pts = pts;
+      const n0 = t.nodes[0];
+      n0.x = e.x + (i / (tents.length - 1) - 0.5) * R * 1.6;
+      n0.y = e.y + R * 0.12;
+      n0.ox = n0.x;
+      n0.oy = n0.y;
+      for (let k = 1; k < t.active; k++) {
+        const q = t.nodes[k];
+        const vx = (q.x - q.ox) * 0.9;
+        const vy = (q.y - q.oy) * 0.9;
+        q.ox = q.x;
+        q.oy = q.y;
+        q.x += vx + Math.sin(this.time0 * 1.3 + k * 0.45 + i * 1.1) * 0.35;
+        q.y += vy + 140 * dt * dt;
+      }
+      for (let k = 1; k < t.active; k++) {
+        const a = t.nodes[k - 1];
+        const q = t.nodes[k];
+        const ddx = q.x - a.x;
+        const ddy = q.y - a.y;
+        const l = Math.hypot(ddx, ddy) || 1;
+        q.x = a.x + (ddx / l) * t.seg;
+        q.y = a.y + (ddy / l) * t.seg;
+        if (this.cave.sample(q.x, q.y) > 0) {
+          const nn = this.cave.normal(q.x, q.y);
+          q.x += nn.x * 6;
+          q.y += nn.y * 6;
+        }
+      }
+      t.pts = t.nodes.slice(0, t.active);
       // Picadura: envenena
-      for (let k = 2; k < pts.length; k++) {
-        if (Math.hypot(pts[k].x - this.px, pts[k].y - this.py) < 10 + DIVER_R) {
+      for (let k = 2; k < t.active; k++) {
+        if (Math.hypot(t.nodes[k].x - this.px, t.nodes[k].y - this.py) < 10 + DIVER_R) {
           if (this.hurtT <= 0) this.hurt(def.damage * e.dmgMult, '¡Picadura!');
           if (this.poisonT <= 0) this.floatText(this.px, this.py - 64, '¡Envenenado!', '#b6ff7a', 18, 900);
           this.poisonT = 3.5;
@@ -2685,23 +2719,12 @@ export class DiveScene extends Phaser.Scene {
         }
       }
     }
-    // El cuchillo corta los tentáculos que te rozan
-    if (this.weaponCd <= 0) {
-      for (const t of tents) {
-        const k = t.pts.findIndex((q, j) => j > 1 && Math.hypot(q.x - this.px, q.y - this.py) < WEAPONS.knife.range);
-        if (k > 1) {
-          this.cutTentacle(t, k);
-          this.slash = 1;
-          this.weaponCd = WEAPONS.knife.cooldown;
-          audio.slash();
-          break;
-        }
-      }
-    }
-    // Se acerca despacio, sin pegarse
-    const want = dist > 300 ? 1 : dist < 200 ? -0.6 : 0;
-    return { x: (dx / dist) * def.chaseSpeed * want, y: (dy / dist) * def.chaseSpeed * want + Math.sin(this.time0 * 1.4) * 12, face: false };
+    return { x: tvx, y: tvy, face: false };
   }
+
+  /** Trozos de tentáculo cortados que caen y se desvanecen. */
+  private debris: { pts: Pt[]; life: number }[] = [];
+  private cutHint = false;
 
   /** Efecto de taladro alrededor del colmillo del narval. */
   private drawDrill(g: Phaser.GameObjects.Graphics, e: Enemy): void {
@@ -2736,54 +2759,43 @@ export class DiveScene extends Phaser.Scene {
     g.strokeCircle(x0 + ux * len, y0 + uy * len, 8 + Math.sin(turn) * 3);
   }
 
-  /** Tentáculos de la medusa melena de león: brillan antes de lanzarse. */
-  private drawTentacles(g: Phaser.GameObjects.Graphics, e: Enemy): void {
-    const glow = e.state === 'windup' ? 0.5 + 0.5 * Math.sin(this.time0 * 18) : 0;
-    for (const t of e.tents ?? []) {
-      const p = t.pts;
-      for (let k = 1; k < p.length; k++) {
-        const f = k / p.length;
-        g.lineStyle(6 - f * 4, glow > 0 ? 0xffe0a0 : 0xe08a3a, 0.85 - f * 0.35);
-        g.lineBetween(p[k - 1].x, p[k - 1].y, p[k].x, p[k].y);
+  /** Trozos de tentáculo cortados, cayendo. */
+  private drawDebris(g: Phaser.GameObjects.Graphics, dt: number): void {
+    for (const d of this.debris) {
+      d.life -= dt;
+      for (const q of d.pts) {
+        q.y += 30 * dt;
+        q.x += Math.sin(this.time0 * 2 + q.y * 0.02) * 6 * dt;
       }
-      // Filamentos finos
-      for (let k = 3; k < p.length; k += 3) {
-        g.lineStyle(1.5, 0xffc27a, 0.5);
-        g.lineBetween(p[k].x, p[k].y, p[k].x + Math.sin(this.time0 * 2 + k) * 10, p[k].y + 12);
-      }
-      if (t.cut < t.max - 1 && p.length) {
-        const q = p[p.length - 1];
-        g.fillStyle(0xfff0d0, 0.9);
-        g.fillCircle(q.x, q.y, 3.5);
-      }
+      g.lineStyle(2, 0xffc890, Math.max(0, d.life / 2.2) * 0.8);
+      for (let k = 1; k < d.pts.length; k++) g.lineBetween(d.pts[k - 1].x, d.pts[k - 1].y, d.pts[k].x, d.pts[k].y);
+    }
+    this.debris = this.debris.filter((d) => d.life > 0);
+  }
+
+  private cutTentacle(e: Enemy, t: Tentacle, k: number): void {
+    // El trozo cortado se suelta y cae
+    this.debris.push({ pts: t.nodes.slice(k, t.active).map((q) => ({ x: q.x, y: q.y })), life: 2.2 });
+    t.active = k;
+    t.regrowT = 6;
+    const p = t.nodes[k];
+    this.bubbles.explode(6, p.x, p.y);
+    // La medusa se encoge un poco por el corte
+    e.ext = Math.max(e.ext ?? 0, 0.5);
+    if (!this.cutHint) {
+      this.cutHint = true;
+      this.floatText(p.x, p.y - 20, 'Los disparos cortan sus tentáculos', '#ffd8a8', 15, 1600);
     }
   }
 
-  private angleDiff(a: number, b: number): number {
-    let d = a - b;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    return d;
-  }
-
-  private cutTentacle(t: Tentacle, k: number): void {
-    const seg = Math.hypot(t.pts[1].x - t.pts[0].x, t.pts[1].y - t.pts[0].y);
-    t.cut = Math.max(28, seg * (k - 0.5));
-    t.regrowT = 3;
-    const p = t.pts[k];
-    this.bubbles.explode(6, p.x, p.y);
-    this.blasts.push({ x: p.x, y: p.y, r: 24, life: 0.25, color: 0xffc27a });
-    this.floatText(p.x, p.y - 20, '¡Cortado!', '#ffd8a8', 15, 600);
-  }
-
-  /** ¿Un disparo choca con un tentáculo? Lo corta por ahí y se queda en él. */
+  /** ¿Un disparo choca con un tentáculo? Lo corta por ahí. */
   private tentacleCut(x: number, y: number): boolean {
     for (const e of this.enemies) {
       if (e.state === 'dead' || !e.tents) continue;
       for (const t of e.tents) {
-        for (let k = 2; k < t.pts.length; k++) {
-          if (Math.hypot(t.pts[k].x - x, t.pts[k].y - y) < 14) {
-            this.cutTentacle(t, k);
+        for (let k = 2; k < t.active; k++) {
+          if (Math.hypot(t.nodes[k].x - x, t.nodes[k].y - y) < 14) {
+            this.cutTentacle(e, t, k);
             return true;
           }
         }
@@ -4125,6 +4137,7 @@ export class DiveScene extends Phaser.Scene {
     const eg = this.enemyG;
     eg.clear();
     this.eelG.clear();
+    this.drawDebris(eg, dt);
     for (const [e, c] of this.enemy3d) {
       if (!this.enemies.includes(e)) {
         c.dispose();
@@ -4137,7 +4150,7 @@ export class DiveScene extends Phaser.Scene {
       const shake = e.state === 'windup' ? Math.sin(t * 60) * 2 : 0;
       if (e.def.kind === 'rockfish') e.extend = e.revealed ? Math.min(1, e.extend + (1 / 60) * 0.9) : 0;
       const buried = e.def.kind === 'spotPrawn' && e.healT > 0 ? e.def.h * 0.9 : 0;
-      const pose = { x: e.x + shake, y: e.y + buried, angle: e.angle, phase: e.freeze > 0 ? e.phase : e.phase, mouth: e.mouth, flash: e.flash, extend: e.def.kind === 'narwhalBoss' ? (e.spinA ?? 0) : e.extend, dead: e.state === 'dead' };
+      const pose = { x: e.x + shake, y: e.y + buried, angle: e.angle, phase: e.freeze > 0 ? e.phase : e.phase, mouth: e.mouth, flash: e.flash, extend: e.def.kind === 'narwhalBoss' ? (e.spinA ?? 0) : e.def.kind === 'lionsMane' ? (e.ext ?? 0) : e.extend, dead: e.state === 'dead' };
       let c = this.enemy3d.get(e);
       if (!c) {
         const m = makeEnemyModel(e.def, this.level.biome);
@@ -4159,7 +4172,10 @@ export class DiveScene extends Phaser.Scene {
         }
         if (e.def.kind === 'spotPrawn') setModelAlpha(c, e.healT > 0 ? 0.55 : 1);
         if (e.def.kind === 'narwhalBoss' && e.state !== 'dead') this.drawDrill(eg, e);
-        if (e.tents && e.state !== 'dead') this.drawTentacles(eg, e);
+        if (e.tents) {
+          const lm = c as unknown as { setClusters?: (cl: Pt[][]) => void };
+          lm.setClusters?.(e.tents.map((t) => t.nodes.map((q, k) => (k < t.active ? q : t.nodes[t.active - 1]))));
+        }
         if (e.def.kind === 'inkOcto' && e.extend > 0.05 && e.state !== 'dead') {
           // Tentáculo largo que se estira hacia el buceador
           const reach = this.biteReach(e);

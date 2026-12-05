@@ -22,7 +22,7 @@ const WW = 1600;
 const WH = 1400;
 const GATE_X = 420;
 const WATER_Y = 430;
-const MAX_HP = 12;
+const MAX_HP = 15;
 const MAX_SHIELD = 6;
 const DIVER_R = 15;
 const BEAR_L = 220;
@@ -46,7 +46,7 @@ function floorAt(x: number): number {
   return 1290 + 16 * Math.sin(x * 0.008) + 9 * Math.sin(x * 0.023);
 }
 
-type BState = 'idle' | 'onIce' | 'paw' | 'dive' | 'swim' | 'hunt' | 'toss' | 'biteWind' | 'bite' | 'swipeWind' | 'swipe' | 'return' | 'climb' | 'eat' | 'fall' | 'stunned' | 'dying';
+type BState = 'idle' | 'onIce' | 'paw' | 'dive' | 'swim' | 'hunt' | 'toss' | 'biteWind' | 'bite' | 'swipeWind' | 'swipe' | 'vortex' | 'return' | 'climb' | 'eat' | 'fall' | 'stunned' | 'dying';
 
 interface Fish {
   x: number;
@@ -105,7 +105,9 @@ export class PolarArenaScene extends Phaser.Scene {
   private bState: BState = 'idle';
   private bT = 0;
   private hp = MAX_HP;
-  private shield = 4;
+  private shield = MAX_SHIELD;
+  private vortexCd = 8;
+  private vc = { x: 0, y: 0, a: 0, k: 0, s: 1 };
   private bFlash = 0;
   private mouth = 0;
   private swipe = 0;
@@ -152,7 +154,7 @@ export class PolarArenaScene extends Phaser.Scene {
     this.armor = val('armor');
     Object.assign(this, {
       px: 110, py: floorAt(110) - 200, vx: 0, vy: 0, facing: 0, oxygen: this.maxO2, hurtT: 0, flash: 0, knock: null, hasWeapon: false, harpoonCd: 0, harpoon: null, rope: null, breathHint: false, joyPtr: null,
-      bx: 1120, by: 0, bvx: 0, bvy: 0, face: -1, bState: 'idle', bT: 0, hp: MAX_HP, shield: 4, bFlash: 0, mouth: 0, swipe: 0, stand: 1, eat: 0, dead: 0, hitThis: false,
+      bx: 1120, by: 0, bvx: 0, bvy: 0, face: -1, bState: 'idle', bT: 0, hp: MAX_HP, bFlash: 0, mouth: 0, swipe: 0, stand: 1, eat: 0, dead: 0, hitThis: false, shield: MAX_SHIELD, vortexCd: 8, vc: { x: 0, y: 0, a: 0, k: 0, s: 1 },
       atkCd: 2, huntCd: 4, pawCd: 0, sinceEat: 0, pendingEat: false, nextBite: true, phaseShown: 1, target: null,
       floe: { x: 1120, w: 400, tilt: 0, tiltV: 0, yankCd: 0 }, pile: 3, fish: [], thrown: [], fishT: 0,
       gateY: 0, camTarget: null, hitStop: 0, t: 0, over: false, paused: false, fighting: false,
@@ -398,7 +400,7 @@ export class PolarArenaScene extends Phaser.Scene {
   }
 
   private phase(): number {
-    return this.hp > 8 ? 1 : this.hp > 4 ? 2 : 3;
+    return this.hp > 10 ? 1 : this.hp > 5 ? 2 : 3;
   }
 
   private updateCamera(dt: number): void {
@@ -475,6 +477,19 @@ export class PolarArenaScene extends Phaser.Scene {
       kx = this.knock.vx * f;
       ky = this.knock.vy * f;
       if (this.knock.t <= 0) this.knock = null;
+    }
+    // Torbellino: arrastra en espiral hacia su centro, que se va hundiendo
+    if (this.bState === 'vortex' && this.vc.k > 0) {
+      const ddx = this.vc.x - this.px;
+      const ddy = this.vc.y - this.py;
+      const d = Math.hypot(ddx, ddy) || 1;
+      const R = 340;
+      if (d < R) {
+        const f = (1 - d / R) * this.vc.k * this.speed;
+        const spin = this.vc.s;
+        kx += (ddx / d) * f * 0.6 - (ddy / d) * f * 0.7 * spin;
+        ky += (ddy / d) * f * 0.6 + (ddx / d) * f * 0.7 * spin + f * 0.45;
+      }
     }
     const mvx = this.vx + kx;
     const mvy = this.vy + ky;
@@ -797,7 +812,8 @@ export class PolarArenaScene extends Phaser.Scene {
     const dx = this.px - this.bx;
     const dy = this.py - this.by;
     const dist = Math.hypot(dx, dy) || 1;
-    const swimSp = [0, 108, 122, 136][ph];
+    const swimSp = [0, 150, 168, 186][ph];
+    this.vortexCd -= dt;
     const toward = (tx: number, ty: number, sp: number) => {
       const ax = tx - this.bx;
       const ay = ty - this.by;
@@ -884,10 +900,19 @@ export class PolarArenaScene extends Phaser.Scene {
         this.stand = this.approach(this.stand, 0, 3, dt);
         this.eat = 0;
         toward(this.px, this.py, swimSp);
-        // Sube a comer: al perder vida o cada cierto tiempo, si tiene peces
-        if ((this.pendingEat || this.sinceEat > 30) && this.pile >= 1) {
+        // Sube a comer: al perder vida, al quedarse sin escudo o cada cierto tiempo, si tiene peces
+        const breathing = this.py < WATER_Y + 90 && !this.underFloe(this.px);
+        if ((this.pendingEat || this.shield === 0 || this.sinceEat > 25) && this.pile >= 1) {
           this.bState = 'return';
           this.pendingEat = false;
+        } else if (this.vortexCd <= 0 && (dist < 460 || breathing)) {
+          // Torbellino: nada en círculos a tu alrededor y te arrastra hacia el fondo
+          this.bState = 'vortex';
+          this.bT = 3.8;
+          this.vc = { x: this.px, y: Math.max(this.py + 30, WATER_Y + 160), a: Math.atan2(this.by - this.py, this.bx - this.px), k: 0, s: Math.random() < 0.5 ? 1 : -1 };
+          this.vortexCd = [0, 15, 12, 9][ph];
+          audio.growl();
+          this.floatText(this.px, this.py - 70, '¡Torbellino!', '#bff6ff', 20, 900);
         } else if (this.huntCd <= 0 && this.fish.length && this.pile < PILE_MAX && (this.shield < MAX_SHIELD || this.pile < 4)) {
           this.bState = 'hunt';
           this.target = this.fish.reduce((a, b) => (Math.hypot(a.x - this.bx, a.y - this.by) < Math.hypot(b.x - this.bx, b.y - this.by) ? a : b));
@@ -924,7 +949,7 @@ export class PolarArenaScene extends Phaser.Scene {
           this.mouth = 1;
           this.bState = 'toss';
           this.bT = 0.4;
-          this.huntCd = ph === 3 ? 4 : 6;
+          this.huntCd = ph === 3 ? 2.5 : 3.5;
           audio.pop();
         }
         break;
@@ -997,6 +1022,29 @@ export class PolarArenaScene extends Phaser.Scene {
         if (this.bT <= 0) {
           this.bState = 'swim';
           this.atkCd = ph === 3 ? 1.1 : 1.6;
+        }
+        break;
+      }
+      case 'vortex': {
+        // Da vueltas cada vez más rápido; el centro se hunde poco a poco
+        const v = this.vc;
+        v.k = Math.min(1, v.k + dt * 0.9);
+        if (this.bT < 0.6) v.k = Math.max(0, v.k - dt * 2.5);
+        v.y = Math.min(floorAt(v.x) - 140, v.y + 60 * dt * v.k);
+        v.a += dt * (2.2 + 1.6 * v.k) * v.s;
+        const R = 175;
+        const tx = v.x + Math.cos(v.a) * R;
+        const ty = v.y + Math.sin(v.a) * R * 0.75;
+        this.bvx = (tx - this.bx) * 6;
+        this.bvy = (ty - this.by) * 6;
+        this.face = this.bvx >= 0 ? 1 : -1;
+        if (Math.random() < 0.6) this.bubbles.explode(1, this.bx, this.by);
+        if (this.bearDist(this.px, this.py) < DIVER_R) this.hurt(4, '¡Golpe!', false);
+        if (this.bT <= 0) {
+          // Al acabar, se lanza a morder hacia el centro
+          this.bState = 'biteWind';
+          this.bT = 0.3;
+          this.nextBite = false;
         }
         break;
       }
@@ -1208,6 +1256,23 @@ export class PolarArenaScene extends Phaser.Scene {
       fx.lineStyle(4, 0xff4d3a, 0.5 + 0.4 * Math.sin(t * 30));
       fx.strokeCircle(h.x, h.y, this.bState === 'swipeWind' ? 70 : 46);
     }
+    if (this.bState === 'vortex') {
+      const v = this.vc;
+      for (let s2 = 0; s2 < 4; s2++) {
+        fx.lineStyle(3, 0xe8f8ff, 0.35 * v.k);
+        fx.beginPath();
+        for (let k = 0; k <= 26; k++) {
+          const f2 = k / 26;
+          const a = v.a * 1.3 + s2 * (Math.PI / 2) + f2 * 5;
+          const r = 30 + f2 * 300;
+          const x = v.x + Math.cos(a) * r;
+          const y = v.y + Math.sin(a) * r * 0.75;
+          if (k === 0) fx.moveTo(x, y);
+          else fx.lineTo(x, y);
+        }
+        fx.strokePath();
+      }
+    }
     if (this.bState === 'stunned') {
       fx.lineStyle(3, 0xffe066, 0.8);
       for (let k = 0; k < 3; k++) {
@@ -1281,10 +1346,10 @@ export class PolarArenaScene extends Phaser.Scene {
       const x = bx + s * (segW + 4);
       h.fillStyle(0x000000, 0.45);
       h.fillRoundedRect(x, 88, segW, 12, 6);
-      const hpIn = Phaser.Math.Clamp(this.hp - (2 - s) * 4, 0, 4);
+      const hpIn = Phaser.Math.Clamp(this.hp - (2 - s) * 5, 0, 5);
       if (hpIn > 0) {
         h.fillStyle(0xff7a2f);
-        h.fillRoundedRect(x, 88, (segW * hpIn) / 4, 12, 6);
+        h.fillRoundedRect(x, 88, (segW * hpIn) / 5, 12, 6);
       }
     }
     const pw = (bw - 5 * 4) / MAX_SHIELD;

@@ -175,16 +175,22 @@ cartel de **«CUIDADO · PINZAS»**.
 - **Taladro, el narval** (nivel 4): ronda a media distancia; de pronto empieza a girar sobre sí mismo con un efecto de
   taladro y embiste en línea recta. Si te ensarta, te lleva consigo hasta chocar contra el hielo (con el acelerón te
   sueltas). Si se estrella, el colmillo se queda clavado unos segundos y recibe el doble de daño.
-- **Melena, la medusa melena de león** (nivel 8): tentáculos larguísimos que se tienden hacia ti como una cortina y
-  envenenan (siguen quitando oxígeno un rato). Los disparos y el cuchillo cortan los tentáculos; así se abre paso hasta
-  su campana. Vuelven a crecer poco a poco.
+- **Melena, la medusa melena de león** (nivel 8): modelo propio basado en el animal real: campana enorme de ocho
+  lóbulos (granate en el centro, ámbar en el borde), una cortina de brazos orales con volantes y ocho racimos de
+  tentáculos finísimos y larguísimos, con física: cuelgan y se arrastran detrás cuando se mueve. Deriva intentando
+  quedarse encima de ti para que su cortina te caiga encima y, de vez en cuando, contrae la campana y se impulsa.
+  Su picadura envenena (sigue quitando oxígeno un rato). Los disparos cortan los tentáculos (el trozo cae) y así se
+  llega a la campana; vuelven a crecer poco a poco.
 - **Nanuk, el oso polar** (nivel 12, tras la puerta de hielo con el cartel «CUIDADO · OSO POLAR»): una cueva de hielo
   medio llena de agua. Arriba hay aire (en la superficie se respira) y un témpano flotante donde vive el oso.
   - Desde el témpano da zarpazos al agua si te acercas a la superficie; luego se tira de un salto a por ti.
-  - En el agua alterna **mordiscos** (se lanza con la boca abierta) y **zarpazos** (barre con la pata delantera);
-    en la fase 3 repite mordiscos.
+  - En el agua es rápido y alterna **mordiscos** (se lanza con la boca abierta) y **zarpazos** (barre con la pata
+    delantera); en la fase 3 repite mordiscos.
+  - **Torbellino:** nada en círculos a tu alrededor cada vez más deprisa; el remolino te arrastra en espiral hacia el
+    fondo (lejos del aire) y al acabar se lanza a morder. También lo usa si te quedas respirando en la superficie.
   - Caza los peces de la cueva (tú no puedes cogerlos) y los lanza a su témpano. Al perder vida o cada cierto tiempo,
-    sube a comérselos: cada pez le recarga un punto de **escudo**, que absorbe tus golpes antes que la vida.
+    sube a comérselos (también cuando se queda sin escudo): cada pez le recarga un punto de **escudo** (empieza lleno),
+    que absorbe tus golpes antes que la vida.
   - **Arma: arpón-ancla** (⚓). Hace daño y, si se clava en algo que flota, tira de ello con fuerza.
     Clavado en el témpano, lo inclina: los peces vuelven al agua y, si Nanuk está encima, cae aturdido, y mientras
     está aturdido los golpes le quitan vida directamente.
