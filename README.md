@@ -187,9 +187,10 @@ cartel de **«CUIDADO · PINZAS»**.
   - Desde el témpano da zarpazos al agua si te acercas a la superficie; luego se tira de un salto a por ti.
   - En el agua es rápido y alterna **mordiscos** (se lanza con la boca abierta) y **zarpazos** (barre con la pata
     delantera); en la fase 3 repite mordiscos.
-  - **Torbellino:** nada en círculos a tu alrededor cada vez más deprisa; el remolino te arrastra en espiral hacia el
-    fondo (lejos del aire). Nada más acabar sube corriendo a su témpano a comerse los peces: cada uno le da escudo y
-    vida. Si te atrapó, no llegarás a tiempo de impedirlo; si lo esquivaste, puedes tirarlo con el ancla.
+  - **Salto al témpano:** cuando tiene peces guardados, nada hasta el borde del témpano y salta encima. Al caer, el
+    hielo se hunde y lanza **ondas de corriente** hacia abajo (anillos con flechas): si te pillan, te empujan hasta el
+    fondo. Justo después se pone a comer: cada pez le da escudo y vida. Si esquivaste las ondas, estás cerca para
+    tirarlo con el ancla antes de que acabe; si no, te habrán mandado demasiado lejos.
   - Caza los peces de la cueva (tú no puedes cogerlos) y los lanza a su témpano. El **escudo** (empieza lleno) absorbe
     tus golpes antes que la vida, que es mucha.
   - **Arma: arpón-ancla** (⚓). Hace daño y, si se clava en algo que flota, tira de ello con fuerza.

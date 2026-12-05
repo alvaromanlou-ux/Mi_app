@@ -46,7 +46,7 @@ function floorAt(x: number): number {
   return 1290 + 16 * Math.sin(x * 0.008) + 9 * Math.sin(x * 0.023);
 }
 
-type BState = 'idle' | 'onIce' | 'paw' | 'dive' | 'swim' | 'hunt' | 'toss' | 'biteWind' | 'bite' | 'swipeWind' | 'swipe' | 'vortex' | 'return' | 'climb' | 'eat' | 'fall' | 'stunned' | 'dying';
+type BState = 'idle' | 'onIce' | 'paw' | 'dive' | 'swim' | 'hunt' | 'toss' | 'biteWind' | 'bite' | 'swipeWind' | 'swipe' | 'leapGo' | 'leap' | 'return' | 'climb' | 'eat' | 'fall' | 'stunned' | 'dying';
 
 interface Fish {
   x: number;
@@ -106,8 +106,9 @@ export class PolarArenaScene extends Phaser.Scene {
   private bT = 0;
   private hp = MAX_HP;
   private shield = MAX_SHIELD;
-  private vortexCd = 8;
-  private vc = { x: 0, y: 0, a: 0, k: 0, s: 1 };
+  private leapCd = 8;
+  private waves: { x: number; y: number; r: number; life: number; hit: boolean }[] = [];
+  private wavesHit = false;
   private bFlash = 0;
   private mouth = 0;
   private swipe = 0;
@@ -121,7 +122,6 @@ export class PolarArenaScene extends Phaser.Scene {
   private huntCd = 4;
   private pawCd = 0;
   private sinceEat = 0;
-  private caughtT = 0;
   private nextBite = true;
   private phaseShown = 1;
   private target: Fish | null = null;
@@ -154,8 +154,8 @@ export class PolarArenaScene extends Phaser.Scene {
     this.armor = val('armor');
     Object.assign(this, {
       px: 110, py: floorAt(110) - 200, vx: 0, vy: 0, facing: 0, oxygen: this.maxO2, hurtT: 0, flash: 0, knock: null, hasWeapon: false, harpoonCd: 0, harpoon: null, rope: null, breathHint: false, joyPtr: null,
-      bx: 1120, by: 0, bvx: 0, bvy: 0, face: -1, bState: 'idle', bT: 0, hp: MAX_HP, bFlash: 0, mouth: 0, swipe: 0, stand: 1, eat: 0, dead: 0, hitThis: false, shield: MAX_SHIELD, vortexCd: 8, vc: { x: 0, y: 0, a: 0, k: 0, s: 1 },
-      atkCd: 2, huntCd: 4, pawCd: 0, sinceEat: 0, caughtT: 0, nextBite: true, phaseShown: 1, target: null,
+      bx: 1120, by: 0, bvx: 0, bvy: 0, face: -1, bState: 'idle', bT: 0, hp: MAX_HP, bFlash: 0, mouth: 0, swipe: 0, stand: 1, eat: 0, dead: 0, hitThis: false, shield: MAX_SHIELD, leapCd: 8, waves: [], wavesHit: false,
+      atkCd: 2, huntCd: 4, pawCd: 0, sinceEat: 0, nextBite: true, phaseShown: 1, target: null,
       floe: { x: 1120, w: 400, tilt: 0, tiltV: 0, yankCd: 0 }, pile: 3, fish: [], thrown: [], fishT: 0,
       gateY: 0, camTarget: null, hitStop: 0, t: 0, over: false, paused: false, fighting: false,
     });
@@ -165,7 +165,7 @@ export class PolarArenaScene extends Phaser.Scene {
   // ------------------------------------------------------------------ geometría
 
   private bob(): number {
-    return Math.sin(this.t * 1.3) * 3;
+    return Math.sin(this.t * 1.3) * 3 + Math.sin((0.6 - this.slamT) * 16) * this.slamT * 30;
   }
   private floeTop(x = this.floe.x): number {
     return WATER_Y - 22 + this.bob() + (x - this.floe.x) * Math.tan(this.floe.tilt);
@@ -393,6 +393,7 @@ export class PolarArenaScene extends Phaser.Scene {
       }
     }
     this.updateFloe(dt);
+    this.updateWaves(dt);
     this.updateFish(dt);
     this.updateBear(dt);
     this.updateCamera(dt);
@@ -477,19 +478,6 @@ export class PolarArenaScene extends Phaser.Scene {
       kx = this.knock.vx * f;
       ky = this.knock.vy * f;
       if (this.knock.t <= 0) this.knock = null;
-    }
-    // Torbellino: arrastra en espiral hacia su centro, que se va hundiendo
-    if (this.bState === 'vortex' && this.vc.k > 0) {
-      const ddx = this.vc.x - this.px;
-      const ddy = this.vc.y - this.py;
-      const d = Math.hypot(ddx, ddy) || 1;
-      const R = 340;
-      if (d < R) {
-        const f = (1 - d / R) * this.vc.k * this.speed;
-        const spin = this.vc.s;
-        kx += (ddx / d) * f * 0.6 - (ddy / d) * f * 0.7 * spin;
-        ky += (ddy / d) * f * 0.6 + (ddx / d) * f * 0.7 * spin + f * 0.45;
-      }
     }
     const mvx = this.vx + kx;
     const mvy = this.vy + ky;
@@ -796,6 +784,48 @@ export class PolarArenaScene extends Phaser.Scene {
 
   // ------------------------------------------------------------------ Nanuk
 
+  /** Nanuk cae sobre el témpano: el hielo se hunde y lanza ondas de corriente hacia el fondo. */
+  private landSlam(): void {
+    audio.hit();
+    audio.splash();
+    vibrate([60, 40, 90]);
+    this.cameras.main.shake(420, 0.016);
+    this.floe.tiltV += (this.bx < this.floe.x ? -1 : 1) * 0.9;
+    this.slamT = 0.6;
+    this.wavesHit = false;
+    for (let k = 0; k < 3; k++) this.waves.push({ x: this.floe.x, y: this.floeBottom(), r: 40 - k * 150, life: 2.2, hit: false });
+    this.bubbles.explode(30, this.floe.x, this.floeBottom() + 10);
+    this.floatText(this.bx, this.by - 90, '¡Va a comer!', '#ffb0b0', 20, 1000);
+  }
+
+  private slamT = 0;
+
+  /** Ondas de corriente: anillos que bajan desde el témpano; si te pillan, te empujan hacia el fondo. */
+  private updateWaves(dt: number): void {
+    this.slamT = Math.max(0, this.slamT - dt);
+    for (const w of this.waves) {
+      w.life -= dt;
+      w.r += 330 * dt;
+      if (w.r < 20 || w.hit || this.over) continue;
+      const dx = this.px - w.x;
+      const dy = this.py - w.y;
+      const d = Math.hypot(dx, dy);
+      if (dy > -10 && Math.abs(d - w.r) < 34 + DIVER_R) {
+        w.hit = true;
+        this.wavesHit = true;
+        const l = d || 1;
+        this.knock = { vx: (dx / l) * 380, vy: Math.max(0.6, dy / l) * 820, t: 1.1 };
+        this.hurt(2, '¡Corriente!', false);
+        this.floatText(this.px, this.py - 60, '¡Al fondo!', '#bff6ff', 18, 900);
+      }
+    }
+    if (this.waves.length && this.waves.every((w) => w.life <= 0)) {
+      if (!this.wavesHit && this.fighting) this.floatText(this.px, this.py - 60, '¡Esquivado!', '#bff6ff', 18, 900);
+      this.waves = [];
+    }
+    this.waves = this.waves.filter((w) => w.life > 0 || this.waves.some((q) => q.life > 0));
+  }
+
   private approach(v: number, to: number, sp: number, dt: number): number {
     return v + Phaser.Math.Clamp(to - v, -sp * dt, sp * dt);
   }
@@ -812,7 +842,7 @@ export class PolarArenaScene extends Phaser.Scene {
     const dy = this.py - this.by;
     const dist = Math.hypot(dx, dy) || 1;
     const swimSp = [0, 150, 168, 186][ph];
-    this.vortexCd -= dt;
+    this.leapCd -= dt;
     const toward = (tx: number, ty: number, sp: number) => {
       const ax = tx - this.bx;
       const ay = ty - this.by;
@@ -901,15 +931,12 @@ export class PolarArenaScene extends Phaser.Scene {
         toward(this.px, this.py, swimSp);
         // Sube a comer: al perder vida, al quedarse sin escudo o cada cierto tiempo, si tiene peces
         const breathing = this.py < WATER_Y + 90 && !this.underFloe(this.px);
-        if (this.vortexCd <= 0 && (dist < 460 || breathing)) {
-          // Torbellino: nada en círculos a tu alrededor y te arrastra hacia el fondo
-          this.bState = 'vortex';
-          this.bT = 3.8;
-          this.vc = { x: this.px, y: Math.max(this.py + 30, WATER_Y + 160), a: Math.atan2(this.by - this.py, this.bx - this.px), k: 0, s: Math.random() < 0.5 ? 1 : -1 };
-          this.vortexCd = [0, 13, 11, 9][ph];
-          this.caughtT = 0;
+        if (this.leapCd <= 0 && this.pile >= 1 && (dist < 520 || breathing)) {
+          // Va a saltar a su témpano: al caer, el hielo empuja el agua hacia abajo
+          this.bState = 'leapGo';
+          this.bT = 4;
+          this.leapCd = [0, 12, 10, 8][ph];
           audio.growl();
-          this.floatText(this.px, this.py - 70, '¡Torbellino!', '#bff6ff', 20, 900);
         } else if (this.huntCd <= 0 && this.fish.length && this.pile < PILE_MAX && (this.shield < MAX_SHIELD || this.pile < 4)) {
           this.bState = 'hunt';
           this.target = this.fish.reduce((a, b) => (Math.hypot(a.x - this.bx, a.y - this.by) < Math.hypot(b.x - this.bx, b.y - this.by) ? a : b));
@@ -1022,36 +1049,37 @@ export class PolarArenaScene extends Phaser.Scene {
         }
         break;
       }
-      case 'vortex': {
-        // Da vueltas cada vez más rápido; el centro se hunde poco a poco
-        const v = this.vc;
-        v.k = Math.min(1, v.k + dt * 0.9);
-        if (this.bT < 0.6) v.k = Math.max(0, v.k - dt * 2.5);
-        v.y = Math.min(floorAt(v.x) - 140, v.y + 60 * dt * v.k);
-        v.a += dt * (2.2 + 1.6 * v.k) * v.s;
-        const R = 175;
-        const tx = v.x + Math.cos(v.a) * R;
-        const ty = v.y + Math.sin(v.a) * R * 0.75;
-        this.bvx = (tx - this.bx) * 6;
-        this.bvy = (ty - this.by) * 6;
-        this.face = this.bvx >= 0 ? 1 : -1;
-        if (Math.random() < 0.6) this.bubbles.explode(1, this.bx, this.by);
-        if (this.bearDist(this.px, this.py) < DIVER_R) this.hurt(4, '¡Golpe!', false);
-        // ¿Te ha atrapado el remolino?
-        if (v.k > 0.4 && Math.hypot(this.px - v.x, this.py - v.y) < 300) this.caughtT += dt;
-        if (this.bT <= 0) {
-          if (this.caughtT <= 1.6) this.floatText(this.px, this.py - 60, '¡Escapaste!', '#bff6ff', 18, 900);
-          if (this.pile >= 1) {
-            // Tras el torbellino sube corriendo a su témpano a comer y curarse (si lo esquivaste, llegas a tiempo de tirarlo)
-            this.bState = 'return';
-            this.floatText(this.bx, this.by - 80, '¡Va a curarse!', '#ffb0b0', 20, 1000);
-          } else {
-            this.bState = 'biteWind';
-            this.bT = 0.3;
-            this.nextBite = false;
-          }
+      case 'leapGo': {
+        // Nada deprisa hasta debajo del borde del témpano
+        const side = this.bx < this.floe.x ? -1 : 1;
+        const ex = this.floe.x + side * (this.floe.w / 2 + 70);
+        toward(ex, WATER_Y + 150, swimSp * 1.6);
+        if (Math.hypot(ex - this.bx, WATER_Y + 150 - this.by) < 50 || this.bT <= 0) {
+          this.bState = 'leap';
+          this.bvx = (this.floe.x - this.bx) * 1.15;
+          this.bvy = -760;
+          this.face = this.bvx >= 0 ? 1 : -1;
+          audio.splash();
+          this.bubbles.explode(18, this.bx, WATER_Y + 6);
         }
         break;
+      }
+      case 'leap': {
+        // Sale del agua de un salto y cae sobre el témpano
+        this.stand = this.approach(this.stand, 0.6, 3, dt);
+        this.bvy += 1300 * dt;
+        const landY = this.floeTop(this.bx) - BEAR_H * 0.42;
+        if (this.bvy > 0 && this.underFloe(this.bx) && this.by >= landY) {
+          this.by = landY;
+          this.landSlam();
+          this.bState = 'eat';
+          this.bT = 0.5;
+          this.sinceEat = 0;
+        } else if (this.bvy > 0 && this.by > WATER_Y + 40) {
+          // Se quedó corto: otra vez al agua
+          this.bState = 'swim';
+        }
+        return this.moveBear(dt, true);
       }
       case 'return': {
         // Nada hasta el borde del témpano para subirse
@@ -1263,21 +1291,24 @@ export class PolarArenaScene extends Phaser.Scene {
       fx.lineStyle(4, 0xff4d3a, 0.5 + 0.4 * Math.sin(t * 30));
       fx.strokeCircle(h.x, h.y, this.bState === 'swipeWind' ? 70 : 46);
     }
-    if (this.bState === 'vortex') {
-      const v = this.vc;
-      for (let s2 = 0; s2 < 4; s2++) {
-        fx.lineStyle(3, 0xe8f8ff, 0.35 * v.k);
+    // Ondas de corriente bajando desde el témpano
+    for (const w of this.waves) {
+      if (w.r < 20 || w.life <= 0) continue;
+      const al = Math.min(1, w.life / 0.8) * 0.7;
+      for (const dr of [-14, 0, 14]) {
+        fx.lineStyle(dr === 0 ? 5 : 2, 0xe8f8ff, al * (dr === 0 ? 1 : 0.5));
         fx.beginPath();
-        for (let k = 0; k <= 26; k++) {
-          const f2 = k / 26;
-          const a = v.a * 1.3 + s2 * (Math.PI / 2) + f2 * 5;
-          const r = 30 + f2 * 300;
-          const x = v.x + Math.cos(a) * r;
-          const y = v.y + Math.sin(a) * r * 0.75;
-          if (k === 0) fx.moveTo(x, y);
-          else fx.lineTo(x, y);
-        }
+        fx.arc(w.x, w.y, w.r + dr, 0.15, Math.PI - 0.15, false);
         fx.strokePath();
+      }
+      // Flechas hacia abajo dentro de la onda
+      for (let a = 0.5; a < Math.PI - 0.4; a += 0.45) {
+        const x = w.x + Math.cos(a) * w.r;
+        const y = w.y + Math.sin(a) * w.r;
+        fx.lineStyle(3, 0xffffff, al * 0.8);
+        fx.lineBetween(x, y - 10, x, y + 10);
+        fx.lineBetween(x - 6, y + 4, x, y + 10);
+        fx.lineBetween(x + 6, y + 4, x, y + 10);
       }
     }
     if (this.bState === 'stunned') {
