@@ -385,6 +385,9 @@ export class SeaOtterModel implements Model3D {
   private stone: THREE.Mesh;
   private stoneBase = new THREE.Vector3();
   private head = new THREE.Group();
+  private tail!: THREE.Mesh;
+  private tailBase!: Float32Array;
+  private tailLen = 1;
   private mats: THREE.MeshToonMaterial[] = [];
   private f = new Facing();
   private H: number;
@@ -397,27 +400,34 @@ export class SeaOtterModel implements Model3D {
     const FUR2 = col(0x6e4a2e);
     const GREY = col(0xd8c8aa);
     const CREAM = col(0xf2e8d4);
-    // Tronco boca arriba con la cola: de la punta de la cola (u=0) al cuello (u=1). El vientre mira hacia arriba
-    const TL = L * 0.95;
-    const prof = keyed([
-      [0, 0.06, 0.05, 0.1], [0.02, 0.06, 0.1, 0.2], [0.06, 0.06, 0.13, 0.25], [0.24, 0.05, 0.15, 0.27],
-      [0.31, 0.05, 0.24, 0.33], [0.38, 0.06, 0.36, 0.42], [0.56, 0.07, 0.42, 0.46], [0.78, 0.07, 0.4, 0.44], [0.92, 0.06, 0.33, 0.36], [1, 0.05, 0.27, 0.29],
-    ]);
-    const g = loft(TL, H, prof, (u, yn, zn) => {
-      let c = BACK.clone().lerp(FUR, sstep(-0.7, 0.1, yn)).lerp(FUR2, sstep(0.3, 1, yn) * 0.55);
+    const furColor = (u: number, yn: number, zn: number) => {
+      const c = BACK.clone().lerp(FUR, sstep(-0.7, 0.1, yn)).lerp(FUR2, sstep(0.3, 1, yn) * 0.55);
       // Pelo canoso a motas finas
       if (noise(u * 22, yn * 4 + zn * 5, 2.4) > 0.5) c.lerp(col(0x9a7a58), 0.25);
-      // Pecho y cuello claros
-      c.lerp(GREY, sstep(0.8, 1, u) * (0.45 + 0.55 * sstep(-0.3, 0.6, yn)));
       return c;
-    }, 70, 26);
+    };
+    // Tronco: de la grupa (u=0) al cuello (u=1). El vientre mira hacia arriba
+    const TL = L * 0.72;
+    const tx = -L * 0.005;
+    const prof = keyed([[0, 0.06, 0.16, 0.26], [0.06, 0.06, 0.28, 0.36], [0.15, 0.06, 0.37, 0.43], [0.4, 0.07, 0.42, 0.46], [0.7, 0.07, 0.4, 0.44], [0.88, 0.06, 0.33, 0.36], [1, 0.05, 0.27, 0.29]]);
+    const g = loft(TL, H, prof, (u, yn, zn) => furColor(u, yn, zn).lerp(GREY, sstep(0.74, 1, u) * (0.45 + 0.55 * sstep(-0.3, 0.6, yn))), 60, 26);
     const trunk = mesh(g, this.mats);
-    const tx = -L * 0.12;
     trunk.position.x = tx;
     this.body.add(trunk);
-    const tAt = (u: number) => tx + TL * (u - 0.5);
+    // Posición x a lo largo del cuerpo (misma escala que antes: 0 = punta de la antigua cola, 1 = cuello)
+    const tAt = (u: number) => -L * 0.12 + L * 0.95 * (u - 0.5);
+    // Cola: pieza aparte, larga, gruesa y plana como un remo; se dobla y ondula al nadar
+    const TaL = L * 0.43;
+    const tprof = keyed([[0, 0.02, 0.05, 0.1], [0.04, 0.02, 0.1, 0.22], [0.12, 0.02, 0.12, 0.27], [0.6, 0.03, 0.15, 0.28], [0.85, 0.05, 0.22, 0.3], [1, 0.06, 0.27, 0.32]]);
+    const tg = loft(TaL, H, tprof, (u, yn, zn) => furColor(u, yn, zn).multiplyScalar(0.92), 40, 18);
+    tg.translate(-TaL / 2, 0, 0);
+    this.tail = mesh(tg, this.mats);
+    this.tail.position.set(tx - TL / 2 + H * 0.35, H * 0.01, 0);
+    this.tailBase = Float32Array.from(tg.attributes.position.array as Float32Array);
+    this.tailLen = TaL;
+    this.body.add(this.tail);
     // Cabeza: redonda, de frente ancha, algo levantada mirando hacia delante
-    this.head.position.set(tAt(1) + H * 0.3, H * 0.16, 0);
+    this.head.position.set(tx + TL / 2 + H * 0.3, H * 0.16, 0);
     this.head.rotation.z = 0.3;
     this.body.add(this.head);
     const hg = new THREE.SphereGeometry(H * 0.38, 22, 18);
@@ -505,7 +515,7 @@ export class SeaOtterModel implements Model3D {
     // Piedra en las manitas, bajo el pecho
     this.stone = mesh(new THREE.IcosahedronGeometry(H * 0.16, 1), this.mats, (x, y) => (noise(x * 0.3, y * 0.3) > 0.3 ? col(0x6e737a) : col(0x9aa0a8)));
     // Las manitas cuelgan bajo el pecho con la piedra
-    const [cy, hh] = prof(0.8);
+    const [cy, hh] = prof(0.72);
     this.stoneBase.set(tAt(0.86) + H * 0.12, H * (cy - hh * 0.92) - H * 0.2, 0);
     this.stone.position.copy(this.stoneBase);
     this.body.add(this.stone);
@@ -533,6 +543,17 @@ export class SeaOtterModel implements Model3D {
       pw.position.copy(d);
     });
     this.feet.forEach((ft, i) => (ft.rotation.z = Math.PI - 1.15 + Math.sin(p.phase * 1.6 + i * 1.5) * 0.2));
+    // Cola flexible: cae un poco, levanta la punta y ondula como un remo blando
+    const pos = this.tail.geometry.attributes.position as THREE.BufferAttribute;
+    const b = this.tailBase;
+    for (let i = 0; i < pos.count; i++) {
+      const x = b[i * 3];
+      const t = Math.min(1, Math.max(0, -x / this.tailLen));
+      const bend = -H * 0.22 * t + H * 0.32 * t * t + Math.sin(p.phase * 1.5 - t * 3.2) * H * 0.28 * t * t;
+      pos.setXYZ(i, x, b[i * 3 + 1] + bend, b[i * 3 + 2]);
+    }
+    pos.needsUpdate = true;
+    this.tail.geometry.computeVertexNormals();
     setFx(this.mats, p.flash, p.freeze);
   }
   dispose(): void {
