@@ -369,9 +369,13 @@ export class MantisShrimpModel implements Model3D {
 // ================================================================ nutria marina
 
 /**
- * Nutria marina (Enhydra lutris): flota boca arriba, cuerpo largo y peludo de una pieza, marrón oscuro con la cabeza
- * y el pecho canosos, hocico corto con nariz negra y bigotes, patas traseras palmeadas como aletas y cola plana.
- * Sujeta una piedra sobre el pecho. mouth: la levanta para lanzarla; extend > 0.5: ya la ha lanzado.
+ * Nutria marina (Enhydra lutris) flotando boca arriba, como se la ve siempre en el agua:
+ * - cuerpo largo de comadreja, recto y peludo, marrón oscuro con el vientre algo más claro y el pecho canoso;
+ * - cola gruesa y plana como un remo, de punta redondeada, estirada hacia atrás;
+ * - cabeza redonda y canosa algo levantada, de frente ancha, hocico corto con dos almohadillas de bigotes abultadas,
+ *   nariz negra grande, ojos pequeños y brillantes y orejitas redondas;
+ * - patas traseras anchas y palmeadas hacia abajo y atrás; manitas colgando bajo el pecho con una piedra.
+ * mouth: levanta la piedra para lanzarla; extend > 0.5: ya la ha lanzado.
  */
 export class SeaOtterModel implements Model3D {
   readonly obj = new THREE.Group();
@@ -379,114 +383,178 @@ export class SeaOtterModel implements Model3D {
   private arms: THREE.Group[] = [];
   private feet: THREE.Group[] = [];
   private stone: THREE.Mesh;
+  private stoneBase = new THREE.Vector3();
   private head = new THREE.Group();
+  private tail!: THREE.Mesh;
+  private tailBase!: Float32Array;
+  private tailLen = 1;
   private mats: THREE.MeshToonMaterial[] = [];
   private f = new Facing();
-  private sx: number;
-  private sy: number;
-  private sh: number;
+  private H: number;
   constructor(def: EnemyDef) {
-    const L = def.len * 1.25;
-    const H = def.h * 1.25;
-    this.sx = L * 0.15;
-    this.sy = H * 0.66;
-    this.sh = H;
+    // Con la cola larga, a esta escala ocupa más o menos la caja de choque del enemigo
+    const L = def.len * 0.95;
+    const H = (this.H = def.h * 0.95);
     this.obj.add(this.body);
-    const FUR = col(0x4e3220);
-    const FUR2 = col(0x6e4a30);
+    const BACK = col(0x3a2416);
+    const FUR = col(0x55361f);
+    const FUR2 = col(0x6e4a2e);
     const GREY = col(0xd8c8aa);
-    // Tronco boca arriba: de la cola (u=0) al cuello (u=1). El vientre mira hacia arriba
-    const prof = keyed([[0, 0.05, 0.05, 0.12], [0.1, 0.05, 0.07, 0.2], [0.2, 0.04, 0.12, 0.24], [0.26, 0.05, 0.3, 0.36], [0.5, 0.08, 0.44, 0.46], [0.74, 0.08, 0.42, 0.44], [0.9, 0.06, 0.32, 0.34], [1, 0.05, 0.26, 0.28]]);
-    const g = loft(L * 0.82, H, prof, (u, yn, zn) => {
-      let c = FUR.clone().lerp(FUR2, sstep(0.3, 1, yn) * 0.6);
-      if (noise(u * 9, yn * 2 + zn * 3, 2.2) > 0.5) c.lerp(col(0x8a6648), 0.35);
-      c.lerp(GREY, sstep(0.78, 1, u) * (0.5 + 0.5 * sstep(-0.3, 0.6, yn)));
+    const CREAM = col(0xf2e8d4);
+    const furColor = (u: number, yn: number, zn: number) => {
+      const c = BACK.clone().lerp(FUR, sstep(-0.7, 0.1, yn)).lerp(FUR2, sstep(0.3, 1, yn) * 0.55);
+      // Pelo canoso a motas finas
+      if (noise(u * 22, yn * 4 + zn * 5, 2.4) > 0.5) c.lerp(col(0x9a7a58), 0.25);
       return c;
-    }, 50, 24);
+    };
+    // Tronco: de la grupa (u=0) al cuello (u=1). El vientre mira hacia arriba
+    const TL = L * 0.72;
+    const tx = -L * 0.005;
+    const prof = keyed([[0, 0.05, 0.1, 0.16], [0.05, 0.05, 0.17, 0.25], [0.12, 0.06, 0.29, 0.37], [0.2, 0.06, 0.37, 0.43], [0.4, 0.07, 0.42, 0.46], [0.7, 0.07, 0.4, 0.44], [0.88, 0.06, 0.33, 0.36], [1, 0.05, 0.27, 0.29]]);
+    const g = loft(TL, H, prof, (u, yn, zn) => furColor(u, yn, zn).lerp(GREY, sstep(0.74, 1, u) * (0.45 + 0.55 * sstep(-0.3, 0.6, yn))), 60, 26);
     const trunk = mesh(g, this.mats);
-    trunk.position.x = -L * 0.1;
+    trunk.position.x = tx;
     this.body.add(trunk);
-    // Cabeza redonda, canosa, girada hacia arriba-delante
-    this.head.position.set(L * 0.36, H * 0.12, 0);
-    this.head.rotation.z = 0.35;
+    // Posición x a lo largo del cuerpo (misma escala que antes: 0 = punta de la antigua cola, 1 = cuello)
+    const tAt = (u: number) => -L * 0.12 + L * 0.95 * (u - 0.5);
+    // Cola: pieza aparte, larga, gruesa y plana como un remo; se dobla y ondula al nadar
+    const TaL = L * 0.56;
+    const tprof = keyed([[0, 0.02, 0.03, 0.06], [0.04, 0.02, 0.06, 0.12], [0.15, 0.02, 0.075, 0.16], [0.6, 0.03, 0.09, 0.18], [0.86, 0.04, 0.12, 0.2], [1, 0.05, 0.16, 0.24]]);
+    const tg = loft(TaL, H, tprof, (u, yn, zn) => furColor(u, yn, zn).multiplyScalar(0.92), 40, 18);
+    tg.translate(-TaL / 2, 0, 0);
+    this.tail = mesh(tg, this.mats);
+    this.tail.position.set(tx - TL / 2 + H * 0.35, H * 0.01, 0);
+    this.tailBase = Float32Array.from(tg.attributes.position.array as Float32Array);
+    this.tailLen = TaL;
+    this.body.add(this.tail);
+    // Cabeza: redonda, de frente ancha, algo levantada mirando hacia delante
+    this.head.position.set(tx + TL / 2 + H * 0.3, H * 0.16, 0);
+    this.head.rotation.z = 0.3;
     this.body.add(this.head);
-    const hg = new THREE.SphereGeometry(H * 0.36, 20, 16);
-    hg.scale(1.1, 0.95, 1.05);
-    this.head.add(mesh(hg, this.mats, (x, y) => GREY.clone().lerp(col(0xa08868), sstep(H * 0.1, -H * 0.3, x) * 0.6 + (y < -H * 0.2 ? 0.2 : 0))));
-    const mg = new THREE.SphereGeometry(H * 0.2, 16, 12);
-    mg.scale(1.15, 0.8, 1.25);
-    const muzzle = mesh(mg, this.mats, solid(0xeee2cc));
-    muzzle.position.set(H * 0.3, -H * 0.06, 0);
-    this.head.add(muzzle);
-    const ng = new THREE.SphereGeometry(H * 0.075, 10, 8);
-    ng.scale(1, 0.7, 1.4);
-    const nose = mesh(ng, this.mats, solid(0x18120e));
-    nose.position.set(H * 0.5, -H * 0.0, 0);
+    const hg = new THREE.SphereGeometry(H * 0.38, 22, 18);
+    hg.scale(1.05, 0.9, 1.1);
+    this.head.add(mesh(hg, this.mats, (x, y) => {
+      let c = GREY.clone().lerp(col(0xb09a7a), sstep(0, -H * 0.35, x) * 0.5);
+      if (y < -H * 0.18) c.lerp(col(0x9a8264), 0.3);
+      return c;
+    }));
+    // Almohadillas de los bigotes, abultadas, y barbilla
+    for (const s of [1, -1]) {
+      const pg = new THREE.SphereGeometry(H * 0.15, 14, 12);
+      pg.scale(1.1, 0.9, 1);
+      const pad = mesh(pg, this.mats, () => CREAM.clone());
+      pad.position.set(H * 0.3, -H * 0.08, s * H * 0.11);
+      this.head.add(pad);
+    }
+    const cg = new THREE.SphereGeometry(H * 0.13, 12, 10);
+    const chin = mesh(cg, this.mats, () => CREAM.clone().lerp(GREY, 0.3));
+    chin.position.set(H * 0.2, -H * 0.2, 0);
+    this.head.add(chin);
+    // Nariz negra grande, encima de las almohadillas
+    const ng = new THREE.SphereGeometry(H * 0.1, 14, 10);
+    ng.scale(0.8, 0.75, 1.3);
+    const nose = mesh(ng, this.mats, solid(0x16100c));
+    nose.position.set(H * 0.43, H * 0.03, 0);
     this.head.add(nose);
     for (const s of [1, -1]) {
-      const eye = mesh(new THREE.SphereGeometry(H * 0.055, 10, 8), this.mats, solid(0x0c0a08));
-      eye.position.set(H * 0.24, H * 0.13, s * H * 0.22);
+      // Ojos pequeños, negros y brillantes, algo adelantados
+      const eye = mesh(new THREE.SphereGeometry(H * 0.065, 12, 10), this.mats, solid(0x0c0906));
+      eye.position.set(H * 0.24, H * 0.13, s * H * 0.25);
       this.head.add(eye);
-      const shine = mesh(new THREE.SphereGeometry(H * 0.018, 6, 4), this.mats, solid(0xffffff));
-      shine.position.set(H * 0.27, H * 0.16, s * H * 0.255);
+      const shine = mesh(new THREE.SphereGeometry(H * 0.022, 6, 4), this.mats, solid(0xffffff));
+      shine.position.set(H * 0.28, H * 0.16, s * H * 0.29);
       this.head.add(shine);
-      const ear = mesh(new THREE.SphereGeometry(H * 0.06, 8, 6), this.mats, solid(0x5a4030));
-      ear.position.set(-H * 0.12, H * 0.22, s * H * 0.28);
+      // Orejitas redondas, pequeñas
+      const eg = new THREE.SphereGeometry(H * 0.065, 10, 8);
+      eg.scale(0.8, 1, 0.6);
+      const ear = mesh(eg, this.mats, solid(0x4a3424));
+      ear.position.set(-H * 0.14, H * 0.24, s * H * 0.3);
       this.head.add(ear);
-      for (let w = 0; w < 4; w++) {
-        const wg = new THREE.CylinderGeometry(H * 0.006, H * 0.01, H * 0.42, 3);
-        wg.translate(0, H * 0.21, 0);
+      // Bigotes blancos desde las almohadillas
+      for (let w = 0; w < 5; w++) {
+        const wl = H * (0.4 + w * 0.03);
+        const wg = new THREE.CylinderGeometry(H * 0.005, H * 0.01, wl, 3);
+        wg.translate(0, wl / 2, 0);
         const wh = mesh(wg, this.mats, solid(0xfffaf0));
-        wh.position.set(H * 0.38, -H * 0.08 + w * H * 0.03, s * H * 0.16);
-        wh.rotation.set(s * (1.25 + w * 0.08), 0, -0.25 + w * 0.12);
+        wh.position.set(H * 0.36, -H * 0.1 + w * H * 0.025, s * H * 0.2);
+        wh.rotation.set(s * (1.3 + w * 0.07), 0, -0.4 + w * 0.15);
         this.head.add(wh);
       }
-    }
-    // Brazos cortos que sujetan la piedra sobre el pecho
-    for (const s of [1, -1]) {
+      // Patas traseras: anchas y palmeadas, con los dedos marcados, hacia abajo y atrás
+      const ft = new THREE.Group();
+      ft.position.set(tAt(0.33), -H * 0.2, s * H * 0.27);
+      const lg = new THREE.CylinderGeometry(H * 0.08, H * 0.1, H * 0.18, 8);
+      lg.translate(0, H * 0.09, 0);
+      ft.add(mesh(lg, this.mats, () => FUR.clone()));
+      const fs = new THREE.SphereGeometry(1, 18, 12);
+      fs.scale(H * 0.2, H * 0.26, H * 0.045);
+      fs.translate(0, H * 0.4, 0);
+      ft.add(mesh(fs, this.mats, (x, y) => {
+        // Cuatro dedos marcados hacia la punta, con la membrana entre ellos algo más clara
+        const toe = Math.cos((x / (H * 0.2)) * Math.PI * 2.2);
+        if (y > H * 0.48 && toe > 0.3) return col(0x1a110a);
+        return col(0x2e1f14).lerp(col(0x4a3424), sstep(H * 0.35, H * 0.2, y));
+      }));
+      ft.rotation.set(s * -0.35, 0, Math.PI - 1.15);
+      this.body.add(ft);
+      this.feet.push(ft);
+      // Brazos cortos del hombro a la piedra (se orientan solos hacia ella), con manitas
       const arm = new THREE.Group();
-      arm.position.set(L * 0.2, H * 0.3, s * H * 0.24);
-      const ag = new THREE.CylinderGeometry(H * 0.07, H * 0.09, H * 0.34, 8);
-      ag.translate(0, H * 0.17, 0);
-      arm.add(mesh(ag, this.mats, solid(0x3e2818)));
-      const pw = mesh(new THREE.SphereGeometry(H * 0.09, 10, 8), this.mats, solid(0x2e1e12));
-      pw.position.y = H * 0.36;
+      arm.position.set(tAt(0.86), -H * 0.18, s * H * 0.3);
+      const ag = new THREE.CylinderGeometry(H * 0.075, H * 0.095, 1, 10);
+      ag.translate(0, 0.5, 0);
+      const limb = mesh(ag, this.mats, () => FUR.clone().lerp(GREY, 0.25));
+      arm.add(limb);
+      const pwg = new THREE.SphereGeometry(H * 0.09, 12, 10);
+      pwg.scale(1, 0.85, 1);
+      const pw = mesh(pwg, this.mats, solid(0x2e1f14));
       arm.add(pw);
-      arm.rotation.set(s * -0.5, 0, -0.5);
+      arm.userData = { limb, pw, side: s };
       this.body.add(arm);
       this.arms.push(arm);
     }
+    // Piedra en las manitas, bajo el pecho
     this.stone = mesh(new THREE.IcosahedronGeometry(H * 0.16, 1), this.mats, (x, y) => (noise(x * 0.3, y * 0.3) > 0.3 ? col(0x6e737a) : col(0x9aa0a8)));
-    this.stone.position.set(L * 0.13, H * 0.66, 0);
+    // Las manitas cuelgan bajo el pecho con la piedra
+    const [cy, hh] = prof(0.72);
+    this.stoneBase.set(tAt(0.86) + H * 0.12, H * (cy - hh * 0.92) - H * 0.2, 0);
+    this.stone.position.copy(this.stoneBase);
     this.body.add(this.stone);
-    // Patas traseras palmeadas (grandes, asomando hacia arriba) y cola plana
-    for (const s of [1, -1]) {
-      const ft = new THREE.Group();
-      ft.position.set(-L * 0.28, H * 0.22, s * H * 0.22);
-      const lg = new THREE.CylinderGeometry(H * 0.07, H * 0.09, H * 0.22, 8);
-      lg.translate(0, H * 0.11, 0);
-      ft.add(mesh(lg, this.mats, solid(0x3e2818)));
-      const fg = new THREE.SphereGeometry(1, 12, 8);
-      fg.scale(H * 0.12, H * 0.3, H * 0.05);
-      fg.translate(0, H * 0.45, 0);
-      ft.add(mesh(fg, this.mats, (_x, y) => (y > H * 0.62 ? col(0x1e140c) : col(0x34241a))));
-      ft.rotation.set(s * 0.4, 0, 0.55);
-      this.body.add(ft);
-      this.feet.push(ft);
-    }
     this.obj.traverse((o) => (o.frustumCulled = false));
   }
   update(p: Pose3D, dt: number): void {
-    this.f.apply(this.obj, p, dt, 0.45, Math.sin(p.phase * 0.5) * 0.12);
-    const bob = Math.sin(p.phase * 1.1);
-    this.body.position.y = bob * 2;
-    this.head.rotation.z = 0.35 + Math.sin(p.phase * 0.7) * 0.06;
+    this.f.apply(this.obj, p, dt, 0.45, Math.sin(p.phase * 0.5) * 0.1);
+    const H = this.H;
+    this.body.position.y = Math.sin(p.phase * 1.1) * 2;
+    this.head.rotation.z = 0.3 + Math.sin(p.phase * 0.7) * 0.05;
     const lift = p.mouth;
-    const thrown = p.extend > 0.5;
-    this.arms.forEach((a, i) => (a.rotation.z = -0.5 + lift * 1.3 + Math.sin(p.phase * 1.4 + i) * 0.05));
+    const thrown = p.extend >= 0.5;
     this.stone.visible = !thrown;
-    this.stone.position.set(this.sx - lift * this.sh * 0.3, this.sy + lift * this.sh * 0.45, 0);
-    this.feet.forEach((ft, i) => (ft.rotation.z = 0.55 + Math.sin(p.phase * 1.6 + i * 1.5) * 0.25));
+    this.stone.position.copy(this.stoneBase).add(new THREE.Vector3(-lift * H * 0.35, -lift * H * 0.1, 0));
+    // Cada manita va a un lado de la piedra (o al pecho si ya la lanzó)
+    this.arms.forEach((a, i) => {
+      const { limb, pw, side } = a.userData as { limb: THREE.Mesh; pw: THREE.Mesh; side: number };
+      const target = thrown
+        ? this.stoneBase.clone().add(new THREE.Vector3(H * 0.05, H * 0.05, side * H * 0.16))
+        : this.stone.position.clone().add(new THREE.Vector3(H * 0.02, -H * 0.02, side * H * 0.15));
+      target.y += Math.sin(p.phase * 1.4 + i) * H * 0.02;
+      const d = target.sub(a.position);
+      limb.scale.set(1, d.length(), 1);
+      limb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+      pw.position.copy(d);
+    });
+    this.feet.forEach((ft, i) => (ft.rotation.z = Math.PI - 1.15 + Math.sin(p.phase * 1.6 + i * 1.5) * 0.2));
+    // Cola flexible: cae un poco, levanta la punta y ondula como un remo blando
+    const pos = this.tail.geometry.attributes.position as THREE.BufferAttribute;
+    const b = this.tailBase;
+    for (let i = 0; i < pos.count; i++) {
+      const x = b[i * 3];
+      const t = Math.min(1, Math.max(0, -x / this.tailLen));
+      const bend = -H * 0.25 * t + H * 0.36 * t * t + Math.sin(p.phase * 1.5 - t * 3.2) * H * 0.32 * t * t;
+      pos.setXYZ(i, x, b[i * 3 + 1] + bend, b[i * 3 + 2]);
+    }
+    pos.needsUpdate = true;
+    this.tail.geometry.computeVertexNormals();
     setFx(this.mats, p.flash, p.freeze);
   }
   dispose(): void {

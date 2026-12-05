@@ -11,7 +11,7 @@ const which = q.get('m') ?? 'mantis';
 const makers: Record<string, [string, () => Model3D, () => Model3D]> = {
   mantis: ['PUÑOTRUENO', () => new V1.MantisShrimpModel(ENEMIES.mantis), () => new V2.MantisShrimpModel(ENEMIES.mantis)],
   otter: ['GUIJARRO', () => new V1.SeaOtterModel(ENEMIES.otter), () => new V2.SeaOtterModel(ENEMIES.otter)],
-  blueRing: ['AZULETE', () => new V1.OctopusModel(ENEMIES.blueRing, 'blueRing'), () => new V2.OctopusModel(ENEMIES.blueRing, 'blueRing')],
+  blueRing: ['AZULETE', () => new V1.OctopusModel(ENEMIES.blueRing, 'blueRing'), () => new V2.BlueRingOctopusModel(ENEMIES.blueRing)],
   giant: ['TINTAOSCURA', () => new V1.OctopusModel(ENEMIES.inkOcto, 'giant'), () => new V2.OctopusModel(ENEMIES.inkOcto, 'giant')],
   dragon: ['FRONDA', () => new V1.LeafyDragonModel(220), () => new V2.LeafyDragonModel(220)],
 };
