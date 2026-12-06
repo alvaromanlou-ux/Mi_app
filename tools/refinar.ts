@@ -1,6 +1,7 @@
 // Refinado de un guardián: versión anterior frente a la nueva, desde varias vistas (npm run dev → /tools/refinar.html?m=mantis)
 import * as THREE from 'three';
-import { ENEMIES } from '../src/config';
+import { ENEMIES, LEVELS } from '../src/config';
+import { RockfishModel } from '../src/bosses3d';
 import type { Model3D } from '../src/creatures3d';
 import * as V2 from '../src/proposals3d';
 import * as V1 from './proposals_v1';
@@ -13,11 +14,17 @@ const makers: Record<string, [string, () => Model3D, () => Model3D]> = {
   otter: ['GUIJARRO', () => new V1.SeaOtterModel(ENEMIES.otter), () => new V2.SeaOtterModel(ENEMIES.otter)],
   blueRing: ['AZULETE', () => new V1.OctopusModel(ENEMIES.blueRing, 'blueRing'), () => new V2.BlueRingOctopusModel(ENEMIES.blueRing)],
   giant: ['TINTAOSCURA', () => new V1.OctopusModel(ENEMIES.inkOcto, 'giant'), () => new V2.GiantOctopusModel(ENEMIES.inkOcto)],
+  rockfish: ['PEDRUSCO', () => new RockfishModel(ENEMIES.rockfish, LEVELS[27].biome), () => new V2.StonefishModel(ENEMIES.rockfish, LEVELS[27].biome)],
   dragon: ['FRONDA', () => new V1.LeafyDragonModel(220), () => new V2.LeafyDragonModel(220)],
 };
 const [title, mkOld, mkNew] = makers[which];
 // Vistas: [nombre, giro en Y, inclinación de cámara en X, pose]
-const views: [string, number, number, { mouth: number; extend: number }][] = [
+const views: [string, number, number, { mouth: number; extend: number }][] = which === 'rockfish' ? [
+  ['Dormido: una roca más', 0, 0, { mouth: 0, extend: 0 }],
+  ['Despierto (tres cuartos)', -0.7, 0.45, { mouth: 0.1, extend: 1 }],
+  ['Tragando (succión)', 0, 0, { mouth: 1, extend: 1 }],
+  ['Espinas erizadas', -0.5, 0.3, { mouth: 0.15, extend: 2 }],
+] : [
   ['De lado (como en el juego)', 0, 0, { mouth: 0.2, extend: 0 }],
   ['Tres cuartos desde arriba', -0.7, 0.55, { mouth: 0.2, extend: 0 }],
   ['Atacando', 0, 0, { mouth: 0, extend: 1 }],
