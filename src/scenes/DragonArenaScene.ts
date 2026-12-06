@@ -3,7 +3,8 @@ import { arenaBtn, controls, inJoyZone } from '../controls';
 import { BOT, FrondaBot } from '../bot/bot';
 import { audio } from '../audio';
 import { ENEMIES, GAME_H, GAME_W, LEVELS, PX_PER_M, RES, UPGRADES } from '../config';
-import { SeaDragonModel, setModelAlpha } from '../creatures3d';
+import { setModelAlpha } from '../creatures3d';
+import { LeafyDragonModel } from '../proposals3d';
 import { GRAD, label, lt, modal, pill, pinToScreen } from '../kit';
 import { cosmeticColor } from '../meta';
 import { Diver3D } from '../models3d';
@@ -45,7 +46,8 @@ function floorAt(x: number): number {
 
 interface Patch {
   x: number;
-  y: number;
+  y: number; // el dragón se esconde en (x, y - 34)
+  kind: 'floor' | 'canopy' | 'hang'; // praderas del fondo, copa de un kelp alto o cortina de algas del techo
   w: number;
   rustle: number; // agitación (aviso de que va a salir)
   fake: number; // agitación falsa (fase 2+)
@@ -58,9 +60,10 @@ export class DragonArenaScene extends Phaser.Scene {
   private carry!: DiveResult;
   private world!: World3D;
   private diver!: Diver3D;
-  private dragon!: SeaDragonModel;
+  private dragon!: LeafyDragonModel;
   private g!: Phaser.GameObjects.Graphics;
   private algae!: Phaser.GameObjects.Graphics;
+  private algaeBack!: Phaser.GameObjects.Graphics;
   private fx!: Phaser.GameObjects.Graphics;
   private hud!: Phaser.GameObjects.Graphics;
   private pedestalG!: Phaser.GameObjects.Graphics;
@@ -138,7 +141,12 @@ export class DragonArenaScene extends Phaser.Scene {
       dAngle: Math.PI, dState: 'idle', dT: 0, patch: 3, melee: true, hp: MAX_HP, dFlash: 0, extend: 0, alpha: 0, spitLeft: 0, phaseShown: 1, hitThisAttack: false,
       shots: [], nets: [], air: [], airT: 5, gateY: 0, camTarget: null, hitStop: 0, t: 0, over: false, paused: false, fighting: false,
     });
-    this.patches = [560, 740, 930, 1110, 1290, 1470].map((x, i) => ({ x, y: floorAt(x) - 6, w: 130, rustle: 0, fake: 0, seed: i * 1.7 }));
+    // Escondites a tres alturas: en el fondo, en la copa de un kelp y entre las algas que cuelgan del techo
+    const spots: [number, Patch['kind'], number][] = [[560, 'floor', 0], [700, 'canopy', 760], [840, 'hang', 0], [980, 'floor', 0], [1110, 'canopy', 680], [1250, 'floor', 0], [1370, 'hang', 0], [1490, 'canopy', 820]];
+    this.patches = spots.map(([x, kind, hy], i) => {
+      const hide = kind === 'floor' ? floorAt(x) - 40 : kind === 'hang' ? ceilAt(x) + 170 : hy;
+      return { x, y: hide + 34, kind, w: 130, rustle: 0, fake: 0, seed: i * 1.7 };
+    });
     const p = this.patches[this.patch];
     this.dx = p.x;
     this.dy = p.y - 34;
@@ -158,6 +166,8 @@ export class DragonArenaScene extends Phaser.Scene {
     this.world.setWater(0x1f6a5a, 0xcfffe0);
     // Las algas van por delante del dragón: cuando está escondido, lo tapan
     this.algae = this.add.graphics().setDepth(12);
+    // Algas de ambiente (por detrás del buceador y del dragón)
+    this.algaeBack = this.add.graphics().setDepth(6);
     this.fx = this.add.graphics().setDepth(20);
     this.hud = this.add.graphics().setDepth(100).setScrollFactor(0);
     this.bubbles = this.add.particles(0, 0, 'bubble', { speed: { min: 20, max: 80 }, speedY: { min: -120, max: -40 }, scale: { min: 0.3, max: 0.9 }, lifespan: 1400, alpha: { start: 0.8, end: 0 }, emitting: false }).setDepth(21);
@@ -167,7 +177,7 @@ export class DragonArenaScene extends Phaser.Scene {
     const suit = sc >= 0 ? sc : [0xd9573e, 0xd97a2e, 0x2fa866, 0x2f7fbf, 0x8455a8, 0x30353d][Math.min(5, Math.floor(getSave().upgrades.suit / 5))];
     this.diver = new Diver3D(suit, cosmeticColor(meta, 'helmet'), cosmeticColor(meta, 'fins'), currentEquip());
     this.world.scene.add(this.diver.root);
-    this.dragon = new SeaDragonModel(DRAGON_LEN);
+    this.dragon = new LeafyDragonModel(DRAGON_LEN);
     this.world.scene.add(this.dragon.obj);
     setModelAlpha(this.dragon, 0);
 
@@ -228,7 +238,7 @@ export class DragonArenaScene extends Phaser.Scene {
   // ---------------------------------------------------------------- escena
 
   private buildBackground(): void {
-    const key = 'arena-fronda';
+    const key = 'arena-fronda3';
     if (!this.textures.exists(key)) {
       const tex = this.textures.createCanvas(key, WW, WH)!;
       const c = tex.getContext();
@@ -251,24 +261,32 @@ export class DragonArenaScene extends Phaser.Scene {
         c.fill();
       }
       c.globalAlpha = 1;
-      // Bosque de kelp al fondo: tallos altos con hojas
-      for (let k = 0; k < 22; k++) {
-        const x = 440 + k * 54 + ((k * 37) % 30);
-        const far = k % 2 === 0;
-        c.strokeStyle = far ? 'rgba(20,80,50,0.45)' : 'rgba(40,120,60,0.6)';
-        c.lineWidth = far ? 5 : 7;
-        c.beginPath();
-        const base = floorAt(x);
-        c.moveTo(x, base);
-        for (let y = base; y > ceilAt(x) + 40; y -= 20) c.lineTo(x + Math.sin(y * 0.012 + k) * 18, y);
-        c.stroke();
-        c.fillStyle = far ? 'rgba(30,100,55,0.4)' : 'rgba(70,150,60,0.55)';
-        for (let y = base - 40; y > ceilAt(x) + 60; y -= 46) {
-          const lx = x + Math.sin(y * 0.012 + k) * 18;
-          const side = (y / 46) % 2 > 1 ? 1 : -1;
+      // Bosque de kelp al fondo, en dos capas con bruma: tallos con su copa de hojas largas (como Ecklonia)
+      for (const [layer, n, alpha] of [[0, 26, 0.28], [1, 18, 0.45]] as [number, number, number][]) {
+        for (let k = 0; k < n; k++) {
+          const x = 420 + ((k * 1153 + layer * 389) % 1180);
+          const base = floorAt(x) + 10;
+          const top = ceilAt(x) + 120 + ((k * 211) % 380) + layer * 120;
+          const colS = layer ? `rgba(70,96,40,${alpha})` : `rgba(30,80,70,${alpha})`;
+          c.strokeStyle = colS;
+          c.lineWidth = layer ? 5 : 4;
           c.beginPath();
-          c.ellipse(lx + side * 14, y, 16, 6, side * 0.5, 0, Math.PI * 2);
-          c.fill();
+          c.moveTo(x, base);
+          for (let y = base; y > top; y -= 20) c.lineTo(x + Math.sin(y * 0.01 + k) * 14, y);
+          c.stroke();
+          c.fillStyle = layer ? `rgba(110,120,40,${alpha})` : `rgba(40,100,80,${alpha})`;
+          // Hojas a lo largo del tallo, alternas, inclinadas con la corriente
+          for (let y = base - 30; y > top; y -= 22) {
+            const lx = x + Math.sin(y * 0.01 + k) * 14;
+            const side = Math.floor(y / 22) % 2 ? 1 : -1;
+            c.save();
+            c.translate(lx, y);
+            c.rotate(side * 0.9 + 0.35);
+            c.beginPath();
+            c.ellipse(0, -18, 5, 20, 0, 0, Math.PI * 2);
+            c.fill();
+            c.restore();
+          }
         }
       }
       // Roca fuera de la sala
@@ -307,6 +325,16 @@ export class DragonArenaScene extends Phaser.Scene {
       for (let x = 30; x <= WW - 30; x += 10) c.lineTo(x, floorAt(x));
       for (let x = WW - 30; x >= 30; x -= 10) c.lineTo(x, floorAt(x) - 14 - 5 * Math.sin(x * 0.05));
       c.fill();
+      // Rocas del arrecife cubiertas de algas: flecos en el techo y matas en la base de las paredes
+      for (let x = 440; x < WW - 40; x += 7) {
+        const y = ceilAt(x);
+        c.strokeStyle = ['rgba(110,120,40,0.85)', 'rgba(70,100,40,0.85)', 'rgba(150,130,50,0.8)'][x % 3];
+        c.lineWidth = 3;
+        c.beginPath();
+        c.moveTo(x, y - 4);
+        c.quadraticCurveTo(x + 6, y + 14, x + Math.sin(x) * 6, y + 22 + ((x * 13) % 18));
+        c.stroke();
+      }
       // Antesala en sombra con grabados de hojas
       const tg = c.createLinearGradient(30, 0, 160, 0);
       tg.addColorStop(0, 'rgba(2,14,10,0.9)');
@@ -916,35 +944,8 @@ export class DragonArenaScene extends Phaser.Scene {
       g.fillCircle(a.x - 5, a.y - 6, 4);
     }
 
-    // Campos de algas (por delante del dragón cuando se esconde)
-    const al = this.algae;
-    al.clear();
-    for (const p of this.patches) {
-      const shake = Math.max(p.rustle, p.fake) > 0 ? 1 : 0;
-      const amp = 4 + shake * 14;
-      for (let k = 0; k < 16; k++) {
-        const bx = p.x - p.w / 2 + (k / 15) * p.w;
-        const h = 70 + ((k * 37 + p.seed * 50) % 40);
-        const sway = Math.sin(t * (1.5 + shake * 9) + k * 0.7 + p.seed) * amp;
-        const col = [0x6a9a2a, 0x9cbf3a, 0xc7c24a, 0x4f7f2a][k % 4];
-        al.lineStyle(8 - (k % 3), col, 1);
-        al.beginPath();
-        al.moveTo(bx, p.y + 6);
-        al.lineTo(bx + sway * 0.4, p.y - h * 0.5);
-        al.lineTo(bx + sway, p.y - h);
-        al.strokePath();
-        al.fillStyle(col, 1);
-        al.fillEllipse(bx + sway * 0.6, p.y - h * 0.7, 14, 6);
-      }
-      if (shake) {
-        // Burbujitas que delatan movimiento
-        for (let k = 0; k < 3; k++) {
-          const f = (t * 1.6 + k / 3) % 1;
-          al.lineStyle(1.5, 0xe8ffe0, 0.7 * (1 - f));
-          al.strokeCircle(p.x + Math.sin(k * 3 + t) * 30, p.y - 60 - f * 80, 3);
-        }
-      }
-    }
+    // Algas: pradera y kelp de ambiente detrás; los escondites (fondo, copa de kelp, cortina del techo) delante
+    this.drawAlgae(t);
 
     // Burbujas de Fronda
     const fx = this.fx;
@@ -1004,6 +1005,155 @@ export class DragonArenaScene extends Phaser.Scene {
     this.dragon.obj.visible = this.alpha > 0.02;
     this.dragon.update({ x: this.dx, y: this.dy, angle: this.dAngle, phase: t * 4, mouth: 0, flash: this.dFlash, freeze: 0, extend: this.extend, dead: this.dState === 'dying' }, dt);
     this.drawHud();
+  }
+
+  /** Hoja de alga en cinta: de (x, y) en la dirección a, con curva, ondulación y borde rizado. */
+  private blade(g: Phaser.GameObjects.Graphics, x: number, y: number, a: number, len: number, w: number, bend: number, sway: number, color: number, alpha = 1): void {
+    const n = 9;
+    const left: Phaser.Math.Vector2[] = [];
+    const right: Phaser.Math.Vector2[] = [];
+    let px = x;
+    let py = y;
+    let ang = a;
+    for (let k = 0; k <= n; k++) {
+      const f = k / n;
+      const ww = w * Math.sin(Math.PI * Math.min(1, f * 0.9 + 0.08)) * (1 + 0.15 * Math.sin(f * 14 + x));
+      const nx = -Math.sin(ang);
+      const ny = Math.cos(ang);
+      left.push(new Phaser.Math.Vector2(px + nx * ww, py + ny * ww));
+      right.push(new Phaser.Math.Vector2(px - nx * ww, py - ny * ww));
+      ang += (bend + sway * Math.sin(f * 3)) / n;
+      px += Math.cos(ang) * (len / n);
+      py += Math.sin(ang) * (len / n);
+    }
+    g.fillStyle(color, alpha);
+    g.fillPoints([...left, ...right.reverse()], true);
+  }
+
+  /** Ramita de sargazo: tallo fino con hojitas y vesículas (flotadores). */
+  private sprig(g: Phaser.GameObjects.Graphics, x: number, y: number, a: number, len: number, sway: number, color: number): void {
+    let px = x;
+    let py = y;
+    let ang = a;
+    g.lineStyle(2, color, 1);
+    g.beginPath();
+    g.moveTo(px, py);
+    for (let k = 1; k <= 8; k++) {
+      ang += sway * 0.12;
+      const qx = px + Math.cos(ang) * (len / 8);
+      const qy = py + Math.sin(ang) * (len / 8);
+      g.lineTo(qx, qy);
+      px = qx;
+      py = qy;
+      if (k % 2 === 0) {
+        g.fillStyle(color, 1);
+        g.fillEllipse(px + Math.cos(ang + 1.2) * 5, py + Math.sin(ang + 1.2) * 5, 9, 4);
+        g.fillEllipse(px + Math.cos(ang - 1.2) * 5, py + Math.sin(ang - 1.2) * 5, 9, 4);
+        g.fillStyle(0xc8a040, 1);
+        g.fillCircle(px, py, 2.2);
+      }
+    }
+    g.strokePath();
+  }
+
+  /**
+   * Kelp gigante: tallo que sube ondulando, con hojas alargadas alternas a lo largo y vesículas en su base.
+   * Si se da dense (la altura de un escondite), alrededor de ella las hojas son más largas y tupidas.
+   */
+  private kelpStalk(g: Phaser.GameObjects.Graphics, x: number, base: number, top: number, t: number, seed: number, amp: number, step: number, dense = -1, sp = 1.1): void {
+    const KELP = [0x8a7a2a, 0xa08a34, 0x6f7a2a, 0xb09a40];
+    const xAt = (y: number) => x + Math.sin(y * 0.008 + seed) * 12 + Math.sin(t * 0.8 + seed) * (base - y) * 0.03;
+    g.lineStyle(4, 0x5f5a20, 1);
+    g.beginPath();
+    g.moveTo(x, base);
+    for (let y = base; y >= top; y -= 16) g.lineTo(xAt(y), y);
+    g.strokePath();
+    let k = 0;
+    for (let y = base - 24; y > top; y -= dense >= 0 && Math.abs(y - dense) < 80 ? step * 0.45 : step) {
+      const side = k % 2 ? 1 : -1;
+      const near = dense >= 0 ? Math.max(0, 1 - Math.abs(y - dense) / 80) : 0;
+      const sw = Math.sin(t * sp + k * 0.8 + seed) * amp;
+      const lx = xAt(y);
+      this.blade(g, lx, y, -Math.PI / 2 + side * (0.75 + near * 0.4) + 0.25, 34 + near * 40 + (k % 3) * 6, 6 + near * 3, side * 0.5 + 0.2, sw, KELP[(k + seed) % 4]);
+      g.fillStyle(0xc8a040, 1);
+      g.fillCircle(lx + side * 3, y - 2, 2.5);
+      k++;
+    }
+  }
+
+  private drawAlgae(t: number): void {
+    const back = this.algaeBack;
+    back.clear();
+    // Pradera de fanerógamas en todo el fondo, meciéndose despacio
+    for (let x = 440; x < WW - 40; x += 8) {
+      const fy = floorAt(x) - 4;
+      const h = 34 + ((x * 37) % 30);
+      const sway = Math.sin(t * 1.3 + x * 0.03) * 6;
+      back.lineStyle(3, [0x5f8a2a, 0x7aa030, 0x4a7a2a, 0x8aa83a][x % 4], 0.95);
+      back.beginPath();
+      back.moveTo(x, fy);
+      back.lineTo(x + sway * 0.4, fy - h * 0.5);
+      back.lineTo(x + sway, fy - h);
+      back.strokePath();
+    }
+    // Kelp gigante de ambiente entre los escondites: tallos con hojas a lo largo, mecidos por la corriente
+    for (const kx of [630, 905, 1180, 1430, 1545]) this.kelpStalk(back, kx, floorAt(kx), ceilAt(kx) + 120 + ((kx * 7) % 200), t, kx, 0.12, 22);
+    // Algas que cuelgan del techo a lo largo de toda la sala
+    for (let x = 450; x < WW - 40; x += 26) {
+      const cy = ceilAt(x) + 2;
+      this.sprig(back, x, cy, Math.PI / 2 + Math.sin(t * 0.8 + x) * 0.15, 40 + ((x * 13) % 50), Math.sin(t + x) * 0.4, [0x8a7a30, 0x6a8a30][x % 2]);
+    }
+
+    // Escondites: por delante del dragón, lo tapan mientras está oculto
+    const al = this.algae;
+    al.clear();
+    const KELP = [0x8a7a2a, 0xa08a34, 0x6f7a2a, 0xb09a40];
+    const GRASS = [0x6a9a2a, 0x9cbf3a, 0xc7c24a, 0x4f7f2a];
+    for (const p of this.patches) {
+      const shake = Math.max(p.rustle, p.fake) > 0 ? 1 : 0;
+      const sp = 1.3 + shake * 9;
+      const amp = 0.12 + shake * 0.55;
+      const hx = p.x;
+      const hy = p.y - 34;
+      if (p.kind === 'floor') {
+        // Mata densa de pradera con algún kelp corto y ramitas de sargazo
+        const fy = floorAt(hx) - 2;
+        for (let k = 0; k < 14; k++) {
+          const bx = hx - p.w / 2 + (k / 13) * p.w;
+          const sw = Math.sin(t * sp + k * 0.7 + p.seed) * amp;
+          this.blade(al, bx, fy, -Math.PI / 2 + (k - 6.5) * 0.05, 70 + ((k * 37 + p.seed * 50) % 45), 5, (k % 2 ? 0.25 : -0.25), sw, GRASS[k % 4]);
+        }
+        for (let k = 0; k < 4; k++) {
+          const sw = Math.sin(t * sp + k * 1.3 + p.seed) * amp;
+          this.blade(al, hx - 40 + k * 27, fy, -Math.PI / 2 + (k - 1.5) * 0.3, 85 + k * 8, 10, (k - 1.5) * 0.35, sw, KELP[k % 4]);
+        }
+        for (let k = 0; k < 3; k++) this.sprig(al, hx - 50 + k * 50, fy, -Math.PI / 2 + (k - 1) * 0.4, 75, Math.sin(t * sp + k) * (0.3 + shake), 0xa08a34);
+      } else if (p.kind === 'canopy') {
+        // Kelp gigante: tres tallos desde el fondo; a la altura del escondite las hojas se apiñan en una masa densa
+        const fy = floorAt(hx);
+        for (const ox of [-22, 0, 20]) this.kelpStalk(al, hx + ox, fy, hy - 120 - Math.abs(ox) * 2, t, hx + ox, amp, 15, hy, sp);
+      } else {
+        // Cortina de sargazo y kelp colgando del techo, hasta algo por debajo del escondite
+        const cy = ceilAt(hx) + 2;
+        const len = hy + 60 - cy;
+        for (let k = 0; k < 13; k++) {
+          const bx = hx - p.w / 2 + (k / 12) * p.w;
+          this.sprig(al, bx, cy, Math.PI / 2 + Math.sin(t * sp * 0.5 + k) * amp * 0.5, len * (0.8 + ((k * 17) % 5) / 20), Math.sin(t * sp + k + p.seed) * (0.3 + shake), [0xa08a34, 0x8a7a2a, 0x7a8a30][k % 3]);
+        }
+        for (let k = 0; k < 5; k++) {
+          const sw = Math.sin(t * sp + k * 1.1 + p.seed) * amp;
+          this.blade(al, hx - 48 + k * 24, cy, Math.PI / 2 + (k - 2) * 0.12, len * 0.95, 9, (k - 2) * 0.12, sw, KELP[k % 4]);
+        }
+      }
+      if (shake) {
+        // Burbujitas que delatan movimiento
+        for (let k = 0; k < 3; k++) {
+          const f = (t * 1.6 + k / 3) % 1;
+          al.lineStyle(1.5, 0xe8ffe0, 0.7 * (1 - f));
+          al.strokeCircle(hx + Math.sin(k * 3 + t) * 30, hy - 20 - f * 80, 3);
+        }
+      }
+    }
   }
 
   private drawHud(): void {

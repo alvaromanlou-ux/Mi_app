@@ -148,8 +148,11 @@ cadenas y un cartel de **«PELIGRO · TIBURONES»**. Al cruzarla:
 Nivel 12 del Océano Esmeralda. Puerta cubierta de algas con un cartel de **«CUIDADO · ALGAS VIVAS»**.
 - **Arma:** **red lastrada** (🕸️). Se lanza adonde tocas; lo que atrapa queda enredado
   unos segundos y no puede escapar. También revienta burbujas.
-- **Guarida:** bosque de kelp con campos de algas en la arena. Fronda se esconde entre ellas y **solo se le ve,
-  y se le puede dar, mientras ataca**. Antes de salir, las algas se agitan.
+- **Guarida:** un arrecife del sur de Australia, su hábitat real: bosque de kelp gigante, pradera de fanerógamas
+  en el fondo y sargazo colgando de la roca. Fronda (verde amarillento con hojas en pala, como un trozo de alga más)
+  se esconde a tres alturas: **entre la pradera del fondo, en las matas densas de kelp a media agua y en las cortinas
+  de algas del techo**. Camuflado no se le ve; **solo se le ve, y se le puede dar, mientras ataca**. Antes de salir,
+  las algas de su escondite se agitan y sueltan burbujitas.
 - **Ataques:** si estás cerca de unas algas, sale disparado y da un **coletazo** que te lanza contra la roca;
   si estás lejos, asoma y **escupe burbujas** que te persiguen.
 - Tres fases: en la 2 otras algas se agitan para despistar; en la 3 escupe más burbujas y se esconde menos.
