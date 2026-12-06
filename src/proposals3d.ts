@@ -1458,28 +1458,64 @@ export interface StonePalette {
 }
 
 /**
- * Pez piedra (Synanceia verrucosa) adaptado al juego: dormido es una roca más del fondo.
- * - cuerpo ancho y achatado, cubierto de verrugas, con manchas de roca incrustada (gris, pardo, rojo y morado
- *   según la roca del nivel) y motitas claras;
- * - boca enorme vuelta hacia arriba en lo alto de la cabeza (al tragar se abre de golpe y deja ver la garganta);
- * - ojos diminutos hundidos en lo alto de la cabeza, cerrados mientras es una roca;
- * - aletas pectorales enormes en abanico, plegadas al dormir; con ellas «camina» por el fondo;
- * - una fila de espinas venenosas escondidas entre las verrugas, que eriza cuando se enfada.
- * extend: 0 roca dormida → 1 despierto; de 1 a 2, eriza las espinas. mouth: succión/trago (0–1).
+ * Malla de aleta en abanico con color por vértice: radios desde el centro entre los ángulos a0 y a1, borde
+ * festoneado entre radio y radio. color(r 0–1, t 0–1 a lo ancho, enRadio).
+ */
+function fanFin(R: (t: number) => number, a0: number, a1: number, rays: number, color: (r: number, t: number, ray: boolean) => THREE.Color, rIn = 0): THREE.BufferGeometry {
+  const NA = rays * 6;
+  const NR = 7;
+  const pos: number[] = [];
+  const colr: number[] = [];
+  const idx: number[] = [];
+  for (let j = 0; j <= NA; j++) {
+    const t = j / NA;
+    const a = a0 + (a1 - a0) * t;
+    const rt = (t * rays) % 1;
+    const ray = Math.abs(rt - 0.5) > 0.4;
+    const scal = 1 - 0.1 * Math.sin(rt * Math.PI); // festón entre radios
+    for (let i = 0; i <= NR; i++) {
+      const r = i / NR;
+      const rr = rIn + (R(t) * scal - rIn) * r;
+      pos.push(Math.cos(a) * rr, Math.sin(a) * rr, 0);
+      const c = color(r, t, ray);
+      colr.push(c.r, c.g, c.b);
+    }
+  }
+  for (let j = 0; j < NA; j++) {
+    for (let i = 0; i < NR; i++) {
+      const a = j * (NR + 1) + i;
+      const b = a + NR + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Pez piedra (Synanceia verrucosa) adaptado al juego, a partir de la lámina de Hennig y fotos reales:
+ * - cuerpo alto con una cabeza enorme y la boca vuelta casi hacia arriba, con labios gruesos;
+ * - ojos en lo alto de la cabeza, sobre un reborde óseo;
+ * - aleta dorsal continua de espinas unidas por piel (con glándulas de veneno), aletas pectorales enormes y
+ *   redondeadas con bandas, aleta anal y cola redondeada con bandas;
+ * - piel con verrugas suaves, manchas claras y bandas oscuras, del color de la roca del nivel (camuflaje).
+ * extend: 0 roca dormida (aletas plegadas, ojos cerrados) → 1 despierto; de 1 a 2 eriza la dorsal.
+ * mouth: traga (la mandíbula se abre hacia abajo y deja ver la garganta).
  */
 export class StonefishModel implements Model3D {
   readonly obj = new THREE.Group();
   private body = new THREE.Group();
-  private bodyMesh!: THREE.Mesh;
-  private bodyBase!: Float32Array;
-  private jawW!: Float32Array;
-  private hinge = new THREE.Vector2();
-  private jawOpen = false;
+  private jaw = new THREE.Group();
   private lids: THREE.Mesh[] = [];
-  private fins: THREE.Group[] = [];
-  private spines: THREE.Group[] = [];
+  private pecs: THREE.Group[] = [];
+  private dorsal = new THREE.Group();
   private glands: THREE.Mesh[] = [];
   private tail = new THREE.Group();
+  private anal = new THREE.Group();
   private mats: THREE.MeshToonMaterial[] = [];
   private face = 0;
   private H: number;
@@ -1490,29 +1526,46 @@ export class StonefishModel implements Model3D {
     const ROCK = col(pal.rock);
     const LIGHT = col(pal.rockLight);
     const DARK = col(pal.rockDark);
-    const RED = col(0x9a3a34);
-    const PURPLE = col(0x6a4a7a);
+    const WARM = col(0xa0583a); // incrustaciones rojizas
     const hash = (n: number) => frac(Math.sin(n * 12.9898 + seed * 78.233) * 43758.5453);
-    // Relieve de verrugas (lo usan la forma y el color: los bultos más claros, las grietas más oscuras)
-    const wartAt = (u: number, a: number) => 0.65 * noise(u * 5 + seed, a * 1.8, 1.1) + 0.35 * noise(u * 10, a * 3.4 + seed, 1.9);
-    const rockColor = (u: number, a: number, yn: number, w: number) => {
-      let c = ROCK.clone().lerp(LIGHT, ramp(-0.3, 0.9, yn) * 0.45);
-      c.lerp(w > 0 ? LIGHT : DARK, Math.min(0.55, Math.abs(w) * 0.9));
-      const n1 = noise(u * 4 + seed * 0.3, a * 1.3, 0.8);
-      if (n1 > 0.38) c.lerp(RED, 0.6);
-      else if (n1 < -0.42) c.lerp(PURPLE, 0.55);
-      if (hash(Math.floor(u * 80) * 131 + Math.floor((a + Math.PI) * 18)) > 0.95) c.lerp(col(0xffffff), 0.5);
-      if (yn < -0.55) c.lerp(DARK, 0.4);
+    // Patrón de la piel: manchas claras grandes, tres bandas oscuras en silla de montar, incrustaciones y motitas
+    const skinAt = (u: number, a: number, yn: number) => {
+      let c = ROCK.clone().lerp(LIGHT, ramp(-0.4, 0.8, yn) * 0.2);
+      // Bandas oscuras en silla de montar (como en la lámina) y manchas claras grandes, con bordes suaves
+      const band = Math.sin((u - 0.1) * Math.PI * 5.5 + Math.sin(a * 2) * 0.4);
+      if (yn > -0.35) c.lerp(DARK, ramp(0.3, 0.75, band) * 0.7);
+      const blot = noise(u * 4.5 + seed, a * 1.5, 0.9);
+      c.lerp(LIGHT, ramp(0.3, 0.55, blot) * 0.65);
+      c.lerp(WARM, ramp(0.4, 0.6, noise(u * 7 + 3, a * 2.4 + seed, 1.3)) * 0.45);
+      if (hash(Math.floor(u * 70) * 131 + Math.floor((a + Math.PI) * 16)) > 0.94) c.lerp(col(0xf4f0e0), 0.6);
+      if (yn < -0.55) c.lerp(LIGHT, 0.25);
       return c;
     };
-    // Cuña de roca: cola corta (u=0) → cabeza enorme y alta con la frente casi vertical (u=1)
-    const prof = keyed([[0, 0.08, 0.1, 0.1], [0.1, 0.08, 0.18, 0.2], [0.25, 0.12, 0.38, 0.48], [0.45, 0.16, 0.54, 0.66], [0.7, 0.17, 0.6, 0.72], [0.88, 0.16, 0.56, 0.66], [0.96, 0.16, 0.44, 0.54], [1, 0.16, 0.16, 0.24]]);
-    const RINGS = 72;
-    const SIDES = 48;
-    const BL = L * 0.8;
+    const finColor = (r: number, t: number, ray: boolean) => {
+      let c = ROCK.clone().lerp(DARK, 0.2);
+      if (Math.sin(r * 13 + t * 2) > 0.45) c.lerp(LIGHT, 0.45); // bandas
+      if (ray) c.lerp(DARK, 0.5);
+      if (noise(r * 3 + seed, t * 4, 1) > 0.45) c.lerp(WARM, 0.35);
+      if (r > 0.9) c.lerp(LIGHT, 0.3);
+      return c;
+    };
+    const finMat = () => {
+      const m = vcMat({ side: THREE.DoubleSide });
+      this.mats.push(m);
+      return m;
+    };
+    // Cuerpo: cola (u=0) → hocico (u=1); alto, cabeza ancha, tripa plana
+    const BL = L * 0.74;
+    const bx = -L * 0.02;
+    const prof = keyed([[0, 0.02, 0.13, 0.08], [0.12, 0.02, 0.19, 0.13], [0.32, 0.05, 0.42, 0.3], [0.55, 0.06, 0.55, 0.42], [0.74, 0.06, 0.56, 0.5], [0.88, 0.07, 0.49, 0.48], [0.96, 0.1, 0.36, 0.38], [1, 0.12, 0.12, 0.14]]);
+    const RINGS = 80;
+    const SIDES = 44;
+    const wart = (u: number, a: number) => noise(u * 8 + seed, a * 2.2, 1.3);
     const g = loft(BL, H, prof, (u, yn, zn) => {
       const a = Math.atan2(yn, zn);
-      return rockColor(u, a, yn, wartAt(u, a));
+      const c = skinAt(u, a, yn);
+      const w = wart(u, a);
+      return c.lerp(w > 0 ? LIGHT : DARK, Math.min(0.3, Math.abs(w) * 0.4));
     }, RINGS, SIDES);
     {
       const p = g.attributes.position as THREE.BufferAttribute;
@@ -1521,168 +1574,194 @@ export class StonefishModel implements Model3D {
         const [cy] = prof(u);
         for (let k = 0; k < SIDES; k++) {
           const i = r * SIDES + k;
-          const a = Math.atan2(Math.sin((k / SIDES) * Math.PI * 2), Math.cos((k / SIDES) * Math.PI * 2));
+          const ang = (k / SIDES) * Math.PI * 2;
+          const a = Math.atan2(Math.sin(ang), Math.cos(ang));
           const yn = Math.sin(a);
-          const w0 = wartAt(u, a);
-          const sc = u > 0.06 ? 1 + 0.11 * Math.sign(w0) * Math.pow(Math.abs(w0), 1.4) * (yn > -0.3 ? 1 : 0.3) : 1;
+          // Verrugas suaves y redondeadas (no pinchos)
+          const w = wart(u, a);
+          const sc = u > 0.1 ? 1 + 0.05 * Math.max(0, w) * (yn > -0.3 ? 1 : 0.3) : 1;
           let y = H * cy + (p.getY(i) - H * cy) * sc;
-          if (yn < 0) y = H * cy + (y - H * cy) * 0.55; // tripa plana, pegada al fondo
+          if (yn < 0) y = H * cy + (y - H * cy) * 0.72;
           p.setXYZ(i, p.getX(i), y, p.getZ(i) * sc);
         }
       }
       g.computeVertexNormals();
     }
-    const bx = -L * 0.04;
-    // La mandíbula es la parte delantera e inferior de la cabeza, por debajo de la línea de la boca (que sube
-    // hacia delante, porque la boca mira hacia arriba): al tragar, esa zona bascula hacia delante y abajo
-    const pos = g.attributes.position as THREE.BufferAttribute;
-    const xf = BL / 2;
-    const [cyF] = prof(1);
-    const lineY = (x: number) => H * (cyF + 0.4) - (xf - x) * 1.6;
-    this.hinge.set(xf - H * 0.62, H * (cyF - 0.18));
-    const jw = new Float32Array(pos.count);
-    const colA = g.attributes.color as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const y = pos.getY(i);
-      if (x > xf - H * 0.62) {
-        const d = lineY(x) - y; // > 0: por debajo de la línea de la boca
-        jw[i] = THREE.MathUtils.smoothstep(d, -H * 0.02, H * 0.05) * THREE.MathUtils.smoothstep(x, xf - H * 0.62, xf - H * 0.45);
-        // Labio: una franja clara justo en la línea de la boca, y oscuro justo encima
-        const lipZone = x > xf - H * 0.36;
-        if (lipZone && Math.abs(d) < H * 0.035) colA.setXYZ(i, 0.85, 0.7, 0.62);
-        else if (lipZone && d < 0 && d > -H * 0.06) colA.setXYZ(i, 0.25, 0.12, 0.12);
-      }
-    }
-    this.jawW = jw;
     const bodyMesh = mesh(g, this.mats);
     bodyMesh.position.x = bx;
     this.body.add(bodyMesh);
-    this.bodyMesh = bodyMesh;
-    this.bodyBase = Float32Array.from(pos.array as Float32Array);
     const at = (u: number, yn: number, zn: number, out = 1) => {
       const [cy, hh, hw] = prof(u);
-      return new THREE.Vector3(bx + BL * (u - 0.5), H * (cy + yn * hh * (yn < 0 ? 0.55 : 1) * out), H * zn * hw * out);
+      return new THREE.Vector3(bx + BL * (u - 0.5), H * (cy + yn * hh * (yn < 0 ? 0.72 : 1) * out), H * zn * hw * out);
     };
-    // Garganta roja dentro de la cabeza: se ve cuando la mandíbula se abre
-    const throat = mesh(new THREE.SphereGeometry(H * 0.26, 16, 12), this.mats, (_x, y) => (y > H * 0.1 ? col(0xf0b0a8) : col(0x5a1418)));
-    throat.scale.set(1, 0.8, 1.3);
-    throat.position.set(bx + xf - H * 0.62, H * (cyF + 0.08), 0);
+    // Boca vuelta hacia arriba: garganta roja, labio superior grueso y mandíbula (barbilla) que sube por delante
+    const snout = at(1, 0, 0);
+    const throat = mesh(new THREE.SphereGeometry(H * 0.2, 16, 12), this.mats, (_x, y) => (y > H * 0.06 ? col(0xf2b8b0) : col(0x6a1820)));
+    throat.scale.set(0.8, 1, 1.4);
+    throat.position.set(snout.x - H * 0.2, snout.y + H * 0.02, 0);
     this.body.add(throat);
-    // Ojos diminutos hundidos en lo alto de la cabeza, con párpado de roca
+    const LIP = LIGHT.clone().lerp(ROCK, 0.3).lerp(col(0xd8b8a8), 0.25); // labios del color de la roca, algo más claros
+    // Mandíbula: casquete redondeado que forma la parte baja de la cara, cortado por arriba por el plano de la boca
+    // (inclinado: la boca mira hacia arriba). Cerrada solo se ve la línea de la boca; al tragar bascula hacia
+    // delante y abajo y deja ver la boca y la garganta
+    {
+      const jg = new THREE.SphereGeometry(1, 30, 22);
+      jg.deleteAttribute('uv');
+      jg.scale(H * 0.28, H * 0.3, H * 0.4);
+      const p = jg.attributes.position as THREE.BufferAttribute;
+      const plane = (x: number) => H * 0.06 + x * 1.15;
+      const flag = new Float32Array(p.count);
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i);
+        const y = p.getY(i);
+        const yp = plane(x);
+        if (y > yp) {
+          p.setY(i, yp - (y - yp) * 0.08); // tapa casi plana, algo hundida
+          flag[i] = 1;
+        } else if (y > yp - H * 0.05) flag[i] = 0.5;
+      }
+      jg.computeVertexNormals();
+      paint(jg, (x, y, z) => {
+        const yp = plane(x);
+        if (y > yp - H * 0.035 && y < yp + H * 0.01 && Math.abs(z) > H * 0.05) return LIP.clone();
+        if (y > yp - H * 0.04) return col(0x7a2028).lerp(col(0xd88a80), ramp(H * 0.35, 0, Math.abs(z)) * 0.6);
+        return skinAt(0.95 + x / H * 0.05, Math.atan2(y, z), y / (H * 0.36) * 0.5).lerp(DARK, 0.1);
+      });
+      void flag;
+      const jm = new THREE.Mesh(jg, finMat());
+      jm.frustumCulled = false;
+      jm.position.set(H * 0.2, H * 0.2, 0);
+      this.jaw.add(jm);
+      this.jaw.position.set(snout.x - H * 0.4, snout.y - H * 0.3, 0);
+      this.body.add(this.jaw);
+    }
+    // Ojos altos, sobre un reborde óseo, con párpado de roca (cerrado mientras duerme)
     for (const s of [1, -1]) {
-      const ep = at(0.8, 0.86, s * 0.36);
-      const pit = mesh(new THREE.SphereGeometry(H * 0.08, 10, 8), this.mats, () => DARK.clone().multiplyScalar(0.8));
-      pit.position.copy(ep);
-      this.body.add(pit);
-      const eye = mesh(new THREE.SphereGeometry(H * 0.055, 12, 10), this.mats, (x) => (x > H * 0.015 ? col(0x0c0c0c) : col(0xe8b840)));
-      eye.position.copy(ep).add(new THREE.Vector3(H * 0.01, H * 0.025, s * H * 0.015));
+      const ep = at(0.86, 0.8, s * 0.42);
+      const socket = mesh(new THREE.SphereGeometry(H * 0.085, 12, 10), this.mats, () => ROCK.clone().lerp(DARK, 0.25));
+      socket.position.copy(ep);
+      this.body.add(socket);
+      const eye = mesh(new THREE.SphereGeometry(H * 0.055, 14, 12), this.mats, (x, y) => {
+        const r = Math.hypot(y, x - H * 0.02);
+        if (x > H * 0.025 && r < H * 0.028) return col(0x0c0a08);
+        return col(0xc89030).lerp(col(0x6a4010), ramp(H * 0.02, -H * 0.05, y));
+      });
+      eye.position.copy(ep).add(new THREE.Vector3(H * 0.02, H * 0.03, s * H * 0.035));
       this.body.add(eye);
-      const lid = mesh(new THREE.SphereGeometry(H * 0.064, 10, 8), this.mats, () => ROCK.clone().lerp(DARK, 0.2));
+      const lid = mesh(new THREE.SphereGeometry(H * 0.062, 12, 10), this.mats, () => ROCK.clone().lerp(LIGHT, 0.2));
       lid.position.copy(eye.position);
       this.body.add(lid);
       this.lids.push(lid);
+      const ridge = mesh(new THREE.ConeGeometry(H * 0.05, H * 0.14, 6), this.mats, () => ROCK.clone().lerp(DARK, 0.2));
+      ridge.position.copy(ep).add(new THREE.Vector3(-H * 0.07, H * 0.08, 0));
+      ridge.rotation.z = 0.6;
+      this.body.add(ridge);
     }
-    // Aletas pectorales en abanico tras la cabeza (radios marcados, borde claro); plegadas al dormir
+    // Aleta dorsal: espinas gruesas unidas por piel, festoneada; las glándulas de veneno asoman al erizarse
+    {
+      const N = 11;
+      const pts: THREE.Vector3[] = [];
+      for (let k = 0; k <= N * 4; k++) {
+        const u = 0.82 - (k / (N * 4)) * 0.56;
+        pts.push(at(u, 1, 0, 0.94));
+      }
+      const pos: number[] = [];
+      const colr: number[] = [];
+      const idx: number[] = [];
+      const tipH = (t: number) => H * (0.3 - 0.06 * t) * (t > 0.78 ? 1.15 : 1);
+      for (let k = 0; k < pts.length; k++) {
+        const t = k / (pts.length - 1);
+        const rt = (k % 4) / 4;
+        const h = tipH(t) * (1 - 0.35 * Math.sin(rt * Math.PI));
+        const b = pts[k];
+        for (const f of [0, 0.5, 1]) {
+          pos.push(b.x - f * h * 0.35, b.y + f * h, 0);
+          const c = finColor(f, t, rt === 0);
+          colr.push(c.r, c.g, c.b);
+        }
+      }
+      for (let k = 0; k < pts.length - 1; k++) {
+        for (let j = 0; j < 2; j++) {
+          const a = k * 3 + j;
+          idx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4);
+        }
+      }
+      const dg = new THREE.BufferGeometry();
+      dg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      dg.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
+      dg.setIndex(idx);
+      dg.computeVertexNormals();
+      const dm = new THREE.Mesh(dg, finMat());
+      dm.frustumCulled = false;
+      this.dorsal.add(dm);
+      for (let k = 0; k <= N; k++) {
+        const t = k / N;
+        const b = pts[k * 4];
+        const h = tipH(t);
+        const sp = mesh(new THREE.ConeGeometry(H * 0.022, h * 1.08, 5), this.mats, (_x, y) => (y > h * 0.3 ? col(0xf0e8d8) : DARK.clone()));
+        sp.position.set(b.x - h * 0.19, b.y + h * 0.54, 0);
+        sp.rotation.z = 0.33;
+        this.dorsal.add(sp);
+        const gl = mesh(new THREE.SphereGeometry(H * 0.032, 8, 6), this.mats, solid(0xc84848));
+        gl.scale.set(1, 1.5, 1);
+        gl.position.set(b.x - h * 0.27, b.y + h * 0.78, 0);
+        this.dorsal.add(gl);
+        this.glands.push(gl);
+      }
+      this.body.add(this.dorsal);
+    }
+    // Aletas pectorales: enormes y redondeadas, bajas tras la cabeza (con ellas «camina» por el fondo)
     for (const s of [1, -1]) {
-      const fin = new THREE.Group();
-      fin.position.copy(at(0.6, -0.25, s * 0.95));
-      const fg = new THREE.RingGeometry(H * 0.06, H * 0.72, 20, 5, Math.PI * 0.95, Math.PI * 0.6);
-      paint(fg, (x, y) => {
-        const r = Math.hypot(x, y) / (H * 0.72);
-        const ang = Math.atan2(y, x);
-        let c = ROCK.clone().lerp(DARK, 0.3);
-        if (Math.abs(Math.sin(ang * 11)) < 0.2) c = DARK.clone();
-        if (Math.sin(r * 16) > 0.6) c.lerp(LIGHT, 0.35); // bandas
-        if (noise(x * 0.08 + seed, y * 0.08, 1.2) > 0.35) c.lerp(RED, 0.5);
-        if (r > 0.88) c.lerp(col(0xf0d8a0), 0.6);
-        return c;
-      });
-      const fm = new THREE.Mesh(fg, vcMat({ side: THREE.DoubleSide }));
-      this.mats.push(fm.material as THREE.MeshToonMaterial);
+      const pg = new THREE.Group();
+      pg.position.copy(at(0.66, -0.25, s * 0.98));
+      const fm = new THREE.Mesh(fanFin((t) => H * (0.62 + 0.18 * Math.sin(t * Math.PI)), Math.PI * 0.5, Math.PI * 1.45, 10, finColor, H * 0.05), finMat());
       fm.frustumCulled = false;
-      fin.add(fm);
-      fin.userData.side = s;
-      this.body.add(fin);
-      this.fins.push(fin);
+      pg.add(fm);
+      pg.userData.side = s;
+      this.body.add(pg);
+      this.pecs.push(pg);
     }
-    // Espinas venenosas del lomo, escondidas entre las verrugas; se erizan al enfadarse (con su glándula de veneno)
-    for (let k = 0; k < 12; k++) {
-      const u = 0.74 - k * 0.04;
-      const sg2 = new THREE.Group();
-      sg2.position.copy(at(u, 1, 0, 0.9));
-      const len = H * (0.36 - Math.abs(k - 3) * 0.015);
-      const cg = new THREE.ConeGeometry(H * 0.028, len, 5);
-      cg.translate(0, len / 2, 0);
-      sg2.add(mesh(cg, this.mats, (_x, y) => (y > len * 0.72 ? col(0xf6eedc) : col(pal.rockDark))));
-      const gland = mesh(new THREE.SphereGeometry(H * 0.04, 8, 6), this.mats, solid(0xc04848));
-      gland.scale.set(1, 1.6, 1);
-      gland.position.y = len * 0.62;
-      sg2.add(gland);
-      this.glands.push(gland);
-      this.body.add(sg2);
-      this.spines.push(sg2);
+    // Aleta anal y cola redondeada con bandas
+    {
+      const am = new THREE.Mesh(fanFin(() => H * 0.28, Math.PI * 1.05, Math.PI * 1.5, 5, finColor, H * 0.02), finMat());
+      am.frustumCulled = false;
+      this.anal.add(am);
+      this.anal.position.copy(at(0.28, -1, 0, 0.9));
+      this.body.add(this.anal);
+      const tm = new THREE.Mesh(fanFin((t) => H * (0.36 + 0.06 * Math.sin(t * Math.PI)), Math.PI * 0.68, Math.PI * 1.32, 8, finColor, H * 0.03), finMat());
+      tm.frustumCulled = false;
+      this.tail.add(tm);
+      this.tail.position.copy(at(0.03, 0, 0));
+      this.body.add(this.tail);
     }
-    // Cola corta y redondeada
-    const tg = new THREE.RingGeometry(H * 0.03, H * 0.4, 14, 4, Math.PI * 0.62, Math.PI * 0.76);
-    paint(tg, (x, y) => (Math.abs(Math.sin(Math.atan2(y, x) * 7)) < 0.2 ? DARK.clone() : ROCK.clone().lerp(RED, noise(x * 0.2, y * 0.2 + seed) > 0.3 ? 0.5 : 0)));
-    const tm = new THREE.Mesh(tg, vcMat({ side: THREE.DoubleSide }));
-    this.mats.push(tm.material as THREE.MeshToonMaterial);
-    tm.frustumCulled = false;
-    this.tail.add(tm);
-    this.tail.position.copy(at(0.02, 0, 0));
-    this.body.add(this.tail);
     this.obj.traverse((o) => (o.frustumCulled = false));
   }
   update(p: Pose3D, dt: number): void {
     const a = THREE.MathUtils.clamp(p.extend, 0, 1);
     const spike = THREE.MathUtils.clamp(p.extend - 1, 0, 1);
     const H = this.H;
-    const open = THREE.MathUtils.smoothstep(a, 0.2, 0.7);
-    // Dormido respira muy despacio; despierto se levanta un poco sobre las aletas
+    const open = THREE.MathUtils.smoothstep(a, 0.15, 0.7);
     const breathe = Math.sin(p.phase * 1.2) * 0.015 * (1 - a);
-    this.obj.position.set(p.x, -p.y + a * H * 0.1, 0);
+    this.obj.position.set(p.x, -p.y + a * H * 0.1 + (a >= 1 ? Math.sin(p.phase * 2) * H * 0.02 : 0), 0);
     if (a > 0.6) this.face += ((Math.cos(p.angle) >= 0 ? 0 : Math.PI) - this.face) * Math.min(1, dt * 3);
     this.obj.rotation.set(p.dead ? Math.PI : 0, -this.face + 0.3 * Math.cos(this.face) * a, a >= 1 ? Math.sin(p.phase) * 0.03 : 0);
     this.body.scale.set(1, 1 + breathe, 1 + breathe);
-    this.lids.forEach((l) => l.scale.setScalar(1 - THREE.MathUtils.smoothstep(a, 0.1, 0.4) * 0.95));
-    // Aletas: pegadas al cuerpo (casi ocultas) → abanico abierto; despierto «camina» con ellas
-    this.fins.forEach((f, i) => {
+    this.lids.forEach((l) => l.scale.setScalar(Math.max(0.001, 1 - THREE.MathUtils.smoothstep(a, 0.1, 0.4) * 0.9)));
+    // Pectorales: plegadas contra el cuerpo al dormir → abanico abierto que rema despacio
+    this.pecs.forEach((f, i) => {
       const s = f.userData.side as number;
-      const walk = Math.sin(p.phase * 2.5 + i * Math.PI) * 0.22 * a;
-      f.rotation.set(s * (0.35 - open * 0.25), s * (0.5 - open * 0.45), walk - 0.1);
-      f.scale.setScalar(Math.max(0.001, 0.15 + 0.85 * open));
+      const walk = Math.sin(p.phase * 2.2 + i * Math.PI) * 0.18 * a;
+      f.rotation.set(s * (0.05 + 0.3 * open), 0, 0.9 * (1 - open) + walk);
+      f.scale.setScalar(Math.max(0.001, 0.12 + 0.88 * open));
     });
-    // Espinas: hundidas entre las verrugas → erizadas (las glándulas solo se ven al erizarse)
-    this.spines.forEach((sp, i) => {
-      sp.rotation.z = 1.45 * (1 - spike) + 0.2 + Math.sin(p.phase * 6 + i) * 0.03 * spike;
-      sp.scale.setScalar(Math.max(0.001, 0.25 + 0.75 * Math.max(spike, a * 0.35)));
-    });
-    this.glands.forEach((gl) => gl.scale.set(Math.max(0.001, spike), Math.max(0.001, spike * 1.6), Math.max(0.001, spike)));
-    // Boca: la zona de la mandíbula bascula hacia delante y abajo y deja ver la garganta
-    const pos = this.bodyMesh.geometry.attributes.position as THREE.BufferAttribute;
-    const b = this.bodyBase;
-    const ang = -p.mouth * 0.75;
-    const c = Math.cos(ang);
-    const sn = Math.sin(ang);
-    const hx = this.hinge.x;
-    const hy = this.hinge.y;
-    if (p.mouth > 0.001 || this.jawOpen) {
-      for (let i = 0; i < pos.count; i++) {
-        const w = this.jawW[i];
-        if (w <= 0) continue;
-        const x = b[i * 3] - hx;
-        const y = b[i * 3 + 1] - hy;
-        const rx = hx + x * c - y * sn;
-        const ry = hy + x * sn + y * c;
-        pos.setXYZ(i, b[i * 3] + (rx - b[i * 3]) * w, b[i * 3 + 1] + (ry - b[i * 3 + 1]) * w, b[i * 3 + 2]);
-      }
-      pos.needsUpdate = true;
-      this.bodyMesh.geometry.computeVertexNormals();
-      this.jawOpen = p.mouth > 0.001;
-    }
-    this.tail.scale.setScalar(Math.max(0.001, 0.3 + 0.7 * open));
+    // Dorsal: plegada sobre el lomo → levantada; erizada del todo al enfadarse
+    this.dorsal.scale.set(1, Math.max(0.001, 0.08 + 0.62 * open + 0.3 * spike), 1);
+    this.glands.forEach((gl) => gl.scale.set(Math.max(0.001, spike), Math.max(0.001, spike * 1.5), Math.max(0.001, spike)));
+    this.anal.scale.setScalar(Math.max(0.001, 0.1 + 0.9 * open));
+    this.tail.scale.set(Math.max(0.001, 0.25 + 0.75 * open), Math.max(0.001, 0.3 + 0.7 * open), 1);
     this.tail.rotation.y = Math.sin(p.phase * 2.2) * 0.35 * a;
+    // Boca: la barbilla bascula hacia delante y abajo y deja ver la garganta
+    this.jaw.rotation.z = -p.mouth * 0.6;
     setFx(this.mats, p.flash, p.freeze);
   }
   dispose(): void {

@@ -1448,3 +1448,244 @@ export class LeafyDragonModel implements Model3D {
     disposeObj(this.obj);
   }
 }
+
+// ================================================================ pez piedra
+
+export interface StonePalette {
+  rock: number;
+  rockLight: number;
+  rockDark: number;
+}
+
+/**
+ * Pez piedra (Synanceia verrucosa) adaptado al juego: dormido es una roca más del fondo.
+ * - cuerpo ancho y achatado, cubierto de verrugas, con manchas de roca incrustada (gris, pardo, rojo y morado
+ *   según la roca del nivel) y motitas claras;
+ * - boca enorme vuelta hacia arriba en lo alto de la cabeza (al tragar se abre de golpe y deja ver la garganta);
+ * - ojos diminutos hundidos en lo alto de la cabeza, cerrados mientras es una roca;
+ * - aletas pectorales enormes en abanico, plegadas al dormir; con ellas «camina» por el fondo;
+ * - una fila de espinas venenosas escondidas entre las verrugas, que eriza cuando se enfada.
+ * extend: 0 roca dormida → 1 despierto; de 1 a 2, eriza las espinas. mouth: succión/trago (0–1).
+ */
+export class StonefishModel implements Model3D {
+  readonly obj = new THREE.Group();
+  private body = new THREE.Group();
+  private bodyMesh!: THREE.Mesh;
+  private bodyBase!: Float32Array;
+  private jawW!: Float32Array;
+  private hinge = new THREE.Vector2();
+  private jawOpen = false;
+  private lids: THREE.Mesh[] = [];
+  private fins: THREE.Group[] = [];
+  private spines: THREE.Group[] = [];
+  private glands: THREE.Mesh[] = [];
+  private tail = new THREE.Group();
+  private mats: THREE.MeshToonMaterial[] = [];
+  private face = 0;
+  private H: number;
+  constructor(def: EnemyDef, pal: StonePalette, seed = 7) {
+    const L = def.len;
+    const H = (this.H = def.h);
+    this.obj.add(this.body);
+    const ROCK = col(pal.rock);
+    const LIGHT = col(pal.rockLight);
+    const DARK = col(pal.rockDark);
+    const RED = col(0x9a3a34);
+    const PURPLE = col(0x6a4a7a);
+    const hash = (n: number) => frac(Math.sin(n * 12.9898 + seed * 78.233) * 43758.5453);
+    // Relieve de verrugas (lo usan la forma y el color: los bultos más claros, las grietas más oscuras)
+    const wartAt = (u: number, a: number) => 0.65 * noise(u * 5 + seed, a * 1.8, 1.1) + 0.35 * noise(u * 10, a * 3.4 + seed, 1.9);
+    const rockColor = (u: number, a: number, yn: number, w: number) => {
+      let c = ROCK.clone().lerp(LIGHT, ramp(-0.3, 0.9, yn) * 0.45);
+      c.lerp(w > 0 ? LIGHT : DARK, Math.min(0.55, Math.abs(w) * 0.9));
+      const n1 = noise(u * 4 + seed * 0.3, a * 1.3, 0.8);
+      if (n1 > 0.38) c.lerp(RED, 0.6);
+      else if (n1 < -0.42) c.lerp(PURPLE, 0.55);
+      if (hash(Math.floor(u * 80) * 131 + Math.floor((a + Math.PI) * 18)) > 0.95) c.lerp(col(0xffffff), 0.5);
+      if (yn < -0.55) c.lerp(DARK, 0.4);
+      return c;
+    };
+    // Cuña de roca: cola corta (u=0) → cabeza enorme y alta con la frente casi vertical (u=1)
+    const prof = keyed([[0, 0.08, 0.1, 0.1], [0.1, 0.08, 0.18, 0.2], [0.25, 0.12, 0.38, 0.48], [0.45, 0.16, 0.54, 0.66], [0.7, 0.17, 0.6, 0.72], [0.88, 0.16, 0.56, 0.66], [0.96, 0.16, 0.44, 0.54], [1, 0.16, 0.16, 0.24]]);
+    const RINGS = 72;
+    const SIDES = 48;
+    const BL = L * 0.8;
+    const g = loft(BL, H, prof, (u, yn, zn) => {
+      const a = Math.atan2(yn, zn);
+      return rockColor(u, a, yn, wartAt(u, a));
+    }, RINGS, SIDES);
+    {
+      const p = g.attributes.position as THREE.BufferAttribute;
+      for (let r = 0; r <= RINGS; r++) {
+        const u = r / RINGS;
+        const [cy] = prof(u);
+        for (let k = 0; k < SIDES; k++) {
+          const i = r * SIDES + k;
+          const a = Math.atan2(Math.sin((k / SIDES) * Math.PI * 2), Math.cos((k / SIDES) * Math.PI * 2));
+          const yn = Math.sin(a);
+          const w0 = wartAt(u, a);
+          const sc = u > 0.06 ? 1 + 0.11 * Math.sign(w0) * Math.pow(Math.abs(w0), 1.4) * (yn > -0.3 ? 1 : 0.3) : 1;
+          let y = H * cy + (p.getY(i) - H * cy) * sc;
+          if (yn < 0) y = H * cy + (y - H * cy) * 0.55; // tripa plana, pegada al fondo
+          p.setXYZ(i, p.getX(i), y, p.getZ(i) * sc);
+        }
+      }
+      g.computeVertexNormals();
+    }
+    const bx = -L * 0.04;
+    // La mandíbula es la parte delantera e inferior de la cabeza, por debajo de la línea de la boca (que sube
+    // hacia delante, porque la boca mira hacia arriba): al tragar, esa zona bascula hacia delante y abajo
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    const xf = BL / 2;
+    const [cyF] = prof(1);
+    const lineY = (x: number) => H * (cyF + 0.4) - (xf - x) * 1.6;
+    this.hinge.set(xf - H * 0.62, H * (cyF - 0.18));
+    const jw = new Float32Array(pos.count);
+    const colA = g.attributes.color as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      if (x > xf - H * 0.62) {
+        const d = lineY(x) - y; // > 0: por debajo de la línea de la boca
+        jw[i] = THREE.MathUtils.smoothstep(d, -H * 0.02, H * 0.05) * THREE.MathUtils.smoothstep(x, xf - H * 0.62, xf - H * 0.45);
+        // Labio: una franja clara justo en la línea de la boca, y oscuro justo encima
+        const lipZone = x > xf - H * 0.36;
+        if (lipZone && Math.abs(d) < H * 0.035) colA.setXYZ(i, 0.85, 0.7, 0.62);
+        else if (lipZone && d < 0 && d > -H * 0.06) colA.setXYZ(i, 0.25, 0.12, 0.12);
+      }
+    }
+    this.jawW = jw;
+    const bodyMesh = mesh(g, this.mats);
+    bodyMesh.position.x = bx;
+    this.body.add(bodyMesh);
+    this.bodyMesh = bodyMesh;
+    this.bodyBase = Float32Array.from(pos.array as Float32Array);
+    const at = (u: number, yn: number, zn: number, out = 1) => {
+      const [cy, hh, hw] = prof(u);
+      return new THREE.Vector3(bx + BL * (u - 0.5), H * (cy + yn * hh * (yn < 0 ? 0.55 : 1) * out), H * zn * hw * out);
+    };
+    // Garganta roja dentro de la cabeza: se ve cuando la mandíbula se abre
+    const throat = mesh(new THREE.SphereGeometry(H * 0.26, 16, 12), this.mats, (_x, y) => (y > H * 0.1 ? col(0xf0b0a8) : col(0x5a1418)));
+    throat.scale.set(1, 0.8, 1.3);
+    throat.position.set(bx + xf - H * 0.62, H * (cyF + 0.08), 0);
+    this.body.add(throat);
+    // Ojos diminutos hundidos en lo alto de la cabeza, con párpado de roca
+    for (const s of [1, -1]) {
+      const ep = at(0.8, 0.86, s * 0.36);
+      const pit = mesh(new THREE.SphereGeometry(H * 0.08, 10, 8), this.mats, () => DARK.clone().multiplyScalar(0.8));
+      pit.position.copy(ep);
+      this.body.add(pit);
+      const eye = mesh(new THREE.SphereGeometry(H * 0.055, 12, 10), this.mats, (x) => (x > H * 0.015 ? col(0x0c0c0c) : col(0xe8b840)));
+      eye.position.copy(ep).add(new THREE.Vector3(H * 0.01, H * 0.025, s * H * 0.015));
+      this.body.add(eye);
+      const lid = mesh(new THREE.SphereGeometry(H * 0.064, 10, 8), this.mats, () => ROCK.clone().lerp(DARK, 0.2));
+      lid.position.copy(eye.position);
+      this.body.add(lid);
+      this.lids.push(lid);
+    }
+    // Aletas pectorales en abanico tras la cabeza (radios marcados, borde claro); plegadas al dormir
+    for (const s of [1, -1]) {
+      const fin = new THREE.Group();
+      fin.position.copy(at(0.6, -0.25, s * 0.95));
+      const fg = new THREE.RingGeometry(H * 0.06, H * 0.72, 20, 5, Math.PI * 0.95, Math.PI * 0.6);
+      paint(fg, (x, y) => {
+        const r = Math.hypot(x, y) / (H * 0.72);
+        const ang = Math.atan2(y, x);
+        let c = ROCK.clone().lerp(DARK, 0.3);
+        if (Math.abs(Math.sin(ang * 11)) < 0.2) c = DARK.clone();
+        if (Math.sin(r * 16) > 0.6) c.lerp(LIGHT, 0.35); // bandas
+        if (noise(x * 0.08 + seed, y * 0.08, 1.2) > 0.35) c.lerp(RED, 0.5);
+        if (r > 0.88) c.lerp(col(0xf0d8a0), 0.6);
+        return c;
+      });
+      const fm = new THREE.Mesh(fg, vcMat({ side: THREE.DoubleSide }));
+      this.mats.push(fm.material as THREE.MeshToonMaterial);
+      fm.frustumCulled = false;
+      fin.add(fm);
+      fin.userData.side = s;
+      this.body.add(fin);
+      this.fins.push(fin);
+    }
+    // Espinas venenosas del lomo, escondidas entre las verrugas; se erizan al enfadarse (con su glándula de veneno)
+    for (let k = 0; k < 12; k++) {
+      const u = 0.74 - k * 0.04;
+      const sg2 = new THREE.Group();
+      sg2.position.copy(at(u, 1, 0, 0.9));
+      const len = H * (0.36 - Math.abs(k - 3) * 0.015);
+      const cg = new THREE.ConeGeometry(H * 0.028, len, 5);
+      cg.translate(0, len / 2, 0);
+      sg2.add(mesh(cg, this.mats, (_x, y) => (y > len * 0.72 ? col(0xf6eedc) : col(pal.rockDark))));
+      const gland = mesh(new THREE.SphereGeometry(H * 0.04, 8, 6), this.mats, solid(0xc04848));
+      gland.scale.set(1, 1.6, 1);
+      gland.position.y = len * 0.62;
+      sg2.add(gland);
+      this.glands.push(gland);
+      this.body.add(sg2);
+      this.spines.push(sg2);
+    }
+    // Cola corta y redondeada
+    const tg = new THREE.RingGeometry(H * 0.03, H * 0.4, 14, 4, Math.PI * 0.62, Math.PI * 0.76);
+    paint(tg, (x, y) => (Math.abs(Math.sin(Math.atan2(y, x) * 7)) < 0.2 ? DARK.clone() : ROCK.clone().lerp(RED, noise(x * 0.2, y * 0.2 + seed) > 0.3 ? 0.5 : 0)));
+    const tm = new THREE.Mesh(tg, vcMat({ side: THREE.DoubleSide }));
+    this.mats.push(tm.material as THREE.MeshToonMaterial);
+    tm.frustumCulled = false;
+    this.tail.add(tm);
+    this.tail.position.copy(at(0.02, 0, 0));
+    this.body.add(this.tail);
+    this.obj.traverse((o) => (o.frustumCulled = false));
+  }
+  update(p: Pose3D, dt: number): void {
+    const a = THREE.MathUtils.clamp(p.extend, 0, 1);
+    const spike = THREE.MathUtils.clamp(p.extend - 1, 0, 1);
+    const H = this.H;
+    const open = THREE.MathUtils.smoothstep(a, 0.2, 0.7);
+    // Dormido respira muy despacio; despierto se levanta un poco sobre las aletas
+    const breathe = Math.sin(p.phase * 1.2) * 0.015 * (1 - a);
+    this.obj.position.set(p.x, -p.y + a * H * 0.1, 0);
+    if (a > 0.6) this.face += ((Math.cos(p.angle) >= 0 ? 0 : Math.PI) - this.face) * Math.min(1, dt * 3);
+    this.obj.rotation.set(p.dead ? Math.PI : 0, -this.face + 0.3 * Math.cos(this.face) * a, a >= 1 ? Math.sin(p.phase) * 0.03 : 0);
+    this.body.scale.set(1, 1 + breathe, 1 + breathe);
+    this.lids.forEach((l) => l.scale.setScalar(1 - THREE.MathUtils.smoothstep(a, 0.1, 0.4) * 0.95));
+    // Aletas: pegadas al cuerpo (casi ocultas) → abanico abierto; despierto «camina» con ellas
+    this.fins.forEach((f, i) => {
+      const s = f.userData.side as number;
+      const walk = Math.sin(p.phase * 2.5 + i * Math.PI) * 0.22 * a;
+      f.rotation.set(s * (0.35 - open * 0.25), s * (0.5 - open * 0.45), walk - 0.1);
+      f.scale.setScalar(Math.max(0.001, 0.15 + 0.85 * open));
+    });
+    // Espinas: hundidas entre las verrugas → erizadas (las glándulas solo se ven al erizarse)
+    this.spines.forEach((sp, i) => {
+      sp.rotation.z = 1.45 * (1 - spike) + 0.2 + Math.sin(p.phase * 6 + i) * 0.03 * spike;
+      sp.scale.setScalar(Math.max(0.001, 0.25 + 0.75 * Math.max(spike, a * 0.35)));
+    });
+    this.glands.forEach((gl) => gl.scale.set(Math.max(0.001, spike), Math.max(0.001, spike * 1.6), Math.max(0.001, spike)));
+    // Boca: la zona de la mandíbula bascula hacia delante y abajo y deja ver la garganta
+    const pos = this.bodyMesh.geometry.attributes.position as THREE.BufferAttribute;
+    const b = this.bodyBase;
+    const ang = -p.mouth * 0.75;
+    const c = Math.cos(ang);
+    const sn = Math.sin(ang);
+    const hx = this.hinge.x;
+    const hy = this.hinge.y;
+    if (p.mouth > 0.001 || this.jawOpen) {
+      for (let i = 0; i < pos.count; i++) {
+        const w = this.jawW[i];
+        if (w <= 0) continue;
+        const x = b[i * 3] - hx;
+        const y = b[i * 3 + 1] - hy;
+        const rx = hx + x * c - y * sn;
+        const ry = hy + x * sn + y * c;
+        pos.setXYZ(i, b[i * 3] + (rx - b[i * 3]) * w, b[i * 3 + 1] + (ry - b[i * 3 + 1]) * w, b[i * 3 + 2]);
+      }
+      pos.needsUpdate = true;
+      this.bodyMesh.geometry.computeVertexNormals();
+      this.jawOpen = p.mouth > 0.001;
+    }
+    this.tail.scale.setScalar(Math.max(0.001, 0.3 + 0.7 * open));
+    this.tail.rotation.y = Math.sin(p.phase * 2.2) * 0.35 * a;
+    setFx(this.mats, p.flash, p.freeze);
+  }
+  dispose(): void {
+    disposeObj(this.obj);
+  }
+}
