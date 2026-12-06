@@ -708,10 +708,17 @@ export class DragonArenaScene extends Phaser.Scene {
       case 'hidden': {
         if (this.dT <= 0 && this.fighting) {
           // Elige desde dónde atacar: el campo de algas más cercano si estás cerca; si no, escupe burbujas
+          // Con escondites a tres alturas casi siempre hay uno cerca: el coletazo solo si estás muy cerca (y no
+          // siempre); si no, escupe burbujas desde un escondite a media distancia, para que se vean venir
           const near = this.nearestPatch(this.px, this.py);
           const pn = this.patches[near];
-          this.melee = Math.hypot(pn.x - this.px, pn.y - this.py) < 320;
-          this.patch = this.melee ? near : this.nearestPatch(this.px, this.py, near);
+          const dNear = Math.hypot(pn.x - this.px, pn.y - this.py);
+          this.melee = dNear < 200 && Math.random() < (ph === 1 ? 0.5 : 0.42);
+          if (this.melee) this.patch = near;
+          else {
+            const mid = this.patches.map((q, i) => ({ i, d: Math.hypot(q.x - this.px, q.y - this.py) })).filter((q) => q.i !== near && q.d > 260 && q.d < 620);
+            this.patch = mid.length ? mid[Math.floor(Math.random() * mid.length)].i : this.nearestPatch(this.px, this.py, near);
+          }
           const p = this.patches[this.patch];
           this.dx = p.x;
           this.dy = p.y - 34;
