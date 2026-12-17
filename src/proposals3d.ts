@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { INK_REACH, type EnemyDef } from './config';
 import { Model3D, Pose3D, Tubes, disposeObj, paint, setFx, vcMat } from './creatures3d';
+import type { CrabRig } from './bosses3d';
 
 const col = (c: number) => new THREE.Color(c);
 const sstep = (a: number, b: number, x: number) => THREE.MathUtils.smoothstep(x, a, b);
@@ -1763,6 +1764,279 @@ export class StonefishModel implements Model3D {
     // Boca: la barbilla bascula hacia delante y abajo y deja ver la garganta
     this.jaw.rotation.z = -p.mouth * 0.6;
     setFx(this.mats, p.flash, p.freeze);
+  }
+  dispose(): void {
+    disposeObj(this.obj);
+  }
+}
+
+// ================================================================ cangrejo de caja (Acorazado)
+// Calappa flammea / C. granulata: caparazón muy abombado y liso, crema rosado con llamas rojizas que bajan
+// desde la cima, expansiones laterales dentadas que tapan las patas, y dos pinzas enormes y aplastadas,
+// con una cresta de dientes en el borde, que se cierran delante de la cara como las dos hojas de una puerta.
+
+const CRAB_P = 124; // = BOXCRAB.palmLen
+
+/** Palma aplastada con cresta: placa lenticular (gruesa en el centro, fina en el borde) con la cara exterior granulada. */
+function crabPalmGeo(P: number): THREE.BufferGeometry {
+  const NU = 40;
+  const NV = 18;
+  // Medio óvalo: borde interior recto (el que se junta con la otra pinza) y borde exterior muy curvo,
+  // con la cresta de dientes triangulares desde la mitad hasta la punta.
+  const inner = (u: number) => -19 + 3 * Math.sin(Math.PI * u);
+  const tooth = (u: number) => {
+    if (u < 0.34 || u > 0.99) return 0;
+    const k = frac((u - 0.34) * 11);
+    return 11 * (1 - Math.abs(k - 0.5) * 2) * ramp(0.34, 0.44, u) * ramp(1, 0.94, u);
+  };
+  const outer = (u: number) => inner(u) + 82 * Math.sqrt(Math.max(0.04, 1 - ((u - 0.56) / 0.46) ** 2)) + tooth(u);
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (const side of [1, -1]) {
+    const base = pos.length / 3;
+    for (let i = 0; i <= NU; i++) {
+      const u = i / NU;
+      for (let j = 0; j <= NV; j++) {
+        const v = j / NV;
+        const y = inner(u) + (outer(u) - inner(u)) * v;
+        const th = Math.sqrt(Math.sin(Math.PI * v) * Math.sin(Math.PI * Math.min(1, u * 1.15 + 0.02)));
+        let z = th * 15;
+        if (side > 0) z += th * 3 * Math.max(0, noise(u * 3.2, v * 2.4, 1.4));
+        pos.push(u * P, y, side * z);
+      }
+    }
+    for (let i = 0; i < NU; i++)
+      for (let j = 0; j < NV; j++) {
+        const a = base + i * (NV + 1) + j;
+        const b = a + NV + 1;
+        if (side > 0) idx.push(a, b, a + 1, b, b + 1, a + 1);
+        else idx.push(a, a + 1, b, b, a + 1, b + 1);
+      }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+export class BoxCrabModel {
+  readonly obj = new THREE.Group();
+  private mats: THREE.MeshToonMaterial[] = [];
+  private legs: { g: THREE.Group; lo: THREE.Group; s: number; k: number }[] = [];
+  private armSeg: [THREE.Mesh, THREE.Mesh][] = [];
+  private palms: THREE.Group[] = [];
+  private fingers: THREE.Group[] = [];
+  private eyeG: THREE.Group[] = [];
+  private elbows: THREE.Mesh[] = [];
+  private up = new THREE.Vector3(0, 1, 0);
+  constructor() {
+    const CREAM = col(0xf1d2bc);
+    const PINK = col(0xe9a690);
+    const FLAME = col(0xa8302c);
+    const FLAME2 = col(0xcc5544);
+    const RIM = col(0xd9b49a);
+    const SPOT = col(0xb3322e);
+    const DOME_Y = 34;
+    const RX = 162;
+    const RY = 132;
+    const RZ = 120;
+    // ---- Caparazón: cúpula lisa y alta con expansiones laterales dentadas
+    const dg = new THREE.SphereGeometry(1, 80, 40, 0, Math.PI * 2, 0, Math.PI * 0.54);
+    const p = dg.attributes.position as THREE.BufferAttribute;
+    const dirs: THREE.Vector3[] = [];
+    for (let i = 0; i < p.count; i++) {
+      const n = new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i));
+      dirs.push(n.clone());
+      const phi = Math.acos(THREE.MathUtils.clamp(n.y, -1, 1));
+      const th = Math.atan2(n.z, n.x);
+      // Expansión lateral (clipeiforme): el borde de atrás y de los lados se ensancha en un ala con dientes
+      const lat = Math.abs(n.x) / Math.max(0.001, Math.hypot(n.x, n.z));
+      const wing = ramp(0.3 * Math.PI, 0.5 * Math.PI, phi) * ramp(0.3, 0.8, lat) * ramp(0.5, -0.1, n.z);
+      const teeth = wing * 0.05 * Math.max(0, Math.sin(th * 30));
+      // Granulado suave
+      const gr = 0.012 * Math.max(0, noise(n.x * 2.2, n.z * 2.2 + n.y * 1.7, 2.2));
+      const f = 1 + gr + wing * 0.18 + teeth;
+      // El ala queda casi horizontal: se aplana hacia abajo
+      p.setXYZ(i, n.x * RX * f, n.y * RY * (1 - wing * 0.25) + wing * 10, n.z * RZ * f);
+    }
+    dg.computeVertexNormals();
+    const dome = mesh(dg, this.mats, (x, y, z) => {
+      const n = new THREE.Vector3(x / RX, y / RY, z / RZ).normalize();
+      const phi = Math.acos(THREE.MathUtils.clamp(n.y, -1, 1));
+      const th = Math.atan2(n.z, n.x);
+      let c = CREAM.clone().lerp(PINK, 0.35 + 0.3 * Math.sin(phi * 2));
+      // Llamas: franjas onduladas que bajan desde la cima, más marcadas atrás y en los lados
+      const fl = Math.sin(th * 15 + Math.sin(phi * 9 + th * 2) * 1.4);
+      const fade = ramp(0.08 * Math.PI, 0.2 * Math.PI, phi) * ramp(0.5 * Math.PI, 0.38 * Math.PI, phi);
+      if (fl > 0.35) c.lerp(fl > 0.7 ? FLAME : FLAME2, fade * (0.75 + 0.25 * ramp(0.6, -0.3, n.z)));
+      // Motas rojas en el frente
+      if (noise(n.x * 3.1, n.y * 3.3 + n.z, 1.6) > 0.62) c.lerp(SPOT, 0.55);
+      if (phi > 0.44 * Math.PI) c.lerp(RIM, 0.5);
+      return c;
+    }, THREE.DoubleSide);
+    dome.position.y = DOME_Y;
+    this.obj.add(dome);
+    void dirs;
+    // Panza: tapa la base
+    const belly = mesh(new THREE.CircleGeometry(1, 40), this.mats, solid(0xe2c6ae), THREE.DoubleSide);
+    belly.rotation.x = Math.PI / 2;
+    belly.scale.set(RX * 0.98, RZ * 0.98, 1);
+    belly.position.y = DOME_Y + Math.cos(Math.PI * 0.54) * RY + 2;
+    this.obj.add(belly);
+    // ---- Cara (punto débil): marco bucal y los dos maxilípedos como puertecitas
+    const frame = mesh(new THREE.SphereGeometry(1, 24, 14), this.mats, (x, y) => (y > 0.5 ? col(0xe8b5a0) : col(0xb94a44).lerp(col(0x7a2234), ramp(0.3, -0.8, y))));
+    frame.scale.set(44, 34, 12);
+    frame.position.set(0, 90, 110);
+    this.obj.add(frame);
+    for (const s of [1, -1]) {
+      const mx = mesh(new THREE.SphereGeometry(1, 16, 12), this.mats, (x, y) => {
+        return col(0xe07a68).lerp(col(0xf3c0a8), ramp(0.2, 0.9, y) * 0.6).lerp(col(0x8a2a36), ramp(0.55, 1, Math.abs(x)) * 0.7);
+      });
+      mx.scale.set(17, 29, 7);
+      mx.position.set(s * 12, 86, 121);
+      mx.rotation.z = s * 0.08;
+      this.obj.add(mx);
+    }
+    // ---- Ojos: cortos, en sus órbitas del borde frontal, asomando por encima de las pinzas
+    for (const s of [1, -1]) {
+      const orb = mesh(new THREE.SphereGeometry(11, 12, 8), this.mats, solid(0x6a2a2a));
+      orb.scale.set(1.3, 0.8, 0.6);
+      orb.position.set(s * 26, 128, 92);
+      this.obj.add(orb);
+      const eg = new THREE.Group();
+      eg.position.set(s * 26, 122, 96);
+      const st = mesh(new THREE.CylinderGeometry(4, 5.5, 18, 8), this.mats, solid(0xf1d6c2));
+      st.position.y = 7;
+      eg.add(st);
+      const e = mesh(new THREE.SphereGeometry(7.5, 12, 10), this.mats, (_x, y) => (y > 2 ? col(0x2a1c22) : col(0x6b4a3e)));
+      e.position.y = 18;
+      eg.add(e);
+      const hl = mesh(new THREE.SphereGeometry(2.4, 6, 4), this.mats, solid(0xffffff));
+      hl.position.set(-2, 21, 6.5);
+      eg.add(hl);
+      // Antenitas plumosas entre los ojos
+      const an = mesh(new THREE.ConeGeometry(1.6, 16, 5), this.mats, solid(0xe7b7a0));
+      an.position.set(-s * 10, 10, 2);
+      an.rotation.z = s * 0.5;
+      eg.add(an);
+      this.obj.add(eg);
+      this.eyeG.push(eg);
+    }
+    // ---- Patas: recogidas bajo las alas del caparazón; solo asoman las puntas
+    for (const s of [1, -1]) {
+      for (let k = 0; k < 4; k++) {
+        const g = new THREE.Group();
+        g.position.set(s * (100 + k * 12), 42, 46 - k * 34);
+        const ug = new THREE.CylinderGeometry(8, 10, 46, 8);
+        ug.scale(1, 1, 0.7);
+        ug.translate(0, 23, 0);
+        const u = mesh(ug, this.mats, (_x, y) => CREAM.clone().lerp(PINK, y / 46).lerp(SPOT, Math.sin(y * 0.3) > 0.8 ? 0.4 : 0));
+        u.rotation.z = -s * 1.3;
+        g.add(u);
+        const lo = new THREE.Group();
+        lo.position.set(s * Math.sin(1.3) * 46, Math.cos(1.3) * 46, 0);
+        const lg = new THREE.ConeGeometry(7, 52, 7);
+        lg.scale(1, 1, 0.7);
+        lg.translate(0, -26, 0);
+        const l = mesh(lg, this.mats, (_x, y) => (y < -40 ? col(0x8a4a3a) : CREAM.clone().lerp(PINK, 0.4)));
+        lo.add(l);
+        lo.add(mesh(new THREE.SphereGeometry(7.5, 10, 8), this.mats, () => CREAM.clone().lerp(PINK, 0.5)));
+        lo.rotation.z = s * 0.25;
+        g.add(lo);
+        this.obj.add(g);
+        this.legs.push({ g, lo, s, k });
+      }
+    }
+    // ---- Brazos (mero y carpo, cortos y aplastados) y las pinzas-escudo
+    for (let i = 0; i < 2; i++) {
+      const cg = new THREE.CylinderGeometry(1, 1.1, 1, 10);
+      cg.scale(1, 1, 0.75);
+      const mk = () => mesh(cg.clone(), this.mats, (x, y) => CREAM.clone().lerp(PINK, 0.4 + y * 0.4).lerp(SPOT, noise(x * 2, y * 4, 1) > 0.6 ? 0.6 : 0));
+      const a = mk();
+      const b = mk();
+      const elbow = mesh(new THREE.SphereGeometry(17, 12, 10), this.mats, () => PINK.clone().lerp(CREAM, 0.3));
+      this.obj.add(a, b, elbow);
+      this.armSeg.push([a, b]);
+      this.elbows.push(elbow);
+      const palm = new THREE.Group();
+      const P = CRAB_P;
+      const pg = crabPalmGeo(P);
+      const pm = mesh(pg, this.mats, (x, y, z) => {
+        const u = x / P;
+        const t = Math.abs(z);
+        let c = col(0xe39a82).lerp(col(0xf5d2bd), ramp(2, 12, t) * 0.55);
+        // Borde fino y la cresta: dientes claros con la punta roja
+        if (t < 3) c.lerp(col(0xfbe9da), 0.7);
+        if (y > 52 && t < 5) c.lerp(SPOT, ramp(52, 66, y));
+        // Motas rojas grandes en la cara exterior, como C. granulata
+        if (z > 4 && noise(u * 2.6, y * 0.04, 1.2) > 0.5) c.lerp(FLAME, 0.8);
+        if (z < -2) c.lerp(col(0xfbf1e8), 0.4);
+        return c;
+      }, THREE.DoubleSide);
+      palm.add(pm);
+      // Dedos cortos y ganchudos en la esquina interior de la punta, doblados hacia dentro
+      const hook = (len: number, r0: number, ang: number) => {
+        const h = new THREE.ConeGeometry(r0, len, 8);
+        h.scale(1, 1, 0.7);
+        h.translate(0, len / 2, 0);
+        h.rotateZ(ang);
+        return h;
+      };
+      const fx = hook(20, 6, Math.PI + 0.3);
+      fx.translate(P * 0.93, -14, 0);
+      palm.add(mesh(fx, this.mats, (_x, y) => (y < -34 ? col(0x6a2a24) : CREAM.clone().lerp(PINK, 0.5))));
+      const fg = new THREE.Group();
+      fg.position.set(P * 0.8, -16, 0);
+      fg.add(mesh(hook(24, 6.5, Math.PI + 0.1), this.mats, (_x, y) => (y < -24 ? col(0x5a2420) : col(0xe9b9a4))));
+      palm.add(fg);
+      this.fingers.push(fg);
+      this.obj.add(palm);
+      this.palms.push(palm);
+    }
+    this.obj.traverse((o) => (o.frustumCulled = false));
+  }
+
+  private seg(m: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3, r: number): void {
+    const d = new THREE.Vector3().subVectors(b, a);
+    const len = Math.max(1, d.length());
+    m.position.copy(a).addScaledVector(d, 0.5);
+    m.quaternion.setFromUnitVectors(this.up, d.normalize());
+    m.scale.set(r, len, r);
+  }
+
+  update(rig: CrabRig, t: number): void {
+    const o = this.obj;
+    const sink = rig.dead * 40;
+    o.position.set(rig.x, -rig.base - sink, -160);
+    o.rotation.x = -rig.dead * 0.35;
+    const L = (wx: number, wy: number, z: number) => new THREE.Vector3(wx - rig.x, rig.base - wy, z);
+    rig.arms.forEach((a, i) => {
+      const s = i === 0 ? 1 : -1;
+      const S = L(a.sx, a.sy, 60);
+      const E = L(a.ex, a.ey, 60 + (a.z - 60) * 0.6);
+      const W = L(a.wx, a.wy, a.z);
+      this.seg(this.armSeg[i][0], S, E, 17);
+      this.seg(this.armSeg[i][1], E, W, 15);
+      this.elbows[i].position.copy(E);
+      const p = this.palms[i];
+      p.position.copy(W);
+      p.rotation.set(0, 0, -a.ang);
+      p.scale.set(1, -s, 1);
+      this.fingers[i].rotation.z = -a.open * 0.9;
+    });
+    for (const l of this.legs) {
+      const ph = rig.walk * 2 + l.k * 1.4 + (l.s > 0 ? 0 : Math.PI);
+      const lift = Math.max(0, Math.sin(ph));
+      l.g.rotation.z = l.s * lift * 0.12;
+      l.lo.rotation.z = l.s * (0.25 + lift * 0.2);
+    }
+    this.eyeG.forEach((e, i) => {
+      e.scale.setScalar(0.6 + rig.eyes * 0.4);
+      e.rotation.z = Math.sin(t * 1.3 + i * 2) * 0.12;
+      e.position.y = 116 + rig.eyes * 12;
+    });
+    setFx(this.mats, rig.flash, 0);
   }
   dispose(): void {
     disposeObj(this.obj);
